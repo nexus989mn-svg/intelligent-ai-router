@@ -14,16 +14,198 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      profiles: {
+        Row: {
+          created_at: string
+          email: string | null
+          id: string
+        }
+        Insert: {
+          created_at?: string
+          email?: string | null
+          id: string
+        }
+        Update: {
+          created_at?: string
+          email?: string | null
+          id?: string
+        }
+        Relationships: []
+      }
+      providers: {
+        Row: {
+          avg_response_ms: number
+          base_url: string
+          created_at: string
+          default_model: string | null
+          enabled: boolean
+          error_count: number
+          id: string
+          last_error: string | null
+          last_error_at: string | null
+          last_used_at: string | null
+          name: string
+          notes: string | null
+          queue_position: number
+          request_count: number
+          secret_name: string
+          slug: string
+          status: Database["public"]["Enums"]["provider_status"]
+          success_count: number
+          updated_at: string
+        }
+        Insert: {
+          avg_response_ms?: number
+          base_url: string
+          created_at?: string
+          default_model?: string | null
+          enabled?: boolean
+          error_count?: number
+          id?: string
+          last_error?: string | null
+          last_error_at?: string | null
+          last_used_at?: string | null
+          name: string
+          notes?: string | null
+          queue_position?: number
+          request_count?: number
+          secret_name: string
+          slug: string
+          status?: Database["public"]["Enums"]["provider_status"]
+          success_count?: number
+          updated_at?: string
+        }
+        Update: {
+          avg_response_ms?: number
+          base_url?: string
+          created_at?: string
+          default_model?: string | null
+          enabled?: boolean
+          error_count?: number
+          id?: string
+          last_error?: string | null
+          last_error_at?: string | null
+          last_used_at?: string | null
+          name?: string
+          notes?: string | null
+          queue_position?: number
+          request_count?: number
+          secret_name?: string
+          slug?: string
+          status?: Database["public"]["Enums"]["provider_status"]
+          success_count?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      request_logs: {
+        Row: {
+          error: string | null
+          est_tokens: number | null
+          http_status: number | null
+          id: string
+          latency_ms: number | null
+          model: string | null
+          provider_id: string | null
+          provider_slug: string | null
+          status: string | null
+          success: boolean
+          switch_reason: string | null
+          ts: string
+        }
+        Insert: {
+          error?: string | null
+          est_tokens?: number | null
+          http_status?: number | null
+          id?: string
+          latency_ms?: number | null
+          model?: string | null
+          provider_id?: string | null
+          provider_slug?: string | null
+          status?: string | null
+          success?: boolean
+          switch_reason?: string | null
+          ts?: string
+        }
+        Update: {
+          error?: string | null
+          est_tokens?: number | null
+          http_status?: number | null
+          id?: string
+          latency_ms?: number | null
+          model?: string | null
+          provider_id?: string | null
+          provider_slug?: string | null
+          status?: string | null
+          success?: boolean
+          switch_reason?: string | null
+          ts?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "request_logs_provider_id_fkey"
+            columns: ["provider_id"]
+            isOneToOne: false
+            referencedRelation: "providers"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      settings: {
+        Row: {
+          key: string
+          updated_at: string
+          value: Json
+        }
+        Insert: {
+          key: string
+          updated_at?: string
+          value?: Json
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          value?: Json
+        }
+        Relationships: []
+      }
+      user_roles: {
+        Row: {
+          created_at: string
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      has_role: {
+        Args: {
+          _role: Database["public"]["Enums"]["app_role"]
+          _user_id: string
+        }
+        Returns: boolean
+      }
     }
     Enums: {
-      [_ in never]: never
+      app_role: "admin" | "user"
+      provider_status: "active" | "no_credit" | "error" | "disabled" | "testing"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -150,6 +332,9 @@ export type CompositeTypes<
 
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      app_role: ["admin", "user"],
+      provider_status: ["active", "no_credit", "error", "disabled", "testing"],
+    },
   },
 } as const
