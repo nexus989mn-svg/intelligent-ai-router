@@ -6,6 +6,9 @@ import { Logo } from "@/components/nexus/Logo";
 import { supabase } from "@/integrations/supabase/client";
 import { publicGetStatus, publicRunTest } from "@/lib/nexus/public.functions";
 import { toast } from "sonner";
+import { Calendar, Globe, Send, LogOut, Settings as SettingsIcon } from "lucide-react";
+
+const NX_ICON = "size-[18px] text-primary opacity-90 shrink-0";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -112,14 +115,17 @@ function Home() {
             {userEmail ? (
               <>
                 {isAdmin ? (
-                  <Link to="/admin" className="rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent/10">
+                  <Link to="/admin" className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs font-medium hover:bg-accent/10">
+                    <SettingsIcon className="size-[14px]" strokeWidth={1.75} />
                     Admin
                   </Link>
                 ) : null}
                 <button
                   onClick={async () => { await supabase.auth.signOut(); setUserEmail(null); setIsAdmin(false); }}
-                  className="rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+                  aria-label="Sair"
                 >
+                  <LogOut className="size-[14px]" strokeWidth={1.75} />
                   Sair
                 </button>
               </>
@@ -136,7 +142,13 @@ function Home() {
             <div className="min-w-0">
               <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Agora</p>
               <p className="mt-0.5 font-display text-2xl font-semibold tabular-nums">{clock.time}</p>
-              <p className="mt-0.5 truncate text-[11px] text-muted-foreground">📅 {clock.date} · 🌎 {clock.tz}</p>
+              <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+                <Calendar className={NX_ICON} strokeWidth={1.75} />
+                <span>{clock.date}</span>
+                <span className="opacity-50">·</span>
+                <Globe className={NX_ICON} strokeWidth={1.75} />
+                <span className="truncate">{clock.tz}</span>
+              </p>
             </div>
             <div className={`relative size-3 shrink-0 rounded-full ${online ? "bg-[oklch(0.72_0.17_145)] nx-pulse-dot text-[oklch(0.72_0.17_145)]" : "bg-destructive"}`} />
           </div>
@@ -168,8 +180,9 @@ function Home() {
               <button
                 disabled={!prompt.trim() || test.isPending || !online}
                 onClick={() => test.mutate(prompt.trim())}
-                className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition disabled:opacity-50"
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition disabled:opacity-50"
               >
+                <Send className="size-[16px]" strokeWidth={2} />
                 {test.isPending ? "Enviando…" : "Enviar"}
               </button>
             </div>
