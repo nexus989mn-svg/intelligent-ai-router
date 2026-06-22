@@ -45,24 +45,17 @@ export const adminTestProvider = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { pingProvider } = await import("./adapters");
+    const { validateProvider } = await import("./validator");
     const { data: p } = await supabaseAdmin.from("providers").select("*").eq("id", data.id).single();
     if (!p) throw new Error("Provider not found");
-    await supabaseAdmin.from("providers").update({ status: "testing" }).eq("id", p.id);
-    const res = await pingProvider(p as any);
-    if (res.ok) {
-      await supabaseAdmin.from("providers").update({
-        status: "active", enabled: true, last_error: null, last_error_at: null,
-      }).eq("id", p.id);
-      return { ok: true, message: "Provedor ativo" };
-    }
-    const nextStatus = res.errorCode === "no_credit" ? "no_credit" : "error";
-    await supabaseAdmin.from("providers").update({
-      status: nextStatus as any,
-      last_error: `${res.errorCode}: ${res.message}`.slice(0, 500),
-      last_error_at: new Date().toISOString(),
-    }).eq("id", p.id);
-    return { ok: false, message: res.message };
+    const r = await validateProvider(supabaseAdmin, p as any);
+    return {
+      ok: r.final_status === "active",
+      message: r.message,
+      picked_model: r.picked_model,
+      models_total: r.models_total,
+      models_free: r.models_free,
+    };
   });
 
 export const adminToggleProvider = createServerFn({ method: "POST" })
