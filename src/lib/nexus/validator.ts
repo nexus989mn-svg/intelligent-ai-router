@@ -197,6 +197,12 @@ async function discoverModels(p: ProviderRow): Promise<{ ok: boolean; status: nu
 }
 
 export async function validateProvider(admin: any, p: ProviderRow & { id: string; name: string }): Promise<ValidationResult> {
+  // Deep audit for Novita (Sandbox voucher) and GitHub Models (permissions)
+  if (p.slug === "novita" || p.slug === "github") {
+    const { auditNovita, auditGithub } = await import("./audit");
+    return p.slug === "novita" ? auditNovita(admin, p) : auditGithub(admin, p);
+  }
+
   const result: ValidationResult = {
     provider_slug: p.slug,
     api_valid: false, models_total: 0, models_free: 0, models_paid: 0,
