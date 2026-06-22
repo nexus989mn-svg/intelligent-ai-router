@@ -114,6 +114,52 @@ export const adminCreateProvider = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const adminUpdateProvider = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string; name?: string; secret_name?: string; base_url?: string; default_model?: string | null }) => d)
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const patch: any = {};
+    if (data.name !== undefined) patch.name = data.name;
+    if (data.secret_name !== undefined) patch.secret_name = data.secret_name;
+    if (data.base_url !== undefined) patch.base_url = data.base_url;
+    if (data.default_model !== undefined) patch.default_model = data.default_model;
+    const { error } = await context.supabase.from("providers").update(patch).eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const adminGetGatewayConfig = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    return {
+      token: process.env.NEXUS_GATEWAY_TOKEN ?? null,
+      hasToken: !!process.env.NEXUS_GATEWAY_TOKEN,
+    };
+  });
+
+export const adminGetSecretsStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { data: providers } = await context.supabase.from("providers").select("id, slug, secret_name");
+    const status: Record<string, boolean> = {};
+    for (const p of providers ?? []) {
+      status[(p as any).id] = !!process.env[(p as any).secret_name];
+    }
+    return status;
+  });
+
+export const adminClearLogs = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { error } = await context.supabase.from("request_logs").delete().gt("ts", "1900-01-01");
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
 export const adminListLogs = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {

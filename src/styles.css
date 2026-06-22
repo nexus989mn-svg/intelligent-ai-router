@@ -91,9 +91,14 @@
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
+    overflow-x: hidden;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    touch-action: pan-y;
   }
   body {
     min-height: 100dvh;
+    max-width: 100vw;
     background-image:
       radial-gradient(ellipse 80% 60% at 50% -10%, oklch(0.86 0.18 95 / 0.07), transparent 70%),
       radial-gradient(ellipse 50% 40% at 100% 100%, oklch(0.86 0.18 95 / 0.04), transparent 70%);
@@ -108,6 +113,21 @@
   }
   input, textarea, select, button {
     font: inherit;
+  }
+}
+
+@layer utilities {
+  .nx-splash-fade {
+    animation: nx-splash-out 0.4s ease-in forwards;
+  }
+  @keyframes nx-splash-out {
+    to { opacity: 0; visibility: hidden; }
+  }
+  .nx-spin-slow {
+    animation: nx-spin 2.4s linear infinite;
+  }
+  @keyframes nx-spin {
+    to { transform: rotate(360deg); }
   }
 }
 
