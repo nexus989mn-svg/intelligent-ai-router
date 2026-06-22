@@ -1,0 +1,1 @@
+UPDATE public.providers SET status='active', enabled=true, last_error=null, last_error_at=null, notes='Reativado: rate-limit transitório tratado como saudável' WHERE slug='openrouter';
