@@ -322,9 +322,29 @@ export async function validateProvider(admin: any, p: ProviderRow & { id: string
       notes: `${result.models_total} modelos • ${result.models_free} gratuitos • ativo: ${workedModel.id}${result.is_limited ? " (limitado)" : ""}`,
     }).eq("id", p.id);
   } else {
-    // Distinguish no_credit vs error
     const isNoCredit = lastStatus === 402 ||
       /insufficient|quota|credit|billing|payment required/i.test(lastErr);
+    const isRateLimit = lastStatus === 429 ||
+      /rate.?limit|temporarily rate|too many requests|retry.?after/i.test(lastErr);
+
+    if (isRateLimit) {
+      const fallback = candidates[0];
+      result.final_status = "active";
+      result.is_limited = true;
+      result.picked_model = fallback?.id ?? p.default_model;
+      result.pick_reason = "rate-limited na validação (mantido na fila)";
+      result.test_error = lastErr;
+      result.message = `Rate limit transitório — mantido ativo`;
+      await admin.from("providers").update({
+        status: "active", enabled: true,
+        default_model: fallback?.id ?? p.default_model,
+        last_error: `rate_limit (transitório): ${lastErr}`.slice(0, 500),
+        last_error_at: new Date().toISOString(),
+        notes: `${result.models_total} modelos • ${result.models_free} gratuitos • rate-limit transitório`,
+      }).eq("id", p.id);
+      return result;
+    }
+
     result.final_status = isNoCredit ? "no_credit" : "error";
     result.test_error = lastErr;
     result.message = isNoCredit
@@ -333,7 +353,7 @@ export async function validateProvider(admin: any, p: ProviderRow & { id: string
 
     await admin.from("providers").update({
       status: result.final_status,
-      enabled: false,
+      enabled: result.final_status === "no_credit",
       last_error: `test: ${lastErr}`.slice(0, 500),
       last_error_at: new Date().toISOString(),
       notes: `${result.models_total} modelos • ${result.models_free} gratuitos • teste falhou`,
