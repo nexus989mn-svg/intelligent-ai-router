@@ -21,7 +21,7 @@ export const adminTestAllProviders = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { pingProvider } = await import("./adapters");
+    const { validateProvider } = await import("./validator");
 
     const { data: providers } = await supabaseAdmin.from("providers").select("*").order("queue_position", { ascending: true });
     if (!providers) return { results: [] };
