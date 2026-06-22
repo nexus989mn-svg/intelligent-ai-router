@@ -285,7 +285,7 @@ function CredentialsSection() {
   );
 }
 
-function CredentialCard({ p, hasKey, onSave, onDelete, onTest, testing }: any) {
+function CredentialCard({ p, hasKey, onSave, onDelete, onTest, testing }: { p: any; hasKey: boolean; onSave: (patch: any) => void; onDelete: () => void; onTest: () => void; testing: boolean }) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(p.name);
   const [secretName, setSecretName] = useState(p.secret_name);
@@ -332,7 +332,7 @@ function CredentialCard({ p, hasKey, onSave, onDelete, onTest, testing }: any) {
   );
 }
 
-function Field({ label, value, onChange, mono = false }: any) {
+function Field({ label, value, onChange, mono = false }: { label: string; value: string; onChange: (v: string) => void; mono?: boolean }) {
   return (
     <label className="block">
       <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</span>
@@ -345,7 +345,7 @@ function Field({ label, value, onChange, mono = false }: any) {
   );
 }
 
-function NewProviderForm({ onSave, pending }: any) {
+function NewProviderForm({ onSave, pending }: { onSave: (v: any) => void; pending: boolean }) {
   const [slug, setSlug] = useState("");
   const [name, setName] = useState("");
   const [secretName, setSecretName] = useState("");
