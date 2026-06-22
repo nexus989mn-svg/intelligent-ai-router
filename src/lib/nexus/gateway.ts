@@ -1,0 +1,120 @@
+// Gateway core: circular queue rotation across providers.
+// Server-only.
+import { callProvider, type ChatRequest, type ProviderRow } from "./adapters";
+import type { Database } from "@/integrations/supabase/types";
+
+type ProviderStatus = Database["public"]["Enums"]["provider_status"];
+
+type DbProvider = {
+  id: string;
+  slug: string;
+  name: string;
+  secret_name: string;
+  base_url: string;
+  default_model: string | null;
+  enabled: boolean;
+  status: ProviderStatus;
+  queue_position: number;
+  request_count: number;
+  success_count: number;
+  error_count: number;
+  avg_response_ms: number;
+};
+
+export type GatewayResult = {
+  ok: true;
+  provider_slug: string;
+  provider_name: string;
+  model: string;
+  text: string;
+  latency_ms: number;
+  attempts: number;
+  est_tokens: number;
+} | {
+  ok: false;
+  error: string;
+  attempts: number;
+  tried: string[];
+};
+
+export async function runGateway(
+  admin: any, // SupabaseClient with service role
+  req: ChatRequest,
+): Promise<GatewayResult> {
+  const { data: providers, error } = await admin
+    .from("providers")
+    .select("*")
+    .eq("enabled", true)
+    .in("status", ["active", "no_credit"])
+    .order("queue_position", { ascending: true });
+
+  if (error) return { ok: false, error: error.message, attempts: 0, tried: [] };
+  if (!providers || providers.length === 0) return { ok: false, error: "No active providers configured", attempts: 0, tried: [] };
+
+  let attempts = 0;
+  const tried: string[] = [];
+
+  for (const p of providers as DbProvider[]) {
+    if (p.status === "no_credit") continue; // skip but keep in rotation
+    attempts++;
+    tried.push(p.slug);
+    const t0 = Date.now();
+    const row: ProviderRow = {
+      slug: p.slug, base_url: p.base_url, default_model: p.default_model, secret_name: p.secret_name,
+    };
+    const res = await callProvider(row, req);
+    const latency = Date.now() - t0;
+
+    if (res.ok) {
+      const newAvg = p.request_count > 0
+        ? Math.round((p.avg_response_ms * p.request_count + latency) / (p.request_count + 1))
+        : latency;
+      await admin.from("providers").update({
+        last_used_at: new Date().toISOString(),
+        request_count: p.request_count + 1,
+        success_count: p.success_count + 1,
+        avg_response_ms: newAvg,
+        status: "active",
+      }).eq("id", p.id);
+      await admin.from("request_logs").insert({
+        provider_id: p.id, provider_slug: p.slug, model: res.model,
+        latency_ms: latency, status: "ok", http_status: 200, success: true,
+        est_tokens: res.estTokens,
+      });
+      return {
+        ok: true, provider_slug: p.slug, provider_name: p.name, model: res.model,
+        text: res.text, latency_ms: latency, attempts, est_tokens: res.estTokens,
+      };
+    }
+
+    // Failure → demote & rotate
+    let nextStatus: ProviderStatus = "error";
+    let switchReason = res.errorCode;
+    if (res.errorCode === "no_credit") nextStatus = "no_credit";
+    else if (res.errorCode === "auth") nextStatus = "error";
+    else if (res.errorCode === "rate_limit") nextStatus = "active"; // transient
+    else if (res.errorCode === "timeout") nextStatus = "active";
+    else if (res.errorCode === "unavailable") nextStatus = "active";
+
+    await admin.from("providers").update({
+      last_error_at: new Date().toISOString(),
+      last_error: `${res.errorCode}: ${res.message}`.slice(0, 500),
+      error_count: p.error_count + 1,
+      request_count: p.request_count + 1,
+      status: nextStatus,
+    }).eq("id", p.id);
+
+    // Move to end of queue
+    const { data: maxRow } = await admin.from("providers").select("queue_position").order("queue_position", { ascending: false }).limit(1).single();
+    const maxPos = maxRow?.queue_position ?? p.queue_position;
+    await admin.from("providers").update({ queue_position: maxPos + 1 }).eq("id", p.id);
+
+    await admin.from("request_logs").insert({
+      provider_id: p.id, provider_slug: p.slug, model: req.model ?? p.default_model,
+      latency_ms: latency, status: "error", http_status: res.status,
+      error: res.message, switch_reason: switchReason, success: false,
+    });
+  }
+
+  return { ok: false, error: "All providers failed", attempts, tried };
+}
