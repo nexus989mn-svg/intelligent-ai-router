@@ -1,11 +1,18 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { Logo } from "@/components/nexus/Logo";
 import { StatusBadge } from "@/components/nexus/StatusBadge";
 import { toast } from "sonner";
+import {
+  BarChart3, KeyRound, Bot, RefreshCw, FileText, Activity, PlugZap, Settings,
+  MessageSquare, LogOut, Menu, ArrowLeft, Calendar, Clock3, Globe, MapPin,
+  CircleCheck, TriangleAlert, CircleX, Gauge, Brain, Plus, Pencil, Save,
+  Trash2, BadgeCheck, ArrowUp, ArrowDown, Download, ClipboardCopy, Package,
+  Lock, Unlock, FlaskConical, X, Tag, CircleDot, Circle,
+} from "lucide-react";
 import {
   adminGetStats, adminListProviders, adminListLogs,
   adminToggleProvider, adminTestProvider, adminTestAllProviders,
@@ -22,15 +29,24 @@ type SectionId =
   | "dashboard" | "credentials" | "providers" | "queue"
   | "logs" | "monitoring" | "n8n" | "system";
 
-const SECTIONS: { id: SectionId; label: string; icon: string }[] = [
-  { id: "dashboard",   label: "Dashboard",        icon: "📊" },
-  { id: "credentials", label: "Credenciais",      icon: "🔑" },
-  { id: "providers",   label: "Provedores",       icon: "🤖" },
-  { id: "queue",       label: "Fila",             icon: "🔄" },
-  { id: "logs",        label: "Logs",             icon: "📜" },
-  { id: "monitoring",  label: "Monitoramento",    icon: "📈" },
-  { id: "n8n",         label: "Configuração n8n", icon: "🔌" },
-  { id: "system",      label: "Sistema",          icon: "⚙️" },
+type IconCmp = ComponentType<{ className?: string; strokeWidth?: number | string }>;
+
+const NX_ICON = "size-[20px] text-primary opacity-90 shrink-0";
+const NX_ICON_SM = "size-[16px] text-primary opacity-90 shrink-0";
+
+function Ico({ as: As, className }: { as: IconCmp; className?: string }) {
+  return <As className={className ?? NX_ICON} strokeWidth={1.75} />;
+}
+
+const SECTIONS: { id: SectionId; label: string; icon: IconCmp }[] = [
+  { id: "dashboard",   label: "Dashboard",        icon: BarChart3 },
+  { id: "credentials", label: "Credenciais",      icon: KeyRound },
+  { id: "providers",   label: "Provedores",       icon: Bot },
+  { id: "queue",       label: "Fila",             icon: RefreshCw },
+  { id: "logs",        label: "Logs",             icon: FileText },
+  { id: "monitoring",  label: "Monitoramento",    icon: Activity },
+  { id: "n8n",         label: "Configuração n8n", icon: PlugZap },
+  { id: "system",      label: "Sistema",          icon: Settings },
 ];
 
 function useLiveClock() {
@@ -77,15 +93,18 @@ function AdminApp() {
           aria-label="Abrir menu"
           className="grid size-10 shrink-0 place-items-center rounded-md border border-border hover:bg-accent/10"
         >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-            <line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" />
-          </svg>
+          <Menu className="size-[18px] text-primary opacity-90" strokeWidth={1.75} />
         </button>
         <div className="min-w-0">
-          <p className="truncate font-display text-lg font-semibold">{current.icon} {current.label}</p>
+          <p className="flex min-w-0 items-center gap-2 font-display text-lg font-semibold">
+            <Ico as={current.icon} />
+            <span className="truncate">{current.label}</span>
+          </p>
           <p className="truncate text-[11px] text-muted-foreground">olá, {userName}</p>
         </div>
-        <Link to="/" className="shrink-0 rounded-md border border-border px-2.5 py-1.5 text-xs">↩</Link>
+        <Link to="/" aria-label="Voltar à área operacional" className="grid size-10 shrink-0 place-items-center rounded-md border border-border">
+          <ArrowLeft className="size-[16px] text-primary opacity-90" strokeWidth={1.75} />
+        </Link>
       </header>
 
       <main className="mt-5 min-w-0">
@@ -108,7 +127,9 @@ function AdminApp() {
           >
             <div className="flex items-center justify-between">
               <Logo />
-              <button onClick={() => setDrawer(false)} className="text-muted-foreground" aria-label="Fechar">✕</button>
+              <button onClick={() => setDrawer(false)} className="text-muted-foreground" aria-label="Fechar">
+                <X className="size-[18px]" strokeWidth={1.75} />
+              </button>
             </div>
             <p className="mt-4 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Administração</p>
             <nav className="mt-2 flex flex-col gap-1">
@@ -120,17 +141,21 @@ function AdminApp() {
                     section === s.id ? "bg-primary/15 text-primary" : "hover:bg-accent/10"
                   }`}
                 >
-                  <span>{s.icon}</span>
+                  <Ico as={s.icon} className={NX_ICON_SM} />
                   <span>{s.label}</span>
                 </button>
               ))}
             </nav>
             <div className="mt-auto flex flex-col gap-2 pt-4 text-xs">
-              <Link to="/" className="rounded-md border border-border px-3 py-2 text-center">Área operacional</Link>
+              <Link to="/" className="inline-flex items-center justify-center gap-2 rounded-md border border-border px-3 py-2 text-center">
+                <MessageSquare className="size-[14px] text-primary opacity-90" strokeWidth={1.75} />
+                Área operacional
+              </Link>
               <button
                 onClick={async () => { await supabase.auth.signOut(); navigate({ to: "/auth" }); }}
-                className="rounded-md px-3 py-2 text-center text-muted-foreground hover:text-foreground"
+                className="inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-center text-muted-foreground hover:text-foreground"
               >
+                <LogOut className="size-[14px]" strokeWidth={1.75} />
                 Sair
               </button>
             </div>
@@ -182,35 +207,45 @@ function DashboardSection() {
       <div className="nx-card p-4">
         <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Agora</p>
         <p className="mt-1 font-display text-2xl font-semibold tabular-nums">{clock.time}</p>
-        <p className="mt-0.5 truncate text-[11px] text-muted-foreground">📅 {clock.date} · 🌎 {clock.tz}</p>
+        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5"><Calendar className={NX_ICON_SM} strokeWidth={1.75} />{clock.date}</span>
+          <span className="opacity-50">·</span>
+          <span className="inline-flex items-center gap-1.5"><Clock3 className={NX_ICON_SM} strokeWidth={1.75} />{clock.time.slice(0,5)}</span>
+          <span className="opacity-50">·</span>
+          <span className="inline-flex items-center gap-1.5"><Globe className={NX_ICON_SM} strokeWidth={1.75} />{clock.tz}</span>
+        </p>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
-        <Card label="🟢 Ativos" value={String(counts.active)} />
-        <Card label="🟡 Limitados" value={String(counts.limited)} />
-        <Card label="🔴 Erro" value={String(counts.errored)} />
-        <Card label="📊 Total" value={String(data?.totalProviders ?? 0)} />
-        <Card label="📈 Requisições" value={(data?.totalRequests ?? 0).toLocaleString("pt-BR")} />
-        <Card label="⚡ Tempo médio" value={avg ? `${avg}ms` : "—"} />
-        <Card label="🧠 Modelos" value={String(counts.models)} />
-        <Card label="🤖 Atual" value={data?.currentProvider ?? "—"} />
+        <Card icon={CircleCheck} label="Ativos" value={String(counts.active)} />
+        <Card icon={TriangleAlert} label="Limitados" value={String(counts.limited)} />
+        <Card icon={CircleX} label="Erro" value={String(counts.errored)} />
+        <Card icon={BarChart3} label="Total" value={String(data?.totalProviders ?? 0)} />
+        <Card icon={Activity} label="Requisições" value={(data?.totalRequests ?? 0).toLocaleString("pt-BR")} />
+        <Card icon={Gauge} label="Tempo médio" value={avg ? `${avg}ms` : "—"} />
+        <Card icon={Brain} label="Modelos" value={String(counts.models)} />
+        <Card icon={Bot} label="Atual" value={data?.currentProvider ?? "—"} />
       </div>
 
       <button
         disabled={m.isPending}
         onClick={() => m.mutate()}
-        className="w-full rounded-md bg-primary py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+        className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
       >
-        {m.isPending ? "Validando…" : "🧪 Validar todos os provedores"}
+        <FlaskConical className="size-[16px]" strokeWidth={2} />
+        {m.isPending ? "Validando…" : "Validar todos os provedores"}
       </button>
     </div>
   );
 }
 
-function Card({ label, value }: { label: string; value: string }) {
+function Card({ label, value, icon: IconC }: { label: string; value: string; icon?: IconCmp }) {
   return (
     <div className="nx-card p-3">
-      <p className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</p>
+      <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+        {IconC ? <IconC className="size-[14px] text-primary opacity-90" strokeWidth={1.75} /> : null}
+        <span className="truncate">{label}</span>
+      </p>
       <p className="mt-1 truncate font-display text-base font-semibold">{value}</p>
     </div>
   );
@@ -261,9 +296,10 @@ function CredentialsSection() {
 
       <button
         onClick={() => setShowNew((v) => !v)}
-        className="w-full rounded-md border border-border py-2 text-sm"
+        className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-border py-2 text-sm"
       >
-        {showNew ? "Cancelar" : "➕ Adicionar provedor"}
+        {showNew ? <X className="size-[14px]" strokeWidth={1.75} /> : <Plus className="size-[14px] text-primary" strokeWidth={1.75} />}
+        {showNew ? "Cancelar" : "Adicionar provedor"}
       </button>
 
       {showNew && <NewProviderForm onSave={(v) => mCreate.mutate(v)} pending={mCreate.isPending} />}
@@ -299,12 +335,15 @@ function CredentialCard({ p, hasKey, onSave, onDelete, onTest, testing }: { p: a
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{p.name}</p>
-          <p className="truncate font-mono text-[11px] text-muted-foreground">
-            {hasKey ? "🔓" : "🔒"} {p.secret_name}
+          <p className="flex items-center gap-1.5 truncate font-mono text-[11px] text-muted-foreground">
+            {hasKey
+              ? <Unlock className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+              : <Lock className="size-[12px] text-muted-foreground" strokeWidth={1.75} />}
+            <span className="truncate">{p.secret_name}</span>
           </p>
         </div>
-        <button onClick={() => setOpen((v) => !v)} className="shrink-0 rounded-md border border-border px-2 py-1 text-xs">
-          {open ? "Fechar" : "✏️"}
+        <button onClick={() => setOpen((v) => !v)} aria-label="Editar" className="grid size-8 shrink-0 place-items-center rounded-md border border-border">
+          {open ? <X className="size-[14px]" strokeWidth={1.75} /> : <Pencil className="size-[14px] text-primary opacity-90" strokeWidth={1.75} />}
         </button>
       </div>
       <p className="mt-2 text-[11px] text-muted-foreground">
@@ -319,12 +358,15 @@ function CredentialCard({ p, hasKey, onSave, onDelete, onTest, testing }: { p: a
           <div className="flex flex-wrap gap-2 pt-1">
             <button
               onClick={() => onSave({ name, secret_name: secretName, base_url: baseUrl, default_model: model || null })}
-              className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
-            >💾 Salvar</button>
-            <button onClick={onTest} disabled={testing} className="rounded-md border border-border px-3 py-1.5 text-xs disabled:opacity-50">
-              {testing ? "…" : "✅ Validar"}
+              className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
+            ><Save className="size-[12px]" strokeWidth={2} />Salvar</button>
+            <button onClick={onTest} disabled={testing} className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-xs disabled:opacity-50">
+              <BadgeCheck className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+              {testing ? "…" : "Validar"}
             </button>
-            <button onClick={onDelete} className="ml-auto rounded-md px-3 py-1.5 text-xs text-destructive">🗑️ Remover</button>
+            <button onClick={onDelete} className="ml-auto inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs text-destructive">
+              <Trash2 className="size-[12px]" strokeWidth={1.75} />Remover
+            </button>
           </div>
         </div>
       )}
@@ -361,8 +403,8 @@ function NewProviderForm({ onSave, pending }: { onSave: (v: any) => void; pendin
       <button
         disabled={pending || !slug || !name || !secretName || !baseUrl}
         onClick={() => onSave({ slug, name, secret_name: secretName, base_url: baseUrl, default_model: model || undefined })}
-        className="w-full rounded-md bg-primary py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-      >Criar</button>
+        className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+      ><Plus className="size-[14px]" strokeWidth={2} />Criar</button>
     </div>
   );
 }
@@ -387,7 +429,8 @@ function ProvidersSection() {
     <ul className="space-y-2">
       {(data ?? []).map((p: any) => (
         <li key={p.id} className="nx-card p-3">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
+          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
+            <Bot className="size-[18px] text-primary opacity-90" strokeWidth={1.75} />
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{p.name}</p>
               <p className="truncate font-mono text-[11px] text-muted-foreground">
@@ -396,20 +439,34 @@ function ProvidersSection() {
             </div>
             <StatusBadge status={p.status} />
           </div>
-          <div className="mt-2 grid grid-cols-3 gap-2 text-center text-[11px] text-muted-foreground">
-            <span>⚡ {p.avg_response_ms}ms</span>
-            <span>📈 {p.request_count}</span>
-            <span>#{p.queue_position}</span>
+          <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] text-muted-foreground">
+            <span className="inline-flex items-center justify-center gap-1"><Gauge className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />{p.avg_response_ms}ms</span>
+            <span className="inline-flex items-center justify-center gap-1"><Activity className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />{p.request_count}</span>
+            <span className="inline-flex items-center justify-center gap-1"><Tag className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />#{p.queue_position}</span>
           </div>
-          {p.last_error && <p className="mt-2 truncate text-[11px] text-destructive/90">⚠ {p.last_error}</p>}
+          {p.last_error && (
+            <p className="mt-2 inline-flex items-center gap-1.5 truncate text-[11px] text-destructive/90">
+              <TriangleAlert className="size-[12px]" strokeWidth={1.75} />
+              <span className="truncate">{p.last_error}</span>
+            </p>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button onClick={() => mToggle.mutate({ id: p.id, enabled: !p.enabled })}
-              className={`rounded-md px-2.5 py-1 text-xs ${p.enabled ? "bg-primary text-primary-foreground" : "border border-border"}`}>
+              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs ${p.enabled ? "bg-primary text-primary-foreground" : "border border-border"}`}>
+              {p.enabled
+                ? <CircleCheck className="size-[12px]" strokeWidth={2} />
+                : <Circle className="size-[12px]" strokeWidth={1.75} />}
               {p.enabled ? "Ativo" : "Inativo"}
             </button>
-            <button onClick={() => mTest.mutate(p.id)} className="rounded-md border border-border px-2.5 py-1 text-xs">🧪 Testar</button>
-            <button onClick={() => mMove.mutate({ id: p.id, direction: "up" })} className="rounded-md border border-border px-2 py-1 text-xs">↑</button>
-            <button onClick={() => mMove.mutate({ id: p.id, direction: "down" })} className="rounded-md border border-border px-2 py-1 text-xs">↓</button>
+            <button onClick={() => mTest.mutate(p.id)} className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs">
+              <FlaskConical className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />Testar
+            </button>
+            <button onClick={() => mMove.mutate({ id: p.id, direction: "up" })} aria-label="Subir" className="grid size-7 place-items-center rounded-md border border-border">
+              <ArrowUp className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+            </button>
+            <button onClick={() => mMove.mutate({ id: p.id, direction: "down" })} aria-label="Descer" className="grid size-7 place-items-center rounded-md border border-border">
+              <ArrowDown className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+            </button>
           </div>
         </li>
       ))}
@@ -431,8 +488,12 @@ function QueueSection() {
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{p.name}</p>
             <p className="truncate font-mono text-[11px] text-muted-foreground">{p.default_model ?? "—"}</p>
-            <p className="truncate text-[11px] text-muted-foreground">
-              ⚡ {p.avg_response_ms}ms · 🕒 {p.last_used_at ? new Date(p.last_used_at).toLocaleString("pt-BR") : "—"}
+            <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+              <Gauge className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+              <span>{p.avg_response_ms}ms</span>
+              <span className="opacity-50">·</span>
+              <Clock3 className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+              <span className="truncate">{p.last_used_at ? new Date(p.last_used_at).toLocaleString("pt-BR") : "—"}</span>
             </p>
           </div>
           <StatusBadge status={p.status} />
@@ -478,7 +539,7 @@ function LogsSection() {
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-2">
         <input
-          placeholder="🤖 provedor"
+          placeholder="provedor"
           value={fProvider}
           onChange={(e) => setFProvider(e.target.value)}
           className="rounded-md bg-input/60 px-2.5 py-2 text-xs outline-none focus:bg-input"
@@ -500,24 +561,39 @@ function LogsSection() {
         </select>
       </div>
       <div className="flex gap-2">
-        <button onClick={exportLogs} className="flex-1 rounded-md border border-border py-2 text-xs">📤 Exportar</button>
+        <button onClick={exportLogs} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-border py-2 text-xs">
+          <Download className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />Exportar
+        </button>
         <button onClick={() => { if (confirm("Apagar todos os logs?")) mClear.mutate(); }}
-          className="flex-1 rounded-md border border-destructive/30 py-2 text-xs text-destructive">🗑️ Limpar</button>
+          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-destructive/30 py-2 text-xs text-destructive">
+          <Trash2 className="size-[12px]" strokeWidth={1.75} />Limpar
+        </button>
       </div>
       <ul className="space-y-2">
         {filtered.map((l: any) => (
           <li key={l.id} className="nx-card p-3">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs">
-              <span className={`truncate ${l.success ? "text-[oklch(0.85_0.17_145)]" : "text-destructive"}`}>
-                {l.success ? "OK" : "ERR"} · {l.provider_slug ?? "—"}
+              <span className={`inline-flex items-center gap-1.5 truncate ${l.success ? "text-[oklch(0.85_0.17_145)]" : "text-destructive"}`}>
+                {l.success
+                  ? <CircleCheck className="size-[12px]" strokeWidth={2} />
+                  : <CircleX className="size-[12px]" strokeWidth={2} />}
+                <span className="truncate">{l.provider_slug ?? "—"}</span>
               </span>
-              <span className="shrink-0 text-muted-foreground">{new Date(l.ts).toLocaleString("pt-BR")}</span>
+              <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground">
+                <Calendar className="size-[11px] text-primary opacity-90" strokeWidth={1.75} />
+                {new Date(l.ts).toLocaleString("pt-BR")}
+              </span>
             </div>
             <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
               <span className="truncate">{l.model ?? "—"}</span>
               <span className="shrink-0">{l.latency_ms}ms</span>
             </div>
-            {l.error && <p className="mt-1 truncate text-[11px] text-destructive/80">{l.error}</p>}
+            {l.error && (
+              <p className="mt-1 inline-flex items-center gap-1.5 truncate text-[11px] text-destructive/80">
+                <TriangleAlert className="size-[11px]" strokeWidth={1.75} />
+                <span className="truncate">{l.error}</span>
+              </p>
+            )}
           </li>
         ))}
         {filtered.length === 0 && <p className="text-sm text-muted-foreground">Sem registros.</p>}
@@ -554,16 +630,19 @@ function MonitoringSection() {
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
-        <Card label="📈 1h" value={String(last1h.length)} />
-        <Card label="📊 24h" value={String(last24h.length)} />
-        <Card label="❌ Falhas" value={String(failures)} />
-        <Card label="⚡ Médio" value={avg ? `${avg}ms` : "—"} />
-        <Card label="🟢 Disponibilidade" value={`${successRate}%`} />
-        <Card label="⚙️ Provedores" value={String(providers?.length ?? 0)} />
+        <Card icon={Activity} label="1h" value={String(last1h.length)} />
+        <Card icon={BarChart3} label="24h" value={String(last24h.length)} />
+        <Card icon={CircleX} label="Falhas" value={String(failures)} />
+        <Card icon={Gauge} label="Médio" value={avg ? `${avg}ms` : "—"} />
+        <Card icon={CircleCheck} label="Disponibilidade" value={`${successRate}%`} />
+        <Card icon={Settings} label="Provedores" value={String(providers?.length ?? 0)} />
       </div>
 
       <div className="nx-card p-3">
-        <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Consumo por provedor</p>
+        <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+          <Brain className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+          Consumo por provedor
+        </p>
         <ul className="mt-2 space-y-1.5">
           {Object.entries(perProvider).sort((a, b) => b[1] - a[1]).map(([slug, count]) => {
             const max = Math.max(...Object.values(perProvider));
@@ -615,17 +694,27 @@ Content-Type: application/json
   return (
     <div className="space-y-3">
       <div className="nx-card p-3">
-        <p className="text-[10px] uppercase tracking-wider text-muted-foreground">🌐 Endpoint OpenAI-Compatible</p>
+        <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+          <Globe className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+          Endpoint OpenAI-Compatible
+        </p>
         <p className="mt-2 break-all font-mono text-xs">{endpoint}</p>
-        <button onClick={() => copy(endpoint, "Endpoint copiado")} className="mt-2 w-full rounded-md border border-border py-2 text-xs">📋 Copiar endpoint</button>
+        <button onClick={() => copy(endpoint, "Endpoint copiado")} className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-border py-2 text-xs">
+          <ClipboardCopy className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />Copiar endpoint
+        </button>
       </div>
 
       <div className="nx-card p-3">
-        <p className="text-[10px] uppercase tracking-wider text-muted-foreground">🔐 Gateway Token</p>
+        <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+          <KeyRound className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+          Gateway Token
+        </p>
         {data?.hasToken ? (
           <>
             <p className="mt-2 break-all font-mono text-xs">{auth}</p>
-            <button onClick={() => copy(auth, "Header copiado")} className="mt-2 w-full rounded-md border border-border py-2 text-xs">📋 Copiar Authorization</button>
+            <button onClick={() => copy(auth, "Header copiado")} className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-border py-2 text-xs">
+              <ClipboardCopy className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />Copiar Authorization
+            </button>
           </>
         ) : (
           <p className="mt-2 text-[11px] text-muted-foreground">
@@ -635,11 +724,16 @@ Content-Type: application/json
       </div>
 
       <div className="nx-card p-3">
-        <p className="text-[10px] uppercase tracking-wider text-muted-foreground">📄 Exemplo n8n completo</p>
+        <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+          <PlugZap className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+          Exemplo n8n completo
+        </p>
         <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-background/50 p-2 font-mono text-[10.5px] leading-relaxed">
 {example}
         </pre>
-        <button onClick={() => copy(example, "Exemplo copiado")} className="mt-2 w-full rounded-md bg-primary py-2 text-xs font-semibold text-primary-foreground">📋 Copiar configuração completa</button>
+        <button onClick={() => copy(example, "Exemplo copiado")} className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-primary py-2 text-xs font-semibold text-primary-foreground">
+          <ClipboardCopy className="size-[12px]" strokeWidth={2} />Copiar configuração completa
+        </button>
       </div>
 
       <div className="nx-card p-3 text-xs leading-relaxed text-muted-foreground">
@@ -679,23 +773,28 @@ function SystemSection() {
     return acc;
   }, null as string | null);
 
-  const overall =
-    data?.activeCount && data.activeCount > 0 ? "🟢 Operacional" :
-    providers.length === 0 ? "⚪ Não configurado" : "🔴 Indisponível";
+  const overallActive = !!(data?.activeCount && data.activeCount > 0);
+  const overallEmpty = providers.length === 0;
+  const StatusIcon = overallActive ? CircleCheck : overallEmpty ? CircleDot : CircleX;
+  const statusLabel = overallActive ? "Operacional" : overallEmpty ? "Não configurado" : "Indisponível";
+  const statusColor = overallActive ? "text-[oklch(0.85_0.17_145)]" : overallEmpty ? "text-muted-foreground" : "text-destructive";
 
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
-        <Card label="🏷️ Versão" value={NEXUS_VERSION} />
-        <Card label="📅 Atualizado" value={lastUpdate ? new Date(lastUpdate).toLocaleString("pt-BR") : "—"} />
-        <Card label="🤖 Provedores" value={String(providers.length)} />
-        <Card label="🧠 Modelos" value={String(totalModels)} />
-        <Card label="🆓 Gratuitos" value={String(freeModels)} />
-        <Card label="💰 Pagos" value={String(paidModels)} />
+        <Card icon={Tag} label="Versão" value={NEXUS_VERSION} />
+        <Card icon={Calendar} label="Atualizado" value={lastUpdate ? new Date(lastUpdate).toLocaleString("pt-BR") : "—"} />
+        <Card icon={Bot} label="Provedores" value={String(providers.length)} />
+        <Card icon={Brain} label="Modelos" value={String(totalModels)} />
+        <Card icon={Package} label="Gratuitos" value={String(freeModels)} />
+        <Card icon={Package} label="Pagos" value={String(paidModels)} />
       </div>
       <div className="nx-card p-4 text-center">
         <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Status geral</p>
-        <p className="mt-2 font-display text-xl font-semibold">{overall}</p>
+        <p className={`mt-2 inline-flex items-center justify-center gap-2 font-display text-xl font-semibold ${statusColor}`}>
+          <StatusIcon className="size-[20px]" strokeWidth={2} />
+          {statusLabel}
+        </p>
       </div>
     </div>
   );
