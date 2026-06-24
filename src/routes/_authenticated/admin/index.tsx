@@ -117,6 +117,7 @@ function AdminApp() {
         {section === "logs"        && <LogsSection />}
         {section === "monitoring"  && <MonitoringSection />}
         {section === "n8n"         && <N8nSection />}
+        {section === "executor"    && <ExecutorPanel />}
         {section === "system"      && <SystemSection />}
       </main>
 
