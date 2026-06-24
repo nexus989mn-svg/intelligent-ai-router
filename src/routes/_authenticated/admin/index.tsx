@@ -47,6 +47,7 @@ const SECTIONS: { id: SectionId; label: string; icon: IconCmp }[] = [
   { id: "logs",        label: "Logs",             icon: FileText },
   { id: "monitoring",  label: "Monitoramento",    icon: Activity },
   { id: "n8n",         label: "Configuração n8n", icon: PlugZap },
+  { id: "executor",    label: "Executor",         icon: MonitorPlay },
   { id: "system",      label: "Sistema",          icon: Settings },
 ];
 
