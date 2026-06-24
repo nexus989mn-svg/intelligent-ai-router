@@ -11,8 +11,9 @@ import {
   MessageSquare, LogOut, Menu, ArrowLeft, Calendar, Clock3, Globe, MapPin,
   CircleCheck, TriangleAlert, CircleX, Gauge, Brain, Plus, Pencil, Save,
   Trash2, BadgeCheck, ArrowUp, ArrowDown, Download, ClipboardCopy, Package,
-  Lock, Unlock, FlaskConical, X, Tag, CircleDot, Circle,
+  Lock, Unlock, FlaskConical, X, Tag, CircleDot, Circle, MonitorPlay,
 } from "lucide-react";
+import { ExecutorPanel } from "@/components/nexus/ExecutorPanel";
 import {
   adminGetStats, adminListProviders, adminListLogs,
   adminToggleProvider, adminTestProvider, adminTestAllProviders,
@@ -27,7 +28,7 @@ export const Route = createFileRoute("/_authenticated/admin/")({
 
 type SectionId =
   | "dashboard" | "credentials" | "providers" | "queue"
-  | "logs" | "monitoring" | "n8n" | "system";
+  | "logs" | "monitoring" | "n8n" | "executor" | "system";
 
 type IconCmp = ComponentType<{ className?: string; strokeWidth?: number | string }>;
 
@@ -46,6 +47,7 @@ const SECTIONS: { id: SectionId; label: string; icon: IconCmp }[] = [
   { id: "logs",        label: "Logs",             icon: FileText },
   { id: "monitoring",  label: "Monitoramento",    icon: Activity },
   { id: "n8n",         label: "Configuração n8n", icon: PlugZap },
+  { id: "executor",    label: "Executor",         icon: MonitorPlay },
   { id: "system",      label: "Sistema",          icon: Settings },
 ];
 
@@ -115,6 +117,7 @@ function AdminApp() {
         {section === "logs"        && <LogsSection />}
         {section === "monitoring"  && <MonitoringSection />}
         {section === "n8n"         && <N8nSection />}
+        {section === "executor"    && <ExecutorPanel />}
         {section === "system"      && <SystemSection />}
       </main>
 
