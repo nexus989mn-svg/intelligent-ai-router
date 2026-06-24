@@ -11,8 +11,9 @@ import {
   MessageSquare, LogOut, Menu, ArrowLeft, Calendar, Clock3, Globe, MapPin,
   CircleCheck, TriangleAlert, CircleX, Gauge, Brain, Plus, Pencil, Save,
   Trash2, BadgeCheck, ArrowUp, ArrowDown, Download, ClipboardCopy, Package,
-  Lock, Unlock, FlaskConical, X, Tag, CircleDot, Circle,
+  Lock, Unlock, FlaskConical, X, Tag, CircleDot, Circle, MonitorPlay,
 } from "lucide-react";
+import { ExecutorPanel } from "@/components/nexus/ExecutorPanel";
 import {
   adminGetStats, adminListProviders, adminListLogs,
   adminToggleProvider, adminTestProvider, adminTestAllProviders,
