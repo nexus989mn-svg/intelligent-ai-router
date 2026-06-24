@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Activity, Cpu, MemoryStick, HardDrive, Clock3, Wifi, WifiOff, CircleDot, RefreshCw } from "lucide-react";
 
-const EXECUTOR_URL =
-  "http://144.22.155.85:6080/vnc_lite.html?autoconnect=1&reconnect=1&resize=remote";
+const EXECUTOR_BASE = "https://instruction-functionality-conditional-secret.trycloudflare.com";
+const EXECUTOR_URL = `${EXECUTOR_BASE}/vnc_lite.html?autoconnect=1&reconnect=1&resize=remote`;
 
 /**
  * Executor module — embeds the existing noVNC session of the remote Playwright/Chromium
@@ -32,7 +32,7 @@ export function ExecutorPanel() {
     let cancelled = false;
     const check = async () => {
       try {
-        await fetch("http://144.22.155.85:6080/", { mode: "no-cors", cache: "no-store" });
+        await fetch(`${EXECUTOR_BASE}/`, { mode: "no-cors", cache: "no-store" });
         if (cancelled) return;
         setOnline(true);
         setLastActivity(new Date());
