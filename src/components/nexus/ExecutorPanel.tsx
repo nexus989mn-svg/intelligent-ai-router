@@ -1,33 +1,33 @@
 import { useEffect, useRef, useState } from "react";
-import { Activity, Cpu, MemoryStick, HardDrive, Clock3, Wifi, WifiOff, CircleDot, RefreshCw } from "lucide-react";
+import {
+  Activity, Cpu, MemoryStick, HardDrive, Clock3, Wifi, WifiOff, CircleDot,
+  RefreshCw, Maximize2, X, ZoomIn, ZoomOut, Maximize, Square,
+} from "lucide-react";
 
 const EXECUTOR_BASE = "https://instruction-functionality-conditional-secret.trycloudflare.com";
 const EXECUTOR_URL = `${EXECUTOR_BASE}/vnc_lite.html?autoconnect=1&reconnect=1&resize=remote`;
 
 /**
  * Executor module — embeds the existing noVNC session of the remote Playwright/Chromium
- * Executor running on the VPS. No new browser/runtime is created here, this is only a
- * viewer + side panel. Architecture left ready for future API-driven control & a shared
- * queue between agents (Atendimento, Designer, Marketing, Freelancer, Operacional,
- * Monitoramento). Currently view-only.
+ * Executor running on the VPS. Viewer + side panel. View-only. Now with a mobile-first
+ * fullscreen mode with pan + zoom (buttons & pinch) for comfortable phone usage.
  */
 export function ExecutorPanel() {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [online, setOnline] = useState<boolean | null>(null);
-  const [busy] = useState(false); // placeholder for future queue integration
+  const [busy] = useState(false);
   const [connectedAt] = useState<Date>(() => new Date());
   const [lastActivity, setLastActivity] = useState<Date>(() => new Date());
   const [now, setNow] = useState<Date>(() => new Date());
   const [reloadKey, setReloadKey] = useState(0);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [zoom, setZoom] = useState(1);
 
-  // Heartbeat clock for "tempo conectado"
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
 
-  // Liveness probe — pings the noVNC host. If the request resolves (even as opaque),
-  // we consider the executor reachable. On failure we trigger an automatic reload.
   useEffect(() => {
     let cancelled = false;
     const check = async () => {
@@ -39,7 +39,6 @@ export function ExecutorPanel() {
       } catch {
         if (cancelled) return;
         setOnline(false);
-        // auto reconnect
         setReloadKey((k) => k + 1);
       }
     };
@@ -48,78 +47,213 @@ export function ExecutorPanel() {
     return () => { cancelled = true; clearInterval(id); };
   }, []);
 
+  // Lock body scroll while in fullscreen and allow ESC to exit
+  useEffect(() => {
+    if (!fullscreen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setFullscreen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prev;
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [fullscreen]);
+
   const uptime = formatDuration(now.getTime() - connectedAt.getTime());
+
+  const viewer = (
+    <ExecutorViewer
+      iframeRef={iframeRef}
+      reloadKey={reloadKey}
+      fullscreen={fullscreen}
+      zoom={zoom}
+      setZoom={setZoom}
+      onReload={() => setReloadKey((k) => k + 1)}
+      online={online}
+      onToggleFullscreen={() => { setFullscreen((v) => !v); setZoom(1); }}
+    />
+  );
 
   return (
     <div className="space-y-3">
-      {/* Side panel — stacked on top on mobile, side-by-side on larger screens */}
       <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_260px]">
-        {/* Live view */}
-        <div className="nx-card overflow-hidden p-0">
-          <div className="flex items-center justify-between border-b border-border px-3 py-2">
-            <p className="flex items-center gap-2 text-xs text-muted-foreground">
-              <CircleDot
-                className={`size-[12px] ${online ? "text-emerald-400" : "text-destructive"}`}
-                strokeWidth={2.5}
+        {!fullscreen && viewer}
+
+        {!fullscreen && (
+          <aside className="space-y-3">
+            <PanelGroup title="Status">
+              <Row
+                icon={online ? Wifi : WifiOff}
+                label={online === null ? "Verificando…" : online ? "Online" : "Offline"}
+                tone={online ? "ok" : online === false ? "err" : "muted"}
               />
-              <span>Sessão ao vivo</span>
-            </p>
-            <button
-              onClick={() => setReloadKey((k) => k + 1)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border px-2 py-1 text-[11px]"
-              aria-label="Reconectar"
-            >
-              <RefreshCw className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
-              Reconectar
-            </button>
-          </div>
-          <div className="relative aspect-[16/10] w-full bg-black md:aspect-auto md:h-[70vh]">
-            <iframe
-              key={reloadKey}
-              ref={iframeRef}
-              src={EXECUTOR_URL}
-              title="Executor — sessão remota"
-              className="absolute inset-0 size-full border-0"
-              allow="clipboard-read; clipboard-write; fullscreen"
-            />
-          </div>
+            </PanelGroup>
+            <PanelGroup title="Executor">
+              <Row icon={CircleDot} label={busy ? "Ocupado" : "Livre"} tone={busy ? "warn" : "ok"} />
+            </PanelGroup>
+            <PanelGroup title="Monitoramento">
+              <Row icon={Cpu} label="CPU" value="—" />
+              <Row icon={MemoryStick} label="RAM" value="—" />
+              <Row icon={HardDrive} label="Swap" value="—" />
+              <p className="px-1 pt-1 text-[10px] text-muted-foreground">
+                Métricas detalhadas via API (em preparação).
+              </p>
+            </PanelGroup>
+            <PanelGroup title="Atividade">
+              <Row icon={Activity} label="Última atividade" value={lastActivity.toLocaleTimeString("pt-BR", { hour12: false })} />
+              <Row icon={Clock3} label="Tempo conectado" value={uptime} />
+              <Row icon={Clock3} label="Última conexão" value={connectedAt.toLocaleTimeString("pt-BR", { hour12: false })} />
+            </PanelGroup>
+          </aside>
+        )}
+      </div>
+
+      {fullscreen && (
+        <div className="fixed inset-0 z-[100] bg-black p-1 sm:p-2">
+          {viewer}
         </div>
+      )}
+    </div>
+  );
+}
 
-        {/* Side panel */}
-        <aside className="space-y-3">
-          <PanelGroup title="Status">
-            <Row
-              icon={online ? Wifi : WifiOff}
-              label={online === null ? "Verificando…" : online ? "Online" : "Offline"}
-              tone={online ? "ok" : online === false ? "err" : "muted"}
-            />
-          </PanelGroup>
+function ExecutorViewer({
+  iframeRef, reloadKey, fullscreen, zoom, setZoom, onReload, online, onToggleFullscreen,
+}: {
+  iframeRef: React.RefObject<HTMLIFrameElement | null>;
+  reloadKey: number;
+  fullscreen: boolean;
+  zoom: number;
+  setZoom: (z: number | ((p: number) => number)) => void;
+  onReload: () => void;
+  online: boolean | null;
+  onToggleFullscreen: () => void;
+}) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  // pinch-to-zoom state
+  const pinch = useRef<{ d: number; z: number } | null>(null);
 
-          <PanelGroup title="Executor">
-            <Row
-              icon={CircleDot}
-              label={busy ? "Ocupado" : "Livre"}
-              tone={busy ? "warn" : "ok"}
-            />
-          </PanelGroup>
+  const onTouchStart = (e: React.TouchEvent) => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinch.current = { d: Math.hypot(dx, dy), z: zoom };
+    }
+  };
+  const onTouchMove = (e: React.TouchEvent) => {
+    if (e.touches.length === 2 && pinch.current) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      const d = Math.hypot(dx, dy);
+      const next = clamp(pinch.current.z * (d / pinch.current.d), 0.25, 4);
+      setZoom(next);
+      e.preventDefault();
+    }
+  };
+  const onTouchEnd = (e: React.TouchEvent) => {
+    if (e.touches.length < 2) pinch.current = null;
+  };
 
-          <PanelGroup title="Monitoramento">
-            <Row icon={Cpu} label="CPU" value="—" />
-            <Row icon={MemoryStick} label="RAM" value="—" />
-            <Row icon={HardDrive} label="Swap" value="—" />
-            <p className="px-1 pt-1 text-[10px] text-muted-foreground">
-              Métricas detalhadas via API (em preparação).
-            </p>
-          </PanelGroup>
+  const fit = () => {
+    const el = scrollRef.current;
+    if (!el) return setZoom(1);
+    // Base size of the iframe is 100%/100% of viewport; fit means zoom=1
+    setZoom(1);
+  };
 
-          <PanelGroup title="Atividade">
-            <Row icon={Activity} label="Última atividade" value={lastActivity.toLocaleTimeString("pt-BR", { hour12: false })} />
-            <Row icon={Clock3} label="Tempo conectado" value={uptime} />
-            <Row icon={Clock3} label="Última conexão" value={connectedAt.toLocaleTimeString("pt-BR", { hour12: false })} />
-          </PanelGroup>
-        </aside>
+  return (
+    <div className={`nx-card overflow-hidden p-0 ${fullscreen ? "h-full flex flex-col" : ""}`}>
+      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <p className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          <CircleDot
+            className={`size-[12px] shrink-0 ${online ? "text-emerald-400" : "text-destructive"}`}
+            strokeWidth={2.5}
+          />
+          <span className="truncate">Sessão ao vivo</span>
+        </p>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {fullscreen && (
+            <>
+              <IconBtn label="Zoom -" onClick={() => setZoom((z) => clamp(z - 0.1, 0.25, 4))}>
+                <ZoomOut className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+              </IconBtn>
+              <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                {Math.round(zoom * 100)}%
+              </span>
+              <IconBtn label="Zoom +" onClick={() => setZoom((z) => clamp(z + 0.1, 0.25, 4))}>
+                <ZoomIn className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+              </IconBtn>
+              <IconBtn label="Ajustar" onClick={fit}>
+                <Maximize className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+              </IconBtn>
+              <IconBtn label="100%" onClick={() => setZoom(1)}>
+                <Square className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+              </IconBtn>
+            </>
+          )}
+          <IconBtn label="Reconectar" onClick={onReload}>
+            <RefreshCw className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+          </IconBtn>
+          <IconBtn label={fullscreen ? "Fechar" : "Expandir"} onClick={onToggleFullscreen}>
+            {fullscreen
+              ? <X className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+              : <Maximize2 className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />}
+          </IconBtn>
+        </div>
+      </div>
+
+      <div
+        ref={scrollRef}
+        onTouchStart={onTouchStart}
+        onTouchMove={onTouchMove}
+        onTouchEnd={onTouchEnd}
+        className={
+          fullscreen
+            ? "relative flex-1 w-full overflow-auto bg-black touch-pan-x touch-pan-y overscroll-contain"
+            : "relative aspect-[16/10] w-full bg-black md:aspect-auto md:h-[70vh]"
+        }
+        style={fullscreen ? { WebkitOverflowScrolling: "touch" } : undefined}
+      >
+        <div
+          style={
+            fullscreen
+              ? {
+                  width: `${100 * zoom}%`,
+                  height: `${100 * zoom}%`,
+                  minWidth: "100%",
+                  minHeight: "100%",
+                }
+              : { width: "100%", height: "100%" }
+          }
+        >
+          <iframe
+            key={reloadKey}
+            ref={iframeRef}
+            src={EXECUTOR_URL}
+            title="Executor — sessão remota"
+            className="block size-full border-0"
+            allow="clipboard-read; clipboard-write; fullscreen"
+          />
+        </div>
       </div>
     </div>
+  );
+}
+
+function IconBtn({
+  children, onClick, label,
+}: { children: React.ReactNode; onClick: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      title={label}
+      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] hover:bg-muted/40 active:scale-[0.98]"
+    >
+      {children}
+    </button>
   );
 }
 
@@ -154,6 +288,10 @@ function Row({
       {value !== undefined && <span className="font-mono text-[11px] text-muted-foreground">{value}</span>}
     </div>
   );
+}
+
+function clamp(n: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, n));
 }
 
 function formatDuration(ms: number) {
