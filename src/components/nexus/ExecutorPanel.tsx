@@ -27,15 +27,38 @@ export function ExecutorPanel() {
   );
 
   // Detect orientation changes without reloading the iframe / reconnecting.
+  // Combine matchMedia (most reliable on mobile), screen.orientation, resize and
+  // orientationchange so rotation is caught across every browser/OS combo.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const update = () => setIsLandscape(window.innerWidth > window.innerHeight);
+    const update = () => {
+      const mql = window.matchMedia("(orientation: landscape)");
+      const byMql = mql.matches;
+      const bySize = window.innerWidth > window.innerHeight;
+      setIsLandscape(byMql || bySize);
+    };
     update();
+
+    const mql = window.matchMedia("(orientation: landscape)");
+    const mqlHandler = () => update();
+    mql.addEventListener?.("change", mqlHandler);
+
     window.addEventListener("resize", update);
     window.addEventListener("orientationchange", update);
+    const so = (screen as any).orientation;
+    so?.addEventListener?.("change", update);
+
+    // Some mobile browsers delay layout metrics after rotation; re-check.
+    const t1 = window.setTimeout(update, 150);
+    const t2 = window.setTimeout(update, 500);
+
     return () => {
+      mql.removeEventListener?.("change", mqlHandler);
       window.removeEventListener("resize", update);
       window.removeEventListener("orientationchange", update);
+      so?.removeEventListener?.("change", update);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
     };
   }, []);
 
@@ -94,10 +117,18 @@ export function ExecutorPanel() {
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_260px]">
+      <div
+        className={
+          fullscreen
+            ? ""
+            : isLandscape
+              ? "grid gap-3 grid-cols-1"
+              : "grid gap-3 md:grid-cols-[minmax(0,1fr)_260px]"
+        }
+      >
         {!fullscreen && viewer}
 
-        {!fullscreen && (
+        {!fullscreen && !isLandscape && (
           <aside className="space-y-3">
             <PanelGroup title="Status">
               <Row
@@ -230,7 +261,7 @@ function ExecutorViewer({
           fullscreen
             ? "relative flex-1 w-full overflow-auto bg-black touch-pan-x touch-pan-y overscroll-contain"
             : isLandscape
-              ? "relative w-full bg-black h-[88vh] md:h-[70vh]"
+              ? "relative w-full bg-black h-[92vh]"
               : "relative aspect-[16/10] w-full bg-black md:aspect-auto md:h-[70vh]"
         }
         style={fullscreen ? { WebkitOverflowScrolling: "touch" } : undefined}
