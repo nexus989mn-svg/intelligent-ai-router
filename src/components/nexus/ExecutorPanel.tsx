@@ -88,6 +88,7 @@ export function ExecutorPanel() {
       onReload={() => setReloadKey((k) => k + 1)}
       online={online}
       onToggleFullscreen={() => { setFullscreen((v) => !v); setZoom(1); }}
+      isLandscape={isLandscape}
     />
   );
 
