@@ -22,6 +22,22 @@ export function ExecutorPanel() {
   const [reloadKey, setReloadKey] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [isLandscape, setIsLandscape] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth > window.innerHeight : false,
+  );
+
+  // Detect orientation changes without reloading the iframe / reconnecting.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const update = () => setIsLandscape(window.innerWidth > window.innerHeight);
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, []);
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
@@ -72,6 +88,7 @@ export function ExecutorPanel() {
       onReload={() => setReloadKey((k) => k + 1)}
       online={online}
       onToggleFullscreen={() => { setFullscreen((v) => !v); setZoom(1); }}
+      isLandscape={isLandscape}
     />
   );
 
@@ -119,7 +136,7 @@ export function ExecutorPanel() {
 }
 
 function ExecutorViewer({
-  iframeRef, reloadKey, fullscreen, zoom, setZoom, onReload, online, onToggleFullscreen,
+  iframeRef, reloadKey, fullscreen, zoom, setZoom, onReload, online, onToggleFullscreen, isLandscape,
 }: {
   iframeRef: React.RefObject<HTMLIFrameElement | null>;
   reloadKey: number;
@@ -129,6 +146,7 @@ function ExecutorViewer({
   onReload: () => void;
   online: boolean | null;
   onToggleFullscreen: () => void;
+  isLandscape: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // pinch-to-zoom state
@@ -211,7 +229,9 @@ function ExecutorViewer({
         className={
           fullscreen
             ? "relative flex-1 w-full overflow-auto bg-black touch-pan-x touch-pan-y overscroll-contain"
-            : "relative aspect-[16/10] w-full bg-black md:aspect-auto md:h-[70vh]"
+            : isLandscape
+              ? "relative w-full bg-black h-[88vh] md:h-[70vh]"
+              : "relative aspect-[16/10] w-full bg-black md:aspect-auto md:h-[70vh]"
         }
         style={fullscreen ? { WebkitOverflowScrolling: "touch" } : undefined}
       >
