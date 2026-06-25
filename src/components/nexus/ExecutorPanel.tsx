@@ -27,15 +27,38 @@ export function ExecutorPanel() {
   );
 
   // Detect orientation changes without reloading the iframe / reconnecting.
+  // Combine matchMedia (most reliable on mobile), screen.orientation, resize and
+  // orientationchange so rotation is caught across every browser/OS combo.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const update = () => setIsLandscape(window.innerWidth > window.innerHeight);
+    const update = () => {
+      const mql = window.matchMedia("(orientation: landscape)");
+      const byMql = mql.matches;
+      const bySize = window.innerWidth > window.innerHeight;
+      setIsLandscape(byMql || bySize);
+    };
     update();
+
+    const mql = window.matchMedia("(orientation: landscape)");
+    const mqlHandler = () => update();
+    mql.addEventListener?.("change", mqlHandler);
+
     window.addEventListener("resize", update);
     window.addEventListener("orientationchange", update);
+    const so = (screen as any).orientation;
+    so?.addEventListener?.("change", update);
+
+    // Some mobile browsers delay layout metrics after rotation; re-check.
+    const t1 = window.setTimeout(update, 150);
+    const t2 = window.setTimeout(update, 500);
+
     return () => {
+      mql.removeEventListener?.("change", mqlHandler);
       window.removeEventListener("resize", update);
       window.removeEventListener("orientationchange", update);
+      so?.removeEventListener?.("change", update);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
     };
   }, []);
 
