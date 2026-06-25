@@ -4,8 +4,8 @@ import {
   RefreshCw, Maximize2, X, ZoomIn, ZoomOut, Maximize, Square,
 } from "lucide-react";
 
-const EXECUTOR_BASE = "https://instruction-functionality-conditional-secret.trycloudflare.com";
-const EXECUTOR_URL = `${EXECUTOR_BASE}/vnc_lite.html?autoconnect=1&reconnect=1&resize=remote`;
+const EXECUTOR_BASE = "https://mechanics-judge-published-song.trycloudflare.com";
+const EXECUTOR_URL = `${EXECUTOR_BASE}/vnc_lite.html?autoconnect=1&reconnect=1`;
 
 /**
  * Executor module — embeds the existing noVNC session of the remote Playwright/Chromium
