@@ -287,6 +287,27 @@ function ExecutorViewer({
             allow="clipboard-read; clipboard-write; fullscreen"
           />
         </div>
+        {!isLandscape && (
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const el: any = scrollRef.current?.parentElement ?? scrollRef.current;
+                if (el && !document.fullscreenElement) {
+                  await (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.());
+                }
+                const so: any = (screen as any).orientation;
+                await so?.lock?.("landscape").catch(() => {});
+              } catch {}
+            }}
+            aria-label="Girar tela"
+            title="Girar tela"
+            className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-border bg-background/85 px-3 py-2 text-[11px] text-primary shadow-lg backdrop-blur hover:bg-background active:scale-[0.98]"
+          >
+            <RotateCw className="size-[14px]" strokeWidth={2} />
+            Girar tela
+          </button>
+        )}
       </div>
     </div>
   );
