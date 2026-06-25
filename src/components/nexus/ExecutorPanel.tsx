@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Activity, Cpu, MemoryStick, HardDrive, Clock3, Wifi, WifiOff, CircleDot,
-  RefreshCw, Maximize2, X, ZoomIn, ZoomOut, Maximize, Square,
+  RefreshCw, Maximize2, X, ZoomIn, ZoomOut, Maximize, Square, RotateCw,
 } from "lucide-react";
 
-const EXECUTOR_BASE = "https://mechanics-judge-published-song.trycloudflare.com";
-const EXECUTOR_URL = `${EXECUTOR_BASE}/vnc_lite.html?autoconnect=1&reconnect=1`;
+const EXECUTOR_BASE = "https://nexus900.duckdns.org";
+const EXECUTOR_URL = `${EXECUTOR_BASE}/vnc_lite.html?autoconnect=true&reconnect=true`;
 
 /**
  * Executor module — embeds the existing noVNC session of the remote Playwright/Chromium
@@ -287,6 +287,27 @@ function ExecutorViewer({
             allow="clipboard-read; clipboard-write; fullscreen"
           />
         </div>
+        {!isLandscape && (
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const el: any = scrollRef.current?.parentElement ?? scrollRef.current;
+                if (el && !document.fullscreenElement) {
+                  await (el.requestFullscreen?.() ?? el.webkitRequestFullscreen?.());
+                }
+                const so: any = (screen as any).orientation;
+                await so?.lock?.("landscape").catch(() => {});
+              } catch {}
+            }}
+            aria-label="Girar tela"
+            title="Girar tela"
+            className="absolute bottom-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-border bg-background/85 px-3 py-2 text-[11px] text-primary shadow-lg backdrop-blur hover:bg-background active:scale-[0.98]"
+          >
+            <RotateCw className="size-[14px]" strokeWidth={2} />
+            Girar tela
+          </button>
+        )}
       </div>
     </div>
   );
