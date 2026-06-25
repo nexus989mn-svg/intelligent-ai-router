@@ -22,6 +22,22 @@ export function ExecutorPanel() {
   const [reloadKey, setReloadKey] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const [zoom, setZoom] = useState(1);
+  const [isLandscape, setIsLandscape] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth > window.innerHeight : false,
+  );
+
+  // Detect orientation changes without reloading the iframe / reconnecting.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const update = () => setIsLandscape(window.innerWidth > window.innerHeight);
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("orientationchange", update);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("orientationchange", update);
+    };
+  }, []);
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
