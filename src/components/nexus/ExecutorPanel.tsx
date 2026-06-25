@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   Activity, Cpu, MemoryStick, HardDrive, Clock3, Wifi, WifiOff, CircleDot,
-  RefreshCw, Maximize2, X, ZoomIn, ZoomOut, Maximize, Square,
+  RefreshCw, Maximize2, X, ZoomIn, ZoomOut, Maximize, Square, RotateCw,
 } from "lucide-react";
 
 const EXECUTOR_BASE = "https://nexus900.duckdns.org";
