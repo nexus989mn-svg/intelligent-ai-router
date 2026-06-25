@@ -261,7 +261,7 @@ function ExecutorViewer({
           fullscreen
             ? "relative flex-1 w-full overflow-auto bg-black touch-pan-x touch-pan-y overscroll-contain"
             : isLandscape
-              ? "relative w-full bg-black h-[88vh] md:h-[70vh]"
+              ? "relative w-full bg-black h-[92vh]"
               : "relative aspect-[16/10] w-full bg-black md:aspect-auto md:h-[70vh]"
         }
         style={fullscreen ? { WebkitOverflowScrolling: "touch" } : undefined}
