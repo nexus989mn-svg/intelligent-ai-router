@@ -136,7 +136,7 @@ export function ExecutorPanel() {
 }
 
 function ExecutorViewer({
-  iframeRef, reloadKey, fullscreen, zoom, setZoom, onReload, online, onToggleFullscreen,
+  iframeRef, reloadKey, fullscreen, zoom, setZoom, onReload, online, onToggleFullscreen, isLandscape,
 }: {
   iframeRef: React.RefObject<HTMLIFrameElement | null>;
   reloadKey: number;
@@ -146,6 +146,7 @@ function ExecutorViewer({
   onReload: () => void;
   online: boolean | null;
   onToggleFullscreen: () => void;
+  isLandscape: boolean;
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // pinch-to-zoom state
