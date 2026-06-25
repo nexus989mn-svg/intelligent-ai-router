@@ -117,10 +117,18 @@ export function ExecutorPanel() {
 
   return (
     <div className="space-y-3">
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_260px]">
+      <div
+        className={
+          fullscreen
+            ? ""
+            : isLandscape
+              ? "grid gap-3 grid-cols-1"
+              : "grid gap-3 md:grid-cols-[minmax(0,1fr)_260px]"
+        }
+      >
         {!fullscreen && viewer}
 
-        {!fullscreen && (
+        {!fullscreen && !isLandscape && (
           <aside className="space-y-3">
             <PanelGroup title="Status">
               <Row
