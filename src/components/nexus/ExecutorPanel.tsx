@@ -5,10 +5,9 @@ import {
 } from "lucide-react";
 
 const EXECUTOR_BASE = "https://nexus900.duckdns.org";
-// resize=remote → pede ao servidor para redimensionar o framebuffer remoto
-// para casar exatamente com o tamanho do iframe (sem letterbox / sem corte),
-// igual a um navegador mobile comum. show_dot ajuda a localizar o cursor.
-const EXECUTOR_URL = `${EXECUTOR_BASE}/vnc_lite.html?autoconnect=true&reconnect=true&resize=remote&quality=8&compression=2&show_dot=true`;
+// scale=true é o parâmetro real suportado pelo vnc_lite do noVNC: encaixa o
+// framebuffer inteiro dentro do tamanho disponível sem distorcer nem cortar.
+const EXECUTOR_URL = `${EXECUTOR_BASE}/vnc_lite.html?autoconnect=true&reconnect=true&scale=true&quality=8&compression=2&show_dot=true`;
 
 /**
  * Executor module — embeds the existing noVNC session of the remote Playwright/Chromium
@@ -28,6 +27,14 @@ export function ExecutorPanel() {
   const [isLandscape, setIsLandscape] = useState<boolean>(() =>
     typeof window !== "undefined" ? window.innerWidth > window.innerHeight : false,
   );
+  const [viewportSize, setViewportSize] = useState(() => {
+    if (typeof window === "undefined") return { width: 390, height: 844 };
+    const vv = window.visualViewport;
+    return {
+      width: Math.round(vv?.width ?? window.innerWidth),
+      height: Math.round(vv?.height ?? window.innerHeight),
+    };
+  });
 
   // Detect orientation changes without reloading the iframe / reconnecting.
   // Combine matchMedia (most reliable on mobile), screen.orientation, resize and
@@ -68,6 +75,41 @@ export function ExecutorPanel() {
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let raf = 0;
+    const update = () => {
+      raf = 0;
+      const vv = window.visualViewport;
+      setViewportSize({
+        width: Math.round(vv?.width ?? window.innerWidth),
+        height: Math.round(vv?.height ?? window.innerHeight),
+      });
+    };
+    const schedule = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(update);
+    };
+    schedule();
+
+    const vv = window.visualViewport;
+    vv?.addEventListener?.("resize", schedule);
+    vv?.addEventListener?.("scroll", schedule);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("orientationchange", schedule);
+    const so: any = (screen as any).orientation;
+    so?.addEventListener?.("change", schedule);
+
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      vv?.removeEventListener?.("resize", schedule);
+      vv?.removeEventListener?.("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("orientationchange", schedule);
+      so?.removeEventListener?.("change", schedule);
+    };
   }, []);
 
   useEffect(() => {
@@ -208,6 +250,7 @@ export function ExecutorPanel() {
       online={online}
       onToggleFullscreen={() => { setFullscreen((v) => !v); setZoom(1); }}
       isLandscape={isLandscape}
+      viewportSize={viewportSize}
     />
   );
 
@@ -263,7 +306,7 @@ export function ExecutorPanel() {
 }
 
 function ExecutorViewer({
-  iframeRef, reloadKey, fullscreen, zoom, setZoom, onReload, online, onToggleFullscreen, isLandscape,
+  iframeRef, reloadKey, fullscreen, zoom, setZoom, onReload, online, onToggleFullscreen, isLandscape, viewportSize,
 }: {
   iframeRef: React.RefObject<HTMLIFrameElement | null>;
   reloadKey: number;
@@ -274,6 +317,7 @@ function ExecutorViewer({
   online: boolean | null;
   onToggleFullscreen: () => void;
   isLandscape: boolean;
+  viewportSize: { width: number; height: number };
 }) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // pinch-to-zoom state
@@ -306,6 +350,12 @@ function ExecutorViewer({
     // Base size of the iframe is 100%/100% of viewport; fit means zoom=1
     setZoom(1);
   };
+
+  const isMobileViewport = viewportSize.width < 768;
+  const mobileViewerHeight = Math.max(
+    isLandscape ? 320 : 480,
+    viewportSize.height - (isLandscape ? 78 : 128),
+  );
 
   return (
     <div className={`nx-card overflow-hidden p-0 ${fullscreen ? "h-full flex flex-col" : ""}`}>
@@ -355,12 +405,18 @@ function ExecutorViewer({
         onTouchEnd={onTouchEnd}
         className={
           fullscreen
-            ? "relative flex-1 w-full overflow-auto bg-black touch-pan-x touch-pan-y overscroll-contain"
+            ? `relative flex-1 w-full bg-black touch-pan-x touch-pan-y overscroll-contain ${zoom > 1.01 ? "overflow-auto" : "overflow-hidden"}`
             : isLandscape
-              ? "relative w-full bg-black h-[92vh]"
-              : "relative aspect-[16/10] w-full bg-black md:aspect-auto md:h-[70vh]"
+              ? "relative w-full overflow-hidden bg-black h-[92svh]"
+              : "relative w-full overflow-hidden bg-black h-[72svh] md:h-[70vh]"
         }
-        style={fullscreen ? { WebkitOverflowScrolling: "touch" } : undefined}
+        style={
+          fullscreen
+            ? { WebkitOverflowScrolling: "touch" }
+            : isMobileViewport
+              ? { height: `${mobileViewerHeight}px`, maxHeight: `${mobileViewerHeight}px` }
+              : undefined
+        }
       >
         <div
           style={
@@ -381,6 +437,8 @@ function ExecutorViewer({
             title="Executor — sessão remota"
             className="block size-full border-0"
             allow="clipboard-read; clipboard-write; fullscreen"
+            allowFullScreen
+            scrolling="no"
           />
         </div>
         {!isLandscape && (
