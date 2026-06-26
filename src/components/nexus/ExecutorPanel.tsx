@@ -5,10 +5,10 @@ import {
 } from "lucide-react";
 
 const EXECUTOR_BASE = "https://nexus900.duckdns.org";
-// resize=scale → noVNC escala o framebuffer remoto para caber no iframe
-// mantendo a proporção (sem distorção e sem corte). quality/compression
-// ajustados para melhor nitidez em telas pequenas.
-const EXECUTOR_URL = `${EXECUTOR_BASE}/vnc_lite.html?autoconnect=true&reconnect=true&resize=scale&quality=8&compression=2`;
+// resize=remote → pede ao servidor para redimensionar o framebuffer remoto
+// para casar exatamente com o tamanho do iframe (sem letterbox / sem corte),
+// igual a um navegador mobile comum. show_dot ajuda a localizar o cursor.
+const EXECUTOR_URL = `${EXECUTOR_BASE}/vnc_lite.html?autoconnect=true&reconnect=true&resize=remote&quality=8&compression=2&show_dot=true`;
 
 /**
  * Executor module — embeds the existing noVNC session of the remote Playwright/Chromium
