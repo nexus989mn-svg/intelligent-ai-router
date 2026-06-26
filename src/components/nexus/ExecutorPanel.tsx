@@ -86,6 +86,99 @@ export function ExecutorPanel() {
     return () => { cancelled = true; clearInterval(id); };
   }, []);
 
+  // ── Auto screen adaptation (additive layer) ───────────────────────────────
+  // Observes the user's real viewport (VisualViewport, ResizeObserver,
+  // orientation, matchMedia, resize) and notifies the Executor iframe of the
+  // desired remote screen size via postMessage. The remote side may consume
+  // this hint to resize the Playwright browser without restarting the session.
+  // Purely additive: does not change endpoints, URL, auth, or session.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const iframe = iframeRef.current;
+    const container = iframe?.parentElement ?? null;
+
+    const dpr = () => (typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1);
+
+    const measure = () => {
+      const vv = (window as any).visualViewport as VisualViewport | undefined;
+      const rect = container?.getBoundingClientRect();
+      const w = Math.max(
+        1,
+        Math.round(rect?.width ?? vv?.width ?? window.innerWidth),
+      );
+      const h = Math.max(
+        1,
+        Math.round(rect?.height ?? vv?.height ?? window.innerHeight),
+      );
+      const orientation =
+        (screen as any).orientation?.type ??
+        (window.matchMedia("(orientation: landscape)").matches ? "landscape-primary" : "portrait-primary");
+      return { width: w, height: h, dpr: dpr(), orientation };
+    };
+
+    let raf = 0;
+    let last = "";
+    const post = () => {
+      raf = 0;
+      const target = iframeRef.current?.contentWindow;
+      if (!target) return;
+      const payload = measure();
+      const key = `${payload.width}x${payload.height}@${payload.dpr}:${payload.orientation}`;
+      if (key === last) return;
+      last = key;
+      const messages = [
+        { type: "nexus:executor:resize", ...payload },
+        { type: "viewport", ...payload },
+        { type: "resize", ...payload },
+      ];
+      try {
+        for (const m of messages) target.postMessage(m, "*");
+      } catch { /* iframe origin may reject — best-effort hint only */ }
+    };
+    const schedule = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(post);
+    };
+
+    schedule();
+
+    const vv = (window as any).visualViewport as VisualViewport | undefined;
+    vv?.addEventListener?.("resize", schedule);
+    vv?.addEventListener?.("scroll", schedule);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("orientationchange", schedule);
+    const mql = window.matchMedia("(orientation: landscape)");
+    mql.addEventListener?.("change", schedule);
+    const so: any = (screen as any).orientation;
+    so?.addEventListener?.("change", schedule);
+
+    let ro: ResizeObserver | null = null;
+    if (container && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(schedule);
+      ro.observe(container);
+    }
+
+    // Re-send when iframe finishes loading (handshake with remote side).
+    const onLoad = () => schedule();
+    iframe?.addEventListener("load", onLoad);
+
+    // Periodic safety re-sync in case the remote side missed an event.
+    const interval = window.setInterval(schedule, 4000);
+
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      vv?.removeEventListener?.("resize", schedule);
+      vv?.removeEventListener?.("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("orientationchange", schedule);
+      mql.removeEventListener?.("change", schedule);
+      so?.removeEventListener?.("change", schedule);
+      ro?.disconnect();
+      iframe?.removeEventListener("load", onLoad);
+      window.clearInterval(interval);
+    };
+  }, [reloadKey, fullscreen, isLandscape]);
+
   // Lock body scroll while in fullscreen and allow ESC to exit
   useEffect(() => {
     if (!fullscreen) return;
