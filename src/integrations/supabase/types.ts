@@ -14,6 +14,469 @@ export type Database = {
   }
   public: {
     Tables: {
+      nexus_browsers: {
+        Row: {
+          created_at: string
+          enabled: boolean
+          engine: string
+          id: string
+          name: string
+          slug: string
+          updated_at: string
+          user_agent: string | null
+        }
+        Insert: {
+          created_at?: string
+          enabled?: boolean
+          engine: string
+          id?: string
+          name: string
+          slug: string
+          updated_at?: string
+          user_agent?: string | null
+        }
+        Update: {
+          created_at?: string
+          enabled?: boolean
+          engine?: string
+          id?: string
+          name?: string
+          slug?: string
+          updated_at?: string
+          user_agent?: string | null
+        }
+        Relationships: []
+      }
+      nexus_cache: {
+        Row: {
+          created_at: string
+          expires_at: string | null
+          key: string
+          value: Json
+        }
+        Insert: {
+          created_at?: string
+          expires_at?: string | null
+          key: string
+          value: Json
+        }
+        Update: {
+          created_at?: string
+          expires_at?: string | null
+          key?: string
+          value?: Json
+        }
+        Relationships: []
+      }
+      nexus_downloads: {
+        Row: {
+          bytes: number | null
+          created_at: string
+          filename: string | null
+          id: string
+          metadata: Json
+          mission_id: string | null
+          status: string
+          updated_at: string
+          url: string
+        }
+        Insert: {
+          bytes?: number | null
+          created_at?: string
+          filename?: string | null
+          id?: string
+          metadata?: Json
+          mission_id?: string | null
+          status?: string
+          updated_at?: string
+          url: string
+        }
+        Update: {
+          bytes?: number | null
+          created_at?: string
+          filename?: string | null
+          id?: string
+          metadata?: Json
+          mission_id?: string | null
+          status?: string
+          updated_at?: string
+          url?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nexus_downloads_mission_id_fkey"
+            columns: ["mission_id"]
+            isOneToOne: false
+            referencedRelation: "nexus_missions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nexus_learning: {
+        Row: {
+          created_at: string
+          duration_ms: number | null
+          id: string
+          mission_type: string | null
+          notes: string | null
+          quality: number | null
+          success: boolean
+          tool: string
+        }
+        Insert: {
+          created_at?: string
+          duration_ms?: number | null
+          id?: string
+          mission_type?: string | null
+          notes?: string | null
+          quality?: number | null
+          success?: boolean
+          tool: string
+        }
+        Update: {
+          created_at?: string
+          duration_ms?: number | null
+          id?: string
+          mission_type?: string | null
+          notes?: string | null
+          quality?: number | null
+          success?: boolean
+          tool?: string
+        }
+        Relationships: []
+      }
+      nexus_mission_steps: {
+        Row: {
+          created_at: string
+          error: string | null
+          finished_at: string | null
+          id: string
+          input: Json | null
+          mission_id: string
+          output: Json | null
+          started_at: string | null
+          status: string
+          step_order: number
+          tool: string | null
+          type: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          input?: Json | null
+          mission_id: string
+          output?: Json | null
+          started_at?: string | null
+          status?: string
+          step_order?: number
+          tool?: string | null
+          type: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          input?: Json | null
+          mission_id?: string
+          output?: Json | null
+          started_at?: string | null
+          status?: string
+          step_order?: number
+          tool?: string | null
+          type?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nexus_mission_steps_mission_id_fkey"
+            columns: ["mission_id"]
+            isOneToOne: false
+            referencedRelation: "nexus_missions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nexus_missions: {
+        Row: {
+          context: Json
+          created_at: string
+          created_by: string | null
+          finished_at: string | null
+          id: string
+          objective: string
+          plan: Json
+          result: Json | null
+          started_at: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          context?: Json
+          created_at?: string
+          created_by?: string | null
+          finished_at?: string | null
+          id?: string
+          objective: string
+          plan?: Json
+          result?: Json | null
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          context?: Json
+          created_at?: string
+          created_by?: string | null
+          finished_at?: string | null
+          id?: string
+          objective?: string
+          plan?: Json
+          result?: Json | null
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      nexus_plugins: {
+        Row: {
+          created_at: string
+          enabled: boolean
+          id: string
+          manifest: Json
+          name: string
+          slug: string
+          updated_at: string
+          version: string
+        }
+        Insert: {
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          manifest?: Json
+          name: string
+          slug: string
+          updated_at?: string
+          version?: string
+        }
+        Update: {
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          manifest?: Json
+          name?: string
+          slug?: string
+          updated_at?: string
+          version?: string
+        }
+        Relationships: []
+      }
+      nexus_references: {
+        Row: {
+          created_at: string
+          id: string
+          metadata: Json
+          mission_id: string | null
+          source: string
+          title: string | null
+          url: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          metadata?: Json
+          mission_id?: string | null
+          source: string
+          title?: string | null
+          url: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          metadata?: Json
+          mission_id?: string | null
+          source?: string
+          title?: string | null
+          url?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nexus_references_mission_id_fkey"
+            columns: ["mission_id"]
+            isOneToOne: false
+            referencedRelation: "nexus_missions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nexus_sessions: {
+        Row: {
+          cookies: Json | null
+          created_at: string
+          expires_at: string | null
+          id: string
+          last_used_at: string | null
+          profile: string
+          status: string
+          storage: Json | null
+          tool: string
+          updated_at: string
+        }
+        Insert: {
+          cookies?: Json | null
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          last_used_at?: string | null
+          profile?: string
+          status?: string
+          storage?: Json | null
+          tool: string
+          updated_at?: string
+        }
+        Update: {
+          cookies?: Json | null
+          created_at?: string
+          expires_at?: string | null
+          id?: string
+          last_used_at?: string | null
+          profile?: string
+          status?: string
+          storage?: Json | null
+          tool?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      nexus_tools: {
+        Row: {
+          category: string
+          config: Json
+          created_at: string
+          enabled: boolean
+          id: string
+          name: string
+          plugin_id: string | null
+          preferred_browser: string | null
+          slug: string
+          updated_at: string
+        }
+        Insert: {
+          category?: string
+          config?: Json
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          name: string
+          plugin_id?: string | null
+          preferred_browser?: string | null
+          slug: string
+          updated_at?: string
+        }
+        Update: {
+          category?: string
+          config?: Json
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          name?: string
+          plugin_id?: string | null
+          preferred_browser?: string | null
+          slug?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      nexus_uploads: {
+        Row: {
+          bytes: number | null
+          created_at: string
+          filename: string | null
+          id: string
+          metadata: Json
+          mission_id: string | null
+          status: string
+          target: string
+          updated_at: string
+        }
+        Insert: {
+          bytes?: number | null
+          created_at?: string
+          filename?: string | null
+          id?: string
+          metadata?: Json
+          mission_id?: string | null
+          status?: string
+          target: string
+          updated_at?: string
+        }
+        Update: {
+          bytes?: number | null
+          created_at?: string
+          filename?: string | null
+          id?: string
+          metadata?: Json
+          mission_id?: string | null
+          status?: string
+          target?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nexus_uploads_mission_id_fkey"
+            columns: ["mission_id"]
+            isOneToOne: false
+            referencedRelation: "nexus_missions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nexus_vision_observations: {
+        Row: {
+          class: string
+          confidence: number
+          created_at: string
+          id: string
+          metadata: Json
+          mission_id: string | null
+          screenshot_url: string | null
+          url: string | null
+        }
+        Insert: {
+          class: string
+          confidence?: number
+          created_at?: string
+          id?: string
+          metadata?: Json
+          mission_id?: string | null
+          screenshot_url?: string | null
+          url?: string | null
+        }
+        Update: {
+          class?: string
+          confidence?: number
+          created_at?: string
+          id?: string
+          metadata?: Json
+          mission_id?: string | null
+          screenshot_url?: string | null
+          url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nexus_vision_observations_mission_id_fkey"
+            columns: ["mission_id"]
+            isOneToOne: false
+            referencedRelation: "nexus_missions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       profiles: {
         Row: {
           created_at: string
