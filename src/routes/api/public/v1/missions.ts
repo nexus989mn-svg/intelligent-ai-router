@@ -64,8 +64,8 @@ export const Route = createFileRoute("/api/public/v1/missions")({
           .insert({
             objective: planned.objective,
             status: planned.status,
-            plan: planned.plan,
-            context: planned.context ?? {},
+            plan: planned.plan as any,
+            context: (planned.context ?? {}) as any,
           })
           .select("id, objective, status, plan, created_at")
           .single();
@@ -77,9 +77,9 @@ export const Route = createFileRoute("/api/public/v1/missions")({
           type: s.type,
           tool: s.tool ?? null,
           status: s.status,
-          input: s.input ?? {},
+          input: (s.input ?? {}) as any,
         }));
-        if (rows.length) await supabaseAdmin.from("nexus_mission_steps").insert(rows);
+        if (rows.length) await supabaseAdmin.from("nexus_mission_steps").insert(rows as any);
 
         return json({ mission: m, steps: rows.length });
       },

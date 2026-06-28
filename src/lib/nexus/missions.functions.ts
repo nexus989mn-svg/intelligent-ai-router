@@ -57,8 +57,8 @@ export const missionsCreate = createServerFn({ method: "POST" })
       .insert({
         objective: planned.objective,
         status: planned.status,
-        plan: planned.plan,
-        context: planned.context ?? {},
+        plan: planned.plan as any,
+        context: (planned.context ?? {}) as any,
         created_by: context.userId,
       })
       .select("id")
@@ -70,10 +70,10 @@ export const missionsCreate = createServerFn({ method: "POST" })
       type: s.type,
       tool: s.tool ?? null,
       status: s.status,
-      input: s.input ?? {},
+      input: (s.input ?? {}) as any,
     }));
     if (rows.length) {
-      const { error: e2 } = await context.supabase.from("nexus_mission_steps").insert(rows);
+      const { error: e2 } = await context.supabase.from("nexus_mission_steps").insert(rows as any);
       if (e2) throw new Error(e2.message);
     }
     return { id: m.id, steps: rows.length };
