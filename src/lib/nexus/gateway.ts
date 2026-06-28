@@ -108,6 +108,12 @@ export async function runGateway(
         latency_ms: latency, status: "ok", http_status: 200, success: true,
         est_tokens: res.estTokens,
       });
+      try {
+        await admin.from("nexus_learning").insert({
+          tool: p.slug, mission_type: "gateway", success: true,
+          duration_ms: latency, quality: 1,
+        });
+      } catch { /* aditivo */ }
       return {
         ok: true, provider_slug: p.slug, provider_name: p.name, model: res.model,
         text: res.text, latency_ms: latency, attempts, est_tokens: res.estTokens,
@@ -141,6 +147,12 @@ export async function runGateway(
       latency_ms: latency, status: "error", http_status: res.status,
       error: res.message, switch_reason: switchReason, success: false,
     });
+    try {
+      await admin.from("nexus_learning").insert({
+        tool: p.slug, mission_type: "gateway", success: false,
+        duration_ms: latency, quality: 0, notes: res.errorCode,
+      });
+    } catch { /* aditivo */ }
   }
 
   return { ok: false, error: "All providers failed", attempts, tried };
