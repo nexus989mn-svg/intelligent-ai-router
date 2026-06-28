@@ -51,10 +51,37 @@ export async function runGateway(
   if (error) return { ok: false, error: error.message, attempts: 0, tried: [] };
   if (!providers || providers.length === 0) return { ok: false, error: "No active providers configured", attempts: 0, tried: [] };
 
+  // Aditivo: re-rank usando histórico do Learning Engine (não altera DB, não bloqueia).
+  let ordered = providers as DbProvider[];
+  try {
+    const { data: hist } = await admin
+      .from("nexus_learning")
+      .select("tool, success, duration_ms, quality")
+      .eq("mission_type", "gateway")
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (hist && hist.length) {
+      const { rankTools } = await import("./engines/decision-engine");
+      const candidates = ordered.map((p) => ({
+        slug: p.slug, name: p.name, category: "llm", enabled: true,
+      }));
+      const records = hist.map((h: any) => ({
+        tool: h.tool, success: h.success,
+        durationMs: h.duration_ms ?? undefined,
+        quality: h.quality != null ? Number(h.quality) : undefined,
+      }));
+      const ranked = rankTools({ taskKind: "gateway", candidates, history: records });
+      const slugToScore = new Map(ranked.map((r) => [r.tool, r.score]));
+      ordered = [...ordered].sort(
+        (a, b) => (slugToScore.get(b.slug) ?? 0) - (slugToScore.get(a.slug) ?? 0),
+      );
+    }
+  } catch { /* aditivo: nunca quebra o gateway */ }
+
   let attempts = 0;
   const tried: string[] = [];
 
-  for (const p of providers as DbProvider[]) {
+  for (const p of ordered) {
     if (p.status === "no_credit") continue; // skip but keep in rotation
     attempts++;
     tried.push(p.slug);
