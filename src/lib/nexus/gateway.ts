@@ -51,10 +51,37 @@ export async function runGateway(
   if (error) return { ok: false, error: error.message, attempts: 0, tried: [] };
   if (!providers || providers.length === 0) return { ok: false, error: "No active providers configured", attempts: 0, tried: [] };
 
+  // Aditivo: re-rank usando histórico do Learning Engine (não altera DB, não bloqueia).
+  let ordered = providers as DbProvider[];
+  try {
+    const { data: hist } = await admin
+      .from("nexus_learning")
+      .select("tool, success, duration_ms, quality")
+      .eq("mission_type", "gateway")
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (hist && hist.length) {
+      const { rankTools } = await import("./engines/decision-engine");
+      const candidates = ordered.map((p) => ({
+        slug: p.slug, name: p.name, category: "llm", enabled: true,
+      }));
+      const records = hist.map((h: any) => ({
+        tool: h.tool, success: h.success,
+        durationMs: h.duration_ms ?? undefined,
+        quality: h.quality != null ? Number(h.quality) : undefined,
+      }));
+      const ranked = rankTools({ taskKind: "gateway", candidates, history: records });
+      const slugToScore = new Map(ranked.map((r) => [r.tool, r.score]));
+      ordered = [...ordered].sort(
+        (a, b) => (slugToScore.get(b.slug) ?? 0) - (slugToScore.get(a.slug) ?? 0),
+      );
+    }
+  } catch { /* aditivo: nunca quebra o gateway */ }
+
   let attempts = 0;
   const tried: string[] = [];
 
-  for (const p of providers as DbProvider[]) {
+  for (const p of ordered) {
     if (p.status === "no_credit") continue; // skip but keep in rotation
     attempts++;
     tried.push(p.slug);
@@ -81,6 +108,12 @@ export async function runGateway(
         latency_ms: latency, status: "ok", http_status: 200, success: true,
         est_tokens: res.estTokens,
       });
+      try {
+        await admin.from("nexus_learning").insert({
+          tool: p.slug, mission_type: "gateway", success: true,
+          duration_ms: latency, quality: 1,
+        });
+      } catch { /* aditivo */ }
       return {
         ok: true, provider_slug: p.slug, provider_name: p.name, model: res.model,
         text: res.text, latency_ms: latency, attempts, est_tokens: res.estTokens,
@@ -114,6 +147,12 @@ export async function runGateway(
       latency_ms: latency, status: "error", http_status: res.status,
       error: res.message, switch_reason: switchReason, success: false,
     });
+    try {
+      await admin.from("nexus_learning").insert({
+        tool: p.slug, mission_type: "gateway", success: false,
+        duration_ms: latency, quality: 0, notes: res.errorCode,
+      });
+    } catch { /* aditivo */ }
   }
 
   return { ok: false, error: "All providers failed", attempts, tried };

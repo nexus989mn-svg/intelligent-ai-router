@@ -12,6 +12,7 @@ import {
   CircleCheck, TriangleAlert, CircleX, Gauge, Brain, Plus, Pencil, Save,
   Trash2, BadgeCheck, ArrowUp, ArrowDown, Download, ClipboardCopy, Package,
   Lock, Unlock, FlaskConical, X, Tag, CircleDot, Circle, MonitorPlay,
+  Rocket, Target, Sparkles,
 } from "lucide-react";
 import { ExecutorPanel } from "@/components/nexus/ExecutorPanel";
 import {
@@ -21,6 +22,9 @@ import {
   adminUpdateProvider, adminGetGatewayConfig, adminGetSecretsStatus,
   adminClearLogs,
 } from "@/lib/nexus/admin.functions";
+import {
+  missionsList, missionsCreate, missionsGet, missionsDelete, learningStats,
+} from "@/lib/nexus/missions.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
   component: AdminApp,
@@ -28,7 +32,7 @@ export const Route = createFileRoute("/_authenticated/admin/")({
 
 type SectionId =
   | "dashboard" | "credentials" | "providers" | "queue"
-  | "logs" | "monitoring" | "n8n" | "executor" | "system";
+  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "system";
 
 type IconCmp = ComponentType<{ className?: string; strokeWidth?: number | string }>;
 
@@ -48,6 +52,7 @@ const SECTIONS: { id: SectionId; label: string; icon: IconCmp }[] = [
   { id: "monitoring",  label: "Monitoramento",    icon: Activity },
   { id: "n8n",         label: "Configuração n8n", icon: PlugZap },
   { id: "executor",    label: "Executor",         icon: MonitorPlay },
+  { id: "missions",    label: "Missões",          icon: Rocket },
   { id: "system",      label: "Sistema",          icon: Settings },
 ];
 
@@ -118,6 +123,7 @@ function AdminApp() {
         {section === "monitoring"  && <MonitoringSection />}
         {section === "n8n"         && <N8nSection />}
         {section === "executor"    && <ExecutorPanel />}
+        {section === "missions"    && <MissionsSection />}
         {section === "system"      && <SystemSection />}
       </main>
 
@@ -800,5 +806,170 @@ function SystemSection() {
         </p>
       </div>
     </div>
+  );
+}
+
+/* ============================ MISSÕES ============================ */
+
+function MissionsSection() {
+  const list = useServerFn(missionsList);
+  const create = useServerFn(missionsCreate);
+  const del = useServerFn(missionsDelete);
+  const stats = useServerFn(learningStats);
+  const qc = useQueryClient();
+
+  const { data: missions } = useQuery({
+    queryKey: ["nx-missions"],
+    queryFn: () => list(),
+    refetchInterval: 15_000,
+  });
+  const { data: learning } = useQuery({
+    queryKey: ["nx-learning"],
+    queryFn: () => stats(),
+    refetchInterval: 30_000,
+  });
+
+  const [objective, setObjective] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+
+  const mCreate = useMutation({
+    mutationFn: (v: { objective: string }) => create({ data: v }),
+    onSuccess: (r: any) => {
+      toast.success(`Missão criada (${r.steps} etapas)`);
+      setObjective("");
+      qc.invalidateQueries({ queryKey: ["nx-missions"] });
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+  const mDel = useMutation({
+    mutationFn: (id: string) => del({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Missão removida");
+      setOpenId(null);
+      qc.invalidateQueries({ queryKey: ["nx-missions"] });
+    },
+  });
+
+  const totalRecords = learning?.records ?? 0;
+  const ranked = learning?.stats ?? [];
+
+  return (
+    <div className="space-y-3">
+      <div className="nx-card p-4">
+        <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+          <Target className={NX_ICON_SM} strokeWidth={1.75} />
+          Nova missão
+        </p>
+        <textarea
+          value={objective}
+          onChange={(e) => setObjective(e.target.value)}
+          placeholder="Descreva o objetivo. Ex: criar um logo minimalista em amarelo para a Nexus."
+          className="mt-2 h-24 w-full resize-none rounded-md border border-border bg-background/50 p-2 text-sm outline-none focus:border-primary"
+        />
+        <button
+          onClick={() => objective.trim() && mCreate.mutate({ objective: objective.trim() })}
+          disabled={mCreate.isPending || !objective.trim()}
+          className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+        >
+          <Sparkles className="size-[16px]" strokeWidth={2} />
+          {mCreate.isPending ? "Planejando…" : "Planejar missão"}
+        </button>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3">
+        <Card icon={Rocket} label="Missões" value={String(missions?.length ?? 0)} />
+        <Card icon={Brain} label="Aprendizado" value={String(totalRecords)} />
+      </div>
+
+      <div className="nx-card p-3">
+        <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+          <FileText className={NX_ICON_SM} strokeWidth={1.75} />
+          Missões recentes
+        </p>
+        {!missions?.length ? (
+          <p className="mt-2 text-[11px] text-muted-foreground">Nenhuma missão ainda.</p>
+        ) : (
+          <ul className="mt-2 space-y-2">
+            {missions.map((m: any) => (
+              <li key={m.id} className="rounded-md border border-border p-2">
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{m.objective}</p>
+                    <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+                      <CircleDot className="size-[10px] text-primary opacity-90" strokeWidth={2} />
+                      {m.status}
+                      <span className="opacity-50">·</span>
+                      <Clock3 className="size-[10px]" strokeWidth={1.75} />
+                      {new Date(m.created_at).toLocaleString("pt-BR")}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 gap-1">
+                    <button
+                      onClick={() => setOpenId(openId === m.id ? null : m.id)}
+                      className="grid size-7 place-items-center rounded-md border border-border"
+                      aria-label="Detalhes"
+                    >
+                      {openId === m.id
+                        ? <X className="size-[12px]" strokeWidth={1.75} />
+                        : <Pencil className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />}
+                    </button>
+                    <button
+                      onClick={() => confirm("Remover missão?") && mDel.mutate(m.id)}
+                      className="grid size-7 place-items-center rounded-md text-destructive"
+                      aria-label="Remover"
+                    >
+                      <Trash2 className="size-[12px]" strokeWidth={1.75} />
+                    </button>
+                  </div>
+                </div>
+                {openId === m.id && <MissionDetail id={m.id} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="nx-card p-3">
+        <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+          <Gauge className={NX_ICON_SM} strokeWidth={1.75} />
+          Ranking de aprendizado
+        </p>
+        {!ranked.length ? (
+          <p className="mt-2 text-[11px] text-muted-foreground">Sem histórico ainda. O ranking aparece após chamadas reais.</p>
+        ) : (
+          <ul className="mt-2 space-y-1.5">
+            {ranked.slice(0, 8).map((s: any) => (
+              <li key={s.tool} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs">
+                <span className="truncate font-mono">{s.tool}</span>
+                <span className="tabular-nums text-muted-foreground">
+                  {(s.successRate * 100).toFixed(0)}% · {Math.round(s.avgDurationMs)}ms · {s.total}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MissionDetail({ id }: { id: string }) {
+  const get = useServerFn(missionsGet);
+  const { data } = useQuery({ queryKey: ["nx-mission", id], queryFn: () => get({ data: { id } }) });
+  const steps = data?.steps ?? [];
+  if (!data) return <p className="mt-2 text-[11px] text-muted-foreground">Carregando…</p>;
+  return (
+    <ol className="mt-2 space-y-1 border-t border-border pt-2 text-[11px]">
+      {steps.map((s: any) => (
+        <li key={s.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+          <span className="grid size-5 place-items-center rounded-full border border-border font-mono text-[10px]">{s.step_order + 1}</span>
+          <span className="truncate">
+            <span className="font-mono">{s.type}</span>
+            {s.tool && <span className="text-muted-foreground"> · {s.tool}</span>}
+          </span>
+          <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{s.status}</span>
+        </li>
+      ))}
+    </ol>
   );
 }
