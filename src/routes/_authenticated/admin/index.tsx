@@ -12,6 +12,7 @@ import {
   CircleCheck, TriangleAlert, CircleX, Gauge, Brain, Plus, Pencil, Save,
   Trash2, BadgeCheck, ArrowUp, ArrowDown, Download, ClipboardCopy, Package,
   Lock, Unlock, FlaskConical, X, Tag, CircleDot, Circle, MonitorPlay,
+  Rocket, Target, Sparkles,
 } from "lucide-react";
 import { ExecutorPanel } from "@/components/nexus/ExecutorPanel";
 import {
@@ -21,6 +22,9 @@ import {
   adminUpdateProvider, adminGetGatewayConfig, adminGetSecretsStatus,
   adminClearLogs,
 } from "@/lib/nexus/admin.functions";
+import {
+  missionsList, missionsCreate, missionsGet, missionsDelete, learningStats,
+} from "@/lib/nexus/missions.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
   component: AdminApp,
@@ -28,7 +32,7 @@ export const Route = createFileRoute("/_authenticated/admin/")({
 
 type SectionId =
   | "dashboard" | "credentials" | "providers" | "queue"
-  | "logs" | "monitoring" | "n8n" | "executor" | "system";
+  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "system";
 
 type IconCmp = ComponentType<{ className?: string; strokeWidth?: number | string }>;
 
@@ -48,6 +52,7 @@ const SECTIONS: { id: SectionId; label: string; icon: IconCmp }[] = [
   { id: "monitoring",  label: "Monitoramento",    icon: Activity },
   { id: "n8n",         label: "Configuração n8n", icon: PlugZap },
   { id: "executor",    label: "Executor",         icon: MonitorPlay },
+  { id: "missions",    label: "Missões",          icon: Rocket },
   { id: "system",      label: "Sistema",          icon: Settings },
 ];
 
@@ -118,6 +123,7 @@ function AdminApp() {
         {section === "monitoring"  && <MonitoringSection />}
         {section === "n8n"         && <N8nSection />}
         {section === "executor"    && <ExecutorPanel />}
+        {section === "missions"    && <MissionsSection />}
         {section === "system"      && <SystemSection />}
       </main>
 
