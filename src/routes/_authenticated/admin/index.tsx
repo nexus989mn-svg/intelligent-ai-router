@@ -15,6 +15,7 @@ import {
   Rocket, Target, Sparkles,
 } from "lucide-react";
 import { ExecutorPanel } from "@/components/nexus/ExecutorPanel";
+import { NexusChatPanel } from "@/components/nexus/NexusChatPanel";
 import {
   adminGetStats, adminListProviders, adminListLogs,
   adminToggleProvider, adminTestProvider, adminTestAllProviders,
@@ -32,7 +33,7 @@ export const Route = createFileRoute("/_authenticated/admin/")({
 
 type SectionId =
   | "dashboard" | "credentials" | "providers" | "queue"
-  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "system";
+  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "nexus_ia" | "system";
 
 type IconCmp = ComponentType<{ className?: string; strokeWidth?: number | string }>;
 
@@ -53,6 +54,7 @@ const SECTIONS: { id: SectionId; label: string; icon: IconCmp }[] = [
   { id: "n8n",         label: "Configuração n8n", icon: PlugZap },
   { id: "executor",    label: "Executor",         icon: MonitorPlay },
   { id: "missions",    label: "Missões",          icon: Rocket },
+  { id: "nexus_ia",    label: "Nexus IA",         icon: Sparkles },
   { id: "system",      label: "Sistema",          icon: Settings },
 ];
 
@@ -124,6 +126,7 @@ function AdminApp() {
         {section === "n8n"         && <N8nSection />}
         {section === "executor"    && <ExecutorPanel />}
         {section === "missions"    && <MissionsSection />}
+        {section === "nexus_ia"    && <NexusChatPanel />}
         {section === "system"      && <SystemSection />}
       </main>
 
