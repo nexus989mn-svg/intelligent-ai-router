@@ -8,6 +8,7 @@ import {
   Send, Plus, Trash2, MessageSquare, Sparkles, Copy, RefreshCw, Search, X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { Markdown } from "@/components/nexus/Markdown";
 
 type Msg = { role: "user" | "assistant" | "system"; content: string; at: number };
 type Conv = { id: string; title: string; messages: Msg[]; createdAt: number; updatedAt: number; pinned?: boolean };
