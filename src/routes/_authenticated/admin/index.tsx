@@ -685,15 +685,18 @@ function N8nSection() {
   const { data } = useQuery({ queryKey: ["gw-config"], queryFn: () => get() });
   const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
   const endpoint = `${baseUrl}/api/public/v1/chat/completions`;
+  const boltBase = `${baseUrl}/api/public/v1`;
+  const boltModels = `${baseUrl}/api/public/v1/models`;
   const token = data?.token ?? "";
   const auth = token ? `Authorization: Bearer ${token}` : "Authorization: Bearer <NEXUS_GATEWAY_TOKEN>";
+  const boltTokenDisplay = token || "<NEXUS_GATEWAY_TOKEN>";
 
   const example = `POST ${endpoint}
 ${auth}
 Content-Type: application/json
 
 {
-  "model": "auto",
+  "model": "nexus-auto",
   "messages": [
     { "role": "user", "content": "Teste" }
   ]
