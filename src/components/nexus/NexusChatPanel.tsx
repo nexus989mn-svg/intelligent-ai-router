@@ -327,13 +327,13 @@ function Bubble({ msg }: { msg: Msg }) {
   return (
     <div className={`flex ${isUser ? "justify-end" : "justify-start"}`}>
       <div
-        className={`group relative max-w-[88%] whitespace-pre-wrap break-words rounded-lg px-3 py-2 text-sm ${
+        className={`group relative max-w-[88%] break-words rounded-lg px-3 py-2 text-sm ${
           isUser
-            ? "bg-primary text-primary-foreground"
+            ? "whitespace-pre-wrap bg-primary text-primary-foreground"
             : "border border-border bg-background"
         }`}
       >
-        {msg.content}
+        {isUser ? msg.content : <Markdown>{msg.content}</Markdown>}
         {!isUser && (
           <button
             onClick={() => {
