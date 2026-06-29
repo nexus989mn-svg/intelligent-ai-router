@@ -760,6 +760,57 @@ Content-Type: application/json
           <li>Body JSON no formato OpenAI Chat Completions.</li>
         </ol>
       </div>
+
+      <div className="nx-card p-3">
+        <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
+          <Sparkles className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+          Bolt DIY — API compatível OpenAI
+        </p>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          Use a Nexus como provedor OpenAI dentro do Bolt DIY. O gateway escolhe o melhor modelo automaticamente.
+        </p>
+
+        <div className="mt-3 space-y-2 text-[11px]">
+          <KV label="Provider" value="OpenAI (Custom / Compatible)" />
+          <KV label="Base URL" value={boltBase} mono onCopy={() => copy(boltBase, "Base URL copiada")} />
+          <KV label="Models URL" value={boltModels} mono onCopy={() => copy(boltModels, "Models URL copiada")} />
+          <KV label="API Key" value={boltTokenDisplay} mono onCopy={() => copy(boltTokenDisplay, "Chave copiada")} />
+          <KV label="Modelo padrão" value="nexus-auto" mono onCopy={() => copy("nexus-auto", "Modelo copiado")} />
+        </div>
+
+        <p className="mt-3 text-foreground text-xs">Passo a passo no Bolt DIY</p>
+        <ol className="mt-1 list-inside list-decimal space-y-1 text-[11px] text-muted-foreground">
+          <li>Abra <span className="font-mono">Settings → Providers</span> e ative <span className="font-mono">OpenAI Like</span> (ou OpenAI Custom).</li>
+          <li>Em <span className="font-mono">Base URL</span> cole o valor acima ({boltBase}).</li>
+          <li>Em <span className="font-mono">API Key</span> cole o token do gateway.</li>
+          <li>No seletor de modelo escolha <span className="font-mono">nexus-auto</span> (ou qualquer modelo listado em <span className="font-mono">/models</span>).</li>
+          <li>Salve. O Bolt vai chamar <span className="font-mono">{boltBase}/chat/completions</span> e <span className="font-mono">{boltBase}/models</span> automaticamente.</li>
+        </ol>
+
+        <button
+          onClick={() => copy(
+            `Base URL: ${boltBase}\nAPI Key: ${boltTokenDisplay}\nModelo: nexus-auto`,
+            "Config Bolt DIY copiada",
+          )}
+          className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md bg-primary py-2 text-xs font-semibold text-primary-foreground"
+        >
+          <ClipboardCopy className="size-[12px]" strokeWidth={2} />Copiar configuração Bolt DIY
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function KV({ label, value, mono, onCopy }: { label: string; value: string; mono?: boolean; onCopy?: () => void }) {
+  return (
+    <div className="grid grid-cols-[80px_minmax(0,1fr)_auto] items-center gap-2">
+      <span className="text-muted-foreground">{label}</span>
+      <span className={`truncate ${mono ? "font-mono" : ""}`}>{value}</span>
+      {onCopy && (
+        <button onClick={onCopy} aria-label={`Copiar ${label}`} className="grid size-6 place-items-center rounded border border-border">
+          <ClipboardCopy className="size-[10px] text-primary opacity-90" strokeWidth={1.75} />
+        </button>
+      )}
     </div>
   );
 }
