@@ -6,6 +6,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { nexusChat } from "@/lib/nexus/chat.functions";
 import {
   Send, Plus, Trash2, MessageSquare, Sparkles, Copy, RefreshCw, Search, X,
+  LayoutGrid, Code2, FileText, Languages, Lightbulb, BookOpen, Sigma,
+  Workflow, ShieldCheck, Brain, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Markdown } from "@/components/nexus/Markdown";
