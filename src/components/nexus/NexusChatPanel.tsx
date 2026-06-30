@@ -161,16 +161,38 @@ export function NexusChatPanel() {
     );
   }, [convs, query]);
 
+  const [capsOpen, setCapsOpen] = useState(false);
+  const [capsCategory, setCapsCategory] = useState<string>("Todas");
+
+  function useCapability(prompt: string) {
+    setInput(prompt);
+    setCapsOpen(false);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
   return (
     <div className="flex h-[calc(100dvh-160px)] min-h-[480px] flex-col">
       <div className="flex items-center justify-between gap-2 pb-3">
-        <button
-          onClick={() => setDrawerOpen(true)}
-          className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs"
-        >
-          <MessageSquare className="size-[14px] text-primary opacity-90" strokeWidth={1.75} />
-          Conversas
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setDrawerOpen(true)}
+            className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs"
+          >
+            <MessageSquare className="size-[14px] text-primary opacity-90" strokeWidth={1.75} />
+            Conversas
+          </button>
+          <button
+            onClick={() => setCapsOpen((v) => !v)}
+            className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs"
+            aria-expanded={capsOpen}
+          >
+            <LayoutGrid className="size-[14px] text-primary opacity-90" strokeWidth={1.75} />
+            Capacidades
+            {capsOpen
+              ? <ChevronUp className="size-[12px] opacity-70" strokeWidth={1.75} />
+              : <ChevronDown className="size-[12px] opacity-70" strokeWidth={1.75} />}
+          </button>
+        </div>
         <button
           onClick={createConv}
           className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
@@ -179,6 +201,15 @@ export function NexusChatPanel() {
           Nova
         </button>
       </div>
+
+      {capsOpen && (
+        <CapabilitiesPanel
+          activeCategory={capsCategory}
+          onCategory={setCapsCategory}
+          onUse={useCapability}
+        />
+      )}
+
 
       <div ref={scrollerRef} className="nx-card flex-1 overflow-y-auto p-3">
         {!active || active.messages.length === 0 ? (
