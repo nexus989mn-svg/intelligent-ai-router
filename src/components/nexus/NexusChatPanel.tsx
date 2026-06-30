@@ -6,6 +6,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { nexusChat } from "@/lib/nexus/chat.functions";
 import {
   Send, Plus, Trash2, MessageSquare, Sparkles, Copy, RefreshCw, Search, X,
+  LayoutGrid, Code2, FileText, Languages, Lightbulb, BookOpen, Sigma,
+  Workflow, ShieldCheck, Brain, ChevronDown, ChevronUp,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Markdown } from "@/components/nexus/Markdown";
@@ -159,16 +161,38 @@ export function NexusChatPanel() {
     );
   }, [convs, query]);
 
+  const [capsOpen, setCapsOpen] = useState(false);
+  const [capsCategory, setCapsCategory] = useState<string>("Todas");
+
+  function useCapability(prompt: string) {
+    setInput(prompt);
+    setCapsOpen(false);
+    requestAnimationFrame(() => inputRef.current?.focus());
+  }
+
   return (
     <div className="flex h-[calc(100dvh-160px)] min-h-[480px] flex-col">
       <div className="flex items-center justify-between gap-2 pb-3">
-        <button
-          onClick={() => setDrawerOpen(true)}
-          className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs"
-        >
-          <MessageSquare className="size-[14px] text-primary opacity-90" strokeWidth={1.75} />
-          Conversas
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setDrawerOpen(true)}
+            className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs"
+          >
+            <MessageSquare className="size-[14px] text-primary opacity-90" strokeWidth={1.75} />
+            Conversas
+          </button>
+          <button
+            onClick={() => setCapsOpen((v) => !v)}
+            className="inline-flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs"
+            aria-expanded={capsOpen}
+          >
+            <LayoutGrid className="size-[14px] text-primary opacity-90" strokeWidth={1.75} />
+            Capacidades
+            {capsOpen
+              ? <ChevronUp className="size-[12px] opacity-70" strokeWidth={1.75} />
+              : <ChevronDown className="size-[12px] opacity-70" strokeWidth={1.75} />}
+          </button>
+        </div>
         <button
           onClick={createConv}
           className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground"
@@ -177,6 +201,15 @@ export function NexusChatPanel() {
           Nova
         </button>
       </div>
+
+      {capsOpen && (
+        <CapabilitiesPanel
+          activeCategory={capsCategory}
+          onCategory={setCapsCategory}
+          onUse={useCapability}
+        />
+      )}
+
 
       <div ref={scrollerRef} className="nx-card flex-1 overflow-y-auto p-3">
         {!active || active.messages.length === 0 ? (
@@ -348,6 +381,128 @@ function Bubble({ msg }: { msg: Msg }) {
             <Copy className="size-[12px]" strokeWidth={1.75} />
           </button>
         )}
+      </div>
+    </div>
+  );
+}
+
+type Capability = {
+  category: string;
+  title: string;
+  description: string;
+  icon: typeof Sparkles;
+  prompt: string;
+};
+
+const CAPABILITIES: Capability[] = [
+  // Conversa
+  { category: "Conversa", title: "Chat livre", description: "Pergunte qualquer coisa em linguagem natural.", icon: MessageSquare,
+    prompt: "Quero conversar livremente. Me explique como você pode me ajudar hoje." },
+  { category: "Conversa", title: "Brainstorm", description: "Gerar ideias criativas sobre um tema.", icon: Lightbulb,
+    prompt: "Faça um brainstorm com 10 ideias criativas sobre: " },
+  { category: "Conversa", title: "Resumo", description: "Resumir textos longos em poucos pontos.", icon: FileText,
+    prompt: "Resuma o seguinte texto em tópicos claros e objetivos:\n\n" },
+
+  // Escrita
+  { category: "Escrita", title: "Markdown rico", description: "Respostas com títulos, listas, tabelas e citações.", icon: BookOpen,
+    prompt: "Gere uma resposta em Markdown completo (títulos, listas, tabela e citação) sobre: " },
+  { category: "Escrita", title: "E-mail profissional", description: "Redação corporativa em pt-BR.", icon: FileText,
+    prompt: "Escreva um e-mail profissional em pt-BR para: " },
+  { category: "Escrita", title: "Tradução", description: "Traduzir entre idiomas mantendo o tom.", icon: Languages,
+    prompt: "Traduza o texto abaixo para inglês mantendo o tom original:\n\n" },
+
+  // Código
+  { category: "Código", title: "Gerar código", description: "Escrever funções/módulos em qualquer linguagem.", icon: Code2,
+    prompt: "Gere um código bem comentado em TypeScript que: " },
+  { category: "Código", title: "Explicar código", description: "Análise linha a linha do trecho enviado.", icon: Code2,
+    prompt: "Explique o que este código faz, linha por linha:\n\n```\n\n```" },
+  { category: "Código", title: "Refatorar", description: "Melhorar legibilidade, performance ou padrões.", icon: RefreshCw,
+    prompt: "Refatore o código abaixo melhorando legibilidade e performance:\n\n```\n\n```" },
+
+  // Análise
+  { category: "Análise", title: "LaTeX / Matemática", description: "Equações renderizadas com KaTeX.", icon: Sigma,
+    prompt: "Demonstre, com passos em LaTeX, a derivada da função f(x) = x^2 · sin(x)." },
+  { category: "Análise", title: "Comparar opções", description: "Tabela comparativa entre alternativas.", icon: LayoutGrid,
+    prompt: "Monte uma tabela comparativa em Markdown entre as opções: " },
+  { category: "Análise", title: "Raciocínio passo-a-passo", description: "Quebra do problema em etapas.", icon: Brain,
+    prompt: "Resolva passo a passo, explicando o raciocínio:\n\n" },
+
+  // Sistema
+  { category: "Sistema", title: "Roteamento automático", description: "Escolhe o melhor provedor ativo no gateway Nexus.", icon: Workflow,
+    prompt: "Explique como o gateway Nexus escolhe o provedor automaticamente para esta mensagem." },
+  { category: "Sistema", title: "Histórico local", description: "Conversas salvas no navegador (localStorage).", icon: MessageSquare,
+    prompt: "Liste boas práticas para organizar meu histórico de conversas no Nexus IA." },
+  { category: "Sistema", title: "Segurança", description: "Markdown sanitizado contra XSS.", icon: ShieldCheck,
+    prompt: "Resuma como o Nexus IA protege as respostas contra XSS na renderização Markdown." },
+];
+
+function CapabilitiesPanel({
+  activeCategory,
+  onCategory,
+  onUse,
+}: {
+  activeCategory: string;
+  onCategory: (c: string) => void;
+  onUse: (prompt: string) => void;
+}) {
+  const categories = useMemo(
+    () => ["Todas", ...Array.from(new Set(CAPABILITIES.map((c) => c.category)))],
+    [],
+  );
+  const items = useMemo(
+    () => activeCategory === "Todas"
+      ? CAPABILITIES
+      : CAPABILITIES.filter((c) => c.category === activeCategory),
+    [activeCategory],
+  );
+
+  return (
+    <div className="nx-card mb-3 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-display text-xs font-semibold uppercase tracking-wider text-primary">
+          Capacidades da Nexus IA
+        </p>
+        <span className="text-[10px] text-muted-foreground">{items.length} ações</span>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {categories.map((c) => (
+          <button
+            key={c}
+            onClick={() => onCategory(c)}
+            className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${
+              c === activeCategory
+                ? "border-primary bg-primary/15 text-primary"
+                : "border-border text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            {c}
+          </button>
+        ))}
+      </div>
+      <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {items.map((cap) => {
+          const I = cap.icon;
+          return (
+            <button
+              key={cap.title}
+              onClick={() => onUse(cap.prompt)}
+              className="group flex items-start gap-2 rounded-md border border-border bg-background/50 p-2.5 text-left transition-colors hover:border-primary/50 hover:bg-primary/5"
+            >
+              <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-md border border-primary/30 bg-primary/10">
+                <I className="size-[14px] text-primary" strokeWidth={1.75} />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-xs font-semibold">{cap.title}</span>
+                <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
+                  {cap.description}
+                </span>
+                <span className="mt-1 inline-block text-[10px] uppercase tracking-wider text-primary/80">
+                  {cap.category}
+                </span>
+              </span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );
