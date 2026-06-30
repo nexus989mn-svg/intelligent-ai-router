@@ -6,7 +6,8 @@ import { createFileRoute } from "@tanstack/react-router";
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With, Accept, Origin",
+  "Access-Control-Max-Age": "86400",
 };
 
 function authOk(req: Request) {
@@ -33,25 +34,29 @@ export const Route = createFileRoute("/api/public/v1/models")({
         );
         const { data, error } = await supabaseAdmin
           .from("providers")
-          .select("slug, name, default_model, enabled, status")
+          .select("slug, name, default_model, enabled, status, secret_name")
           .eq("enabled", true)
-          .in("status", ["active", "no_credit"]);
+          .neq("status", "no_credit");
 
         const now = Math.floor(Date.now() / 1000);
         const seen = new Set<string>();
-        const models: any[] = [
-          // Modelo virtual roteado pelo gateway (escolhe melhor provedor automaticamente).
-          {
+        const models: any[] = [];
+        const eligible = !error && data
+          ? data.filter((p) => p.default_model && p.secret_name && process.env[p.secret_name])
+          : [];
+
+        if (eligible.length > 0) {
+          models.push({
             id: "nexus-auto",
             object: "model",
             created: now,
             owned_by: "nexus",
-          },
-        ];
-        seen.add("nexus-auto");
+          });
+          seen.add("nexus-auto");
+        }
 
-        if (!error && data) {
-          for (const p of data) {
+        if (eligible.length > 0) {
+          for (const p of eligible) {
             const id = p.default_model || p.slug;
             if (!id || seen.has(id)) continue;
             seen.add(id);

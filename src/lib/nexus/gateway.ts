@@ -21,6 +21,26 @@ type DbProvider = {
   avg_response_ms: number;
 };
 
+const VIRTUAL_AUTO_MODELS = new Set(["nexus-auto", "auto"]);
+
+function isAutoModel(model?: string | null) {
+  return !model || VIRTUAL_AUTO_MODELS.has(model);
+}
+
+function canServeRequestedModel(provider: DbProvider, model?: string | null) {
+  return isAutoModel(model) || provider.default_model === model;
+}
+
+function providerRequest(req: ChatRequest, provider: DbProvider): ChatRequest {
+  if (isAutoModel(req.model)) {
+    return { ...req, model: undefined };
+  }
+  if (provider.default_model === req.model) {
+    return req;
+  }
+  return { ...req, model: provider.default_model ?? req.model };
+}
+
 export type GatewayResult = {
   ok: true;
   provider_slug: string;
@@ -45,14 +65,25 @@ export async function runGateway(
     .from("providers")
     .select("*")
     .eq("enabled", true)
-    .in("status", ["active", "no_credit"])
+    .neq("status", "no_credit")
     .order("queue_position", { ascending: true });
 
   if (error) return { ok: false, error: error.message, attempts: 0, tried: [] };
   if (!providers || providers.length === 0) return { ok: false, error: "No active providers configured", attempts: 0, tried: [] };
 
+  const requestedModel = req.model;
+  const modelMatched = (providers as DbProvider[]).filter((p) => canServeRequestedModel(p, requestedModel));
+  if (modelMatched.length === 0) {
+    return {
+      ok: false,
+      error: `Model not available in Nexus: ${requestedModel}`,
+      attempts: 0,
+      tried: [],
+    };
+  }
+
   // Aditivo: re-rank usando histórico do Learning Engine (não altera DB, não bloqueia).
-  let ordered = providers as DbProvider[];
+  let ordered = modelMatched;
   try {
     const { data: hist } = await admin
       .from("nexus_learning")
@@ -89,7 +120,8 @@ export async function runGateway(
     const row: ProviderRow = {
       slug: p.slug, base_url: p.base_url, default_model: p.default_model, secret_name: p.secret_name,
     };
-    const res = await callProvider(row, req);
+    const upstreamReq = providerRequest(req, p);
+    const res = await callProvider(row, upstreamReq);
     const latency = Date.now() - t0;
 
     if (res.ok) {
@@ -143,7 +175,7 @@ export async function runGateway(
     await admin.from("providers").update({ queue_position: maxPos + 1 }).eq("id", p.id);
 
     await admin.from("request_logs").insert({
-      provider_id: p.id, provider_slug: p.slug, model: req.model ?? p.default_model,
+      provider_id: p.id, provider_slug: p.slug, model: upstreamReq.model ?? p.default_model,
       latency_ms: latency, status: "error", http_status: res.status,
       error: res.message, switch_reason: switchReason, success: false,
     });
