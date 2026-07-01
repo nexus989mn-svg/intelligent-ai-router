@@ -39,7 +39,7 @@ export const Route = createFileRoute("/api/public/v1/bolt/actions/$id/$op")({
           if (body.error) patch.error = String(body.error).slice(0, 2000);
           if (body.started_at) patch.started_at = body.started_at;
           if (body.finished_at) patch.finished_at = body.finished_at;
-          const { error } = await supabaseAdmin.from("bolt_actions").update(patch).eq("id", actionId);
+          const { error } = await supabaseAdmin.from("bolt_actions").update(patch as any).eq("id", actionId);
           if (error) return json({ error: error.message }, { status: 500 });
           return json({ ok: true });
         }
