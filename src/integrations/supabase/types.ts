@@ -14,6 +14,308 @@ export type Database = {
   }
   public: {
     Tables: {
+      bolt_action_logs: {
+        Row: {
+          action_id: string
+          chunk: string
+          created_at: string
+          id: string
+          seq: number
+          stream: string
+        }
+        Insert: {
+          action_id: string
+          chunk: string
+          created_at?: string
+          id?: string
+          seq?: number
+          stream?: string
+        }
+        Update: {
+          action_id?: string
+          chunk?: string
+          created_at?: string
+          id?: string
+          seq?: number
+          stream?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bolt_action_logs_action_id_fkey"
+            columns: ["action_id"]
+            isOneToOne: false
+            referencedRelation: "bolt_actions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bolt_actions: {
+        Row: {
+          created_at: string
+          error: string | null
+          finished_at: string | null
+          id: string
+          kind: Database["public"]["Enums"]["bolt_action_kind"]
+          payload: Json
+          project_id: string
+          requested_by: string | null
+          result: Json | null
+          runner_id: string | null
+          source: string
+          started_at: string | null
+          status: Database["public"]["Enums"]["bolt_action_status"]
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          kind: Database["public"]["Enums"]["bolt_action_kind"]
+          payload?: Json
+          project_id: string
+          requested_by?: string | null
+          result?: Json | null
+          runner_id?: string | null
+          source?: string
+          started_at?: string | null
+          status?: Database["public"]["Enums"]["bolt_action_status"]
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          kind?: Database["public"]["Enums"]["bolt_action_kind"]
+          payload?: Json
+          project_id?: string
+          requested_by?: string | null
+          result?: Json | null
+          runner_id?: string | null
+          source?: string
+          started_at?: string | null
+          status?: Database["public"]["Enums"]["bolt_action_status"]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bolt_actions_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "bolt_projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "bolt_actions_runner_id_fkey"
+            columns: ["runner_id"]
+            isOneToOne: false
+            referencedRelation: "bolt_runners"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bolt_files: {
+        Row: {
+          content: string
+          created_at: string
+          hash: string | null
+          id: string
+          is_binary: boolean
+          path: string
+          project_id: string
+          size_bytes: number
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          content?: string
+          created_at?: string
+          hash?: string | null
+          id?: string
+          is_binary?: boolean
+          path: string
+          project_id: string
+          size_bytes?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          hash?: string | null
+          id?: string
+          is_binary?: boolean
+          path?: string
+          project_id?: string
+          size_bytes?: number
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bolt_files_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "bolt_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bolt_memory: {
+        Row: {
+          created_at: string
+          id: string
+          key: string
+          kind: string
+          project_id: string
+          updated_at: string
+          value: Json
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          key: string
+          kind?: string
+          project_id: string
+          updated_at?: string
+          value?: Json
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          key?: string
+          kind?: string
+          project_id?: string
+          updated_at?: string
+          value?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bolt_memory_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "bolt_projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bolt_projects: {
+        Row: {
+          created_at: string
+          dependencies: Json
+          description: string | null
+          environment: Json
+          framework: string | null
+          git_branch: string | null
+          git_url: string | null
+          id: string
+          language: string | null
+          last_build_at: string | null
+          last_deploy_at: string | null
+          name: string
+          owner_id: string
+          runner_id: string | null
+          slug: string
+          status: Database["public"]["Enums"]["bolt_project_status"]
+          updated_at: string
+          workspace_path: string | null
+        }
+        Insert: {
+          created_at?: string
+          dependencies?: Json
+          description?: string | null
+          environment?: Json
+          framework?: string | null
+          git_branch?: string | null
+          git_url?: string | null
+          id?: string
+          language?: string | null
+          last_build_at?: string | null
+          last_deploy_at?: string | null
+          name: string
+          owner_id: string
+          runner_id?: string | null
+          slug: string
+          status?: Database["public"]["Enums"]["bolt_project_status"]
+          updated_at?: string
+          workspace_path?: string | null
+        }
+        Update: {
+          created_at?: string
+          dependencies?: Json
+          description?: string | null
+          environment?: Json
+          framework?: string | null
+          git_branch?: string | null
+          git_url?: string | null
+          id?: string
+          language?: string | null
+          last_build_at?: string | null
+          last_deploy_at?: string | null
+          name?: string
+          owner_id?: string
+          runner_id?: string | null
+          slug?: string
+          status?: Database["public"]["Enums"]["bolt_project_status"]
+          updated_at?: string
+          workspace_path?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bolt_projects_runner_id_fkey"
+            columns: ["runner_id"]
+            isOneToOne: false
+            referencedRelation: "bolt_runners"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      bolt_runners: {
+        Row: {
+          auth_secret_name: string
+          base_url: string
+          capabilities: Json
+          created_at: string
+          enabled: boolean
+          id: string
+          last_error: string | null
+          last_ping_at: string | null
+          name: string
+          status: Database["public"]["Enums"]["bolt_runner_status"]
+          updated_at: string
+          version: string | null
+        }
+        Insert: {
+          auth_secret_name?: string
+          base_url: string
+          capabilities?: Json
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          last_error?: string | null
+          last_ping_at?: string | null
+          name: string
+          status?: Database["public"]["Enums"]["bolt_runner_status"]
+          updated_at?: string
+          version?: string | null
+        }
+        Update: {
+          auth_secret_name?: string
+          base_url?: string
+          capabilities?: Json
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          last_error?: string | null
+          last_ping_at?: string | null
+          name?: string
+          status?: Database["public"]["Enums"]["bolt_runner_status"]
+          updated_at?: string
+          version?: string | null
+        }
+        Relationships: []
+      }
       nexus_browsers: {
         Row: {
           created_at: string
@@ -668,6 +970,32 @@ export type Database = {
     }
     Enums: {
       app_role: "admin" | "user"
+      bolt_action_kind:
+        | "create_file"
+        | "replace_file"
+        | "delete_file"
+        | "create_folder"
+        | "move_file"
+        | "run_command"
+        | "install_package"
+        | "run_build"
+        | "run_preview"
+        | "run_tests"
+        | "commit_git"
+        | "push_git"
+        | "pull_git"
+        | "deploy_project"
+        | "custom"
+      bolt_action_status:
+        | "queued"
+        | "dispatching"
+        | "running"
+        | "succeeded"
+        | "failed"
+        | "cancelled"
+        | "awaiting_runner"
+      bolt_project_status: "draft" | "active" | "archived" | "error"
+      bolt_runner_status: "offline" | "online" | "error" | "unknown"
       provider_status: "active" | "no_credit" | "error" | "disabled" | "testing"
     }
     CompositeTypes: {
@@ -797,6 +1125,34 @@ export const Constants = {
   public: {
     Enums: {
       app_role: ["admin", "user"],
+      bolt_action_kind: [
+        "create_file",
+        "replace_file",
+        "delete_file",
+        "create_folder",
+        "move_file",
+        "run_command",
+        "install_package",
+        "run_build",
+        "run_preview",
+        "run_tests",
+        "commit_git",
+        "push_git",
+        "pull_git",
+        "deploy_project",
+        "custom",
+      ],
+      bolt_action_status: [
+        "queued",
+        "dispatching",
+        "running",
+        "succeeded",
+        "failed",
+        "cancelled",
+        "awaiting_runner",
+      ],
+      bolt_project_status: ["draft", "active", "archived", "error"],
+      bolt_runner_status: ["offline", "online", "error", "unknown"],
       provider_status: ["active", "no_credit", "error", "disabled", "testing"],
     },
   },

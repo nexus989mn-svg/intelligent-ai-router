@@ -12,10 +12,11 @@ import {
   CircleCheck, TriangleAlert, CircleX, Gauge, Brain, Plus, Pencil, Save,
   Trash2, BadgeCheck, ArrowUp, ArrowDown, Download, ClipboardCopy, Package,
   Lock, Unlock, FlaskConical, X, Tag, CircleDot, Circle, MonitorPlay,
-  Rocket, Target, Sparkles,
+  Rocket, Target, Sparkles, Zap,
 } from "lucide-react";
 import { ExecutorPanel } from "@/components/nexus/ExecutorPanel";
 import { NexusChatPanel } from "@/components/nexus/NexusChatPanel";
+import { NexusBoltPanel } from "@/components/nexus/NexusBoltPanel";
 import {
   adminGetStats, adminListProviders, adminListLogs,
   adminToggleProvider, adminTestProvider, adminTestAllProviders,
@@ -33,7 +34,7 @@ export const Route = createFileRoute("/_authenticated/admin/")({
 
 type SectionId =
   | "dashboard" | "credentials" | "providers" | "queue"
-  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "nexus_ia" | "system";
+  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "nexus_ia" | "nexus_bolt" | "system";
 
 type IconCmp = ComponentType<{ className?: string; strokeWidth?: number | string }>;
 
@@ -55,6 +56,7 @@ const SECTIONS: { id: SectionId; label: string; icon: IconCmp }[] = [
   { id: "executor",    label: "Executor",         icon: MonitorPlay },
   { id: "missions",    label: "Missões",          icon: Rocket },
   { id: "nexus_ia",    label: "Nexus IA",         icon: Sparkles },
+  { id: "nexus_bolt",  label: "Nexus Bolt",       icon: Zap },
   { id: "system",      label: "Sistema",          icon: Settings },
 ];
 
@@ -127,6 +129,7 @@ function AdminApp() {
         {section === "executor"    && <ExecutorPanel />}
         {section === "missions"    && <MissionsSection />}
         {section === "nexus_ia"    && <NexusChatPanel />}
+        {section === "nexus_bolt"  && <NexusBoltPanel />}
         {section === "system"      && <SystemSection />}
       </main>
 
