@@ -271,7 +271,7 @@ export const boltDispatchAction = createServerFn({ method: "POST" })
       project_id: data.project_id,
       runner_id: project.runner_id,
       kind: data.kind,
-      payload: data.payload ?? {},
+      payload: (data.payload ?? {}) as any,
       status: "queued",
       requested_by: context.userId,
       source: data.source ?? "manual",
