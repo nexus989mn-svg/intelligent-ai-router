@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { ExecutorPanel } from "@/components/nexus/ExecutorPanel";
 import { NexusChatPanel } from "@/components/nexus/NexusChatPanel";
+import { NexusBoltPanel } from "@/components/nexus/NexusBoltPanel";
 import {
   adminGetStats, adminListProviders, adminListLogs,
   adminToggleProvider, adminTestProvider, adminTestAllProviders,
