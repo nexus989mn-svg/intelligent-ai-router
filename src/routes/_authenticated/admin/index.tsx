@@ -129,6 +129,7 @@ function AdminApp() {
         {section === "executor"    && <ExecutorPanel />}
         {section === "missions"    && <MissionsSection />}
         {section === "nexus_ia"    && <NexusChatPanel />}
+        {section === "nexus_bolt"  && <NexusBoltPanel />}
         {section === "system"      && <SystemSection />}
       </main>
 
