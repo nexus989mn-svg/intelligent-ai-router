@@ -56,6 +56,7 @@ const SECTIONS: { id: SectionId; label: string; icon: IconCmp }[] = [
   { id: "executor",    label: "Executor",         icon: MonitorPlay },
   { id: "missions",    label: "Missões",          icon: Rocket },
   { id: "nexus_ia",    label: "Nexus IA",         icon: Sparkles },
+  { id: "nexus_bolt",  label: "Nexus Bolt",       icon: Zap },
   { id: "system",      label: "Sistema",          icon: Settings },
 ];
 
