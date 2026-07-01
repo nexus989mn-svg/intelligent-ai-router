@@ -129,7 +129,7 @@ export const boltUpdateProject = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const { data: row, error } = await context.supabase.from("bolt_projects")
-      .update(data.patch).eq("id", data.id).select().single();
+      .update(data.patch as any).eq("id", data.id).select().single();
     if (error) throw new Error(error.message);
     return row;
   });
