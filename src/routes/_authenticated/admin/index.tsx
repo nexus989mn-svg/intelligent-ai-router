@@ -12,7 +12,7 @@ import {
   CircleCheck, TriangleAlert, CircleX, Gauge, Brain, Plus, Pencil, Save,
   Trash2, BadgeCheck, ArrowUp, ArrowDown, Download, ClipboardCopy, Package,
   Lock, Unlock, FlaskConical, X, Tag, CircleDot, Circle, MonitorPlay,
-  Rocket, Target, Sparkles,
+  Rocket, Target, Sparkles, Zap,
 } from "lucide-react";
 import { ExecutorPanel } from "@/components/nexus/ExecutorPanel";
 import { NexusChatPanel } from "@/components/nexus/NexusChatPanel";
