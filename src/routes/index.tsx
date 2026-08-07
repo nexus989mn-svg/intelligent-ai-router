@@ -31,15 +31,16 @@ function timeAgo(iso: string | null) {
 }
 
 function useLiveClock() {
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState<Date | null>(null);
   useEffect(() => {
+    setNow(new Date());
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
-  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tz = now ? Intl.DateTimeFormat().resolvedOptions().timeZone : "";
   return {
-    date: now.toLocaleDateString("pt-BR"),
-    time: now.toLocaleTimeString("pt-BR", { hour12: false }),
+    date: now ? now.toLocaleDateString("pt-BR") : "--/--/----",
+    time: now ? now.toLocaleTimeString("pt-BR", { hour12: false }) : "--:--:--",
     tz,
   };
 }
