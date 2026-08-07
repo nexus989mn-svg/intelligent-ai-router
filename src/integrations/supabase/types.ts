@@ -934,6 +934,174 @@ export type Database = {
         }
         Relationships: []
       }
+      sr_cache: {
+        Row: {
+          created_at: string
+          decision: Json
+          expires_at: string | null
+          hits: number
+          key: string
+          task_kind: string
+        }
+        Insert: {
+          created_at?: string
+          decision: Json
+          expires_at?: string | null
+          hits?: number
+          key: string
+          task_kind: string
+        }
+        Update: {
+          created_at?: string
+          decision?: Json
+          expires_at?: string | null
+          hits?: number
+          key?: string
+          task_kind?: string
+        }
+        Relationships: []
+      }
+      sr_jobs: {
+        Row: {
+          attempts: number
+          cached: boolean
+          created_at: string
+          created_by: string | null
+          error: string | null
+          est_tokens: number | null
+          fallbacks: number
+          finished_at: string | null
+          id: string
+          latency_ms: number | null
+          model: string | null
+          prompt: string
+          provider_slug: string | null
+          quality: number | null
+          result: string | null
+          source: string
+          started_at: string | null
+          status: string
+          task_kind: string
+          task_size: string
+          updated_at: string
+        }
+        Insert: {
+          attempts?: number
+          cached?: boolean
+          created_at?: string
+          created_by?: string | null
+          error?: string | null
+          est_tokens?: number | null
+          fallbacks?: number
+          finished_at?: string | null
+          id?: string
+          latency_ms?: number | null
+          model?: string | null
+          prompt: string
+          provider_slug?: string | null
+          quality?: number | null
+          result?: string | null
+          source?: string
+          started_at?: string | null
+          status?: string
+          task_kind?: string
+          task_size?: string
+          updated_at?: string
+        }
+        Update: {
+          attempts?: number
+          cached?: boolean
+          created_at?: string
+          created_by?: string | null
+          error?: string | null
+          est_tokens?: number | null
+          fallbacks?: number
+          finished_at?: string | null
+          id?: string
+          latency_ms?: number | null
+          model?: string | null
+          prompt?: string
+          provider_slug?: string | null
+          quality?: number | null
+          result?: string | null
+          source?: string
+          started_at?: string | null
+          status?: string
+          task_kind?: string
+          task_size?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      sr_model_stats: {
+        Row: {
+          avg_quality: number
+          created_at: string
+          failures: number
+          fallbacks: number
+          id: string
+          last_used_at: string | null
+          model: string
+          provider_slug: string
+          runs: number
+          successes: number
+          task_kind: string
+          total_latency_ms: number
+          total_tokens: number
+          updated_at: string
+        }
+        Insert: {
+          avg_quality?: number
+          created_at?: string
+          failures?: number
+          fallbacks?: number
+          id?: string
+          last_used_at?: string | null
+          model: string
+          provider_slug: string
+          runs?: number
+          successes?: number
+          task_kind?: string
+          total_latency_ms?: number
+          total_tokens?: number
+          updated_at?: string
+        }
+        Update: {
+          avg_quality?: number
+          created_at?: string
+          failures?: number
+          fallbacks?: number
+          id?: string
+          last_used_at?: string | null
+          model?: string
+          provider_slug?: string
+          runs?: number
+          successes?: number
+          task_kind?: string
+          total_latency_ms?: number
+          total_tokens?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      sr_settings: {
+        Row: {
+          key: string
+          updated_at: string
+          value: Json
+        }
+        Insert: {
+          key: string
+          updated_at?: string
+          value: Json
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          value?: Json
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           created_at: string
