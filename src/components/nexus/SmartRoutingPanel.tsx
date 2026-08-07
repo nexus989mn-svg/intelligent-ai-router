@@ -132,7 +132,7 @@ function RunTab() {
           </div>
           {result.ok ? (
             <div className="mt-3 max-h-[60svh] overflow-auto rounded-lg border border-border bg-background/40 p-3">
-              <Markdown content={result.text ?? ""} />
+              <Markdown>{result.text ?? ""}</Markdown>
             </div>
           ) : (
             <p className="mt-3 text-[12px] text-destructive">{result.error}</p>
