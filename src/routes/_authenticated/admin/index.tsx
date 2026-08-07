@@ -17,6 +17,7 @@ import {
 import { ExecutorPanel } from "@/components/nexus/ExecutorPanel";
 import { NexusChatPanel } from "@/components/nexus/NexusChatPanel";
 import { NexusBoltPanel } from "@/components/nexus/NexusBoltPanel";
+import { SmartRoutingPanel } from "@/components/nexus/SmartRoutingPanel";
 import {
   adminGetStats, adminListProviders, adminListLogs,
   adminToggleProvider, adminTestProvider, adminTestAllProviders,
@@ -34,7 +35,7 @@ export const Route = createFileRoute("/_authenticated/admin/")({
 
 type SectionId =
   | "dashboard" | "credentials" | "providers" | "queue"
-  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "nexus_ia" | "nexus_bolt" | "system";
+  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "nexus_ia" | "nexus_bolt" | "smart_routing" | "system";
 
 type IconCmp = ComponentType<{ className?: string; strokeWidth?: number | string }>;
 
@@ -57,6 +58,7 @@ const SECTIONS: { id: SectionId; label: string; icon: IconCmp }[] = [
   { id: "missions",    label: "Missões",          icon: Rocket },
   { id: "nexus_ia",    label: "Nexus IA",         icon: Sparkles },
   { id: "nexus_bolt",  label: "Nexus Bolt",       icon: Zap },
+  { id: "smart_routing", label: "Smart Routing",  icon: Target },
   { id: "system",      label: "Sistema",          icon: Settings },
 ];
 
@@ -130,6 +132,7 @@ function AdminApp() {
         {section === "missions"    && <MissionsSection />}
         {section === "nexus_ia"    && <NexusChatPanel />}
         {section === "nexus_bolt"  && <NexusBoltPanel />}
+        {section === "smart_routing" && <SmartRoutingPanel />}
         {section === "system"      && <SystemSection />}
       </main>
 
