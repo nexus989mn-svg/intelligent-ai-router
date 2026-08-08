@@ -3,7 +3,7 @@
 import type { Candidate } from "./router";
 
 export interface RotationEntry {
-  key: string;          // `${provider}|${model}`
+  key: string; // `${provider}|${model}`
   provider: string;
   model: string;
   cooldownUntil?: string | null;
@@ -33,18 +33,28 @@ function empty(): RotationState {
 }
 
 export async function loadRotation(admin: any): Promise<RotationState> {
-  const { data } = await admin.from("sr_settings").select("value").eq("key", ROTATION_KEY).maybeSingle();
+  const { data } = await admin
+    .from("sr_settings")
+    .select("value")
+    .eq("key", ROTATION_KEY)
+    .maybeSingle();
   const v = (data?.value ?? null) as RotationState | null;
   if (!v || !Array.isArray(v.order)) return empty();
-  return { order: v.order, entries: v.entries ?? {}, updatedAt: v.updatedAt ?? new Date().toISOString() };
+  return {
+    order: v.order,
+    entries: v.entries ?? {},
+    updatedAt: v.updatedAt ?? new Date().toISOString(),
+  };
 }
 
 export async function saveRotation(admin: any, state: RotationState) {
   state.updatedAt = new Date().toISOString();
-  await admin.from("sr_settings").upsert(
-    { key: ROTATION_KEY, value: state as any, updated_at: state.updatedAt },
-    { onConflict: "key" },
-  );
+  await admin
+    .from("sr_settings")
+    .upsert(
+      { key: ROTATION_KEY, value: state as any, updated_at: state.updatedAt },
+      { onConflict: "key" },
+    );
 }
 
 /**
@@ -52,7 +62,10 @@ export async function saveRotation(admin: any, state: RotationState) {
  * realmente disponíveis (provedores ativos + secret configurado), mantendo a ordem
  * circular atual e inserindo novos modelos por ordem de score.
  */
-export function syncRotation(state: RotationState, candidates: Candidate[]): {
+export function syncRotation(
+  state: RotationState,
+  candidates: Candidate[],
+): {
   state: RotationState;
   added: string[];
   removed: string[];
@@ -76,8 +89,13 @@ export function syncRotation(state: RotationState, candidates: Candidate[]): {
     order.push(k);
     added.push(k);
     state.entries[k] = {
-      key: k, provider: c.provider, model: c.model,
-      cooldownUntil: null, reason: null, rotations: 0, lastUsedAt: null,
+      key: k,
+      provider: c.provider,
+      model: c.model,
+      cooldownUntil: null,
+      reason: null,
+      rotations: 0,
+      lastUsedAt: null,
     };
   }
 
@@ -85,8 +103,13 @@ export function syncRotation(state: RotationState, candidates: Candidate[]): {
     if (!state.entries[k]) {
       const c = available.get(k)!;
       state.entries[k] = {
-        key: k, provider: c.provider, model: c.model,
-        cooldownUntil: null, reason: null, rotations: 0, lastUsedAt: null,
+        key: k,
+        provider: c.provider,
+        model: c.model,
+        cooldownUntil: null,
+        reason: null,
+        rotations: 0,
+        lastUsedAt: null,
       };
     }
   }
@@ -126,7 +149,13 @@ export function rotateToEnd(
   const k = keyOf(provider, model);
   const ms = (COOLDOWN_MS as Record<string, number>)[reason] ?? COOLDOWN_MS.other;
   const entry: RotationEntry = state.entries[k] ?? {
-    key: k, provider, model, rotations: 0, cooldownUntil: null, reason: null, lastUsedAt: null,
+    key: k,
+    provider,
+    model,
+    rotations: 0,
+    cooldownUntil: null,
+    reason: null,
+    lastUsedAt: null,
   };
   entry.rotations += 1;
   entry.reason = String(reason);
@@ -140,7 +169,13 @@ export function rotateToEnd(
 export function markUsed(state: RotationState, provider: string, model: string): RotationState {
   const k = keyOf(provider, model);
   const entry: RotationEntry = state.entries[k] ?? {
-    key: k, provider, model, rotations: 0, cooldownUntil: null, reason: null, lastUsedAt: null,
+    key: k,
+    provider,
+    model,
+    rotations: 0,
+    cooldownUntil: null,
+    reason: null,
+    lastUsedAt: null,
   };
   entry.lastUsedAt = new Date().toISOString();
   entry.cooldownUntil = null;

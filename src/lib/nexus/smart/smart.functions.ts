@@ -5,7 +5,8 @@ import type { SmartConfig } from "./router";
 
 async function ensureAdmin(context: any) {
   const { data, error } = await context.supabase.rpc("has_role", {
-    _user_id: context.userId, _role: "admin",
+    _user_id: context.userId,
+    _role: "admin",
   });
   if (error || !data) throw new Error("Forbidden");
 }
@@ -16,7 +17,9 @@ export const srListJobs = createServerFn({ method: "GET" })
     await ensureAdmin(context);
     const { data, error } = await context.supabase
       .from("sr_jobs")
-      .select("id, prompt, task_kind, task_size, status, model, provider_slug, attempts, fallbacks, latency_ms, est_tokens, quality, error, cached, source, created_at, finished_at")
+      .select(
+        "id, prompt, task_kind, task_size, status, model, provider_slug, attempts, fallbacks, latency_ms, est_tokens, quality, error, cached, source, created_at, finished_at",
+      )
       .order("created_at", { ascending: false })
       .limit(60);
     if (error) throw new Error(error.message);
@@ -29,7 +32,10 @@ export const srGetJob = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
     const { data: job, error } = await context.supabase
-      .from("sr_jobs").select("*").eq("id", data.id).maybeSingle();
+      .from("sr_jobs")
+      .select("*")
+      .eq("id", data.id)
+      .maybeSingle();
     if (error) throw new Error(error.message);
     return job;
   });
@@ -39,12 +45,17 @@ export const srMetrics = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     await ensureAdmin(context);
     const { data: jobs } = await context.supabase
-      .from("sr_jobs").select("status, task_kind, model, latency_ms, est_tokens, fallbacks, created_at")
-      .order("created_at", { ascending: false }).limit(500);
+      .from("sr_jobs")
+      .select("status, task_kind, model, latency_ms, est_tokens, fallbacks, created_at")
+      .order("created_at", { ascending: false })
+      .limit(500);
     const { data: stats } = await context.supabase
-      .from("sr_model_stats").select("*").order("runs", { ascending: false });
+      .from("sr_model_stats")
+      .select("*")
+      .order("runs", { ascending: false });
     const { count: cacheCount } = await context.supabase
-      .from("sr_cache").select("*", { count: "exact", head: true });
+      .from("sr_cache")
+      .select("*", { count: "exact", head: true });
 
     const list = jobs ?? [];
     const done = list.filter((j) => j.status === "succeeded");
@@ -68,13 +79,24 @@ export const srMetrics = createServerFn({ method: "GET" })
       totalTokens: list.reduce((a, j) => a + (j.est_tokens ?? 0), 0),
       fallbacks: list.reduce((a, j) => a + (j.fallbacks ?? 0), 0),
       cacheEntries: cacheCount ?? 0,
-      topModels: [...byModel.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([model, count]) => ({ model, count })),
-      byTask: [...byTask.entries()].sort((a, b) => b[1] - a[1]).map(([task, count]) => ({ task, count })),
+      topModels: [...byModel.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 8)
+        .map(([model, count]) => ({ model, count })),
+      byTask: [...byTask.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([task, count]) => ({ task, count })),
       modelStats: (stats ?? []).map((s) => ({
-        model: s.model, provider: s.provider_slug, taskKind: s.task_kind,
-        runs: s.runs, successes: s.successes, failures: s.failures, fallbacks: s.fallbacks,
+        model: s.model,
+        provider: s.provider_slug,
+        taskKind: s.task_kind,
+        runs: s.runs,
+        successes: s.successes,
+        failures: s.failures,
+        fallbacks: s.fallbacks,
         avgLatencyMs: s.runs ? Math.round(Number(s.total_latency_ms) / s.runs) : 0,
-        totalTokens: Number(s.total_tokens), avgQuality: Number(s.avg_quality),
+        totalTokens: Number(s.total_tokens),
+        avgQuality: Number(s.avg_quality),
       })),
     };
   });
@@ -94,9 +116,15 @@ export const srListModels = createServerFn({ method: "GET" })
       taskKind: kind,
       taskSize: size,
       models: candidates.map((c) => ({
-        model: c.model, label: c.label, provider: c.provider,
-        providerName: c.providerName, score: c.score,
-        code: c.code, reasoning: c.reasoning, speed: c.speed, context: c.context,
+        model: c.model,
+        label: c.label,
+        provider: c.provider,
+        providerName: c.providerName,
+        score: c.score,
+        code: c.code,
+        reasoning: c.reasoning,
+        speed: c.speed,
+        context: c.context,
       })),
     };
   });
@@ -147,7 +175,11 @@ export const srUpdateConfig = createServerFn({ method: "POST" })
       cacheTtlMs: Math.min(86400000, Math.max(0, Number(data.cacheTtlMs ?? current.cacheTtlMs))),
     };
     const { error } = await supabaseAdmin
-      .from("sr_settings").upsert({ key: "config", value: next as any, updated_at: new Date().toISOString() }, { onConflict: "key" });
+      .from("sr_settings")
+      .upsert(
+        { key: "config", value: next as any, updated_at: new Date().toISOString() },
+        { onConflict: "key" },
+      );
     if (error) throw new Error(error.message);
     return next;
   });
@@ -155,7 +187,8 @@ export const srUpdateConfig = createServerFn({ method: "POST" })
 export const srMaintenance = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { op: "clear_cache" | "clear_history" | "reset_stats" }) => {
-    if (!["clear_cache", "clear_history", "reset_stats"].includes(d?.op)) throw new Error("Operação inválida");
+    if (!["clear_cache", "clear_history", "reset_stats"].includes(d?.op))
+      throw new Error("Operação inválida");
     return d;
   })
   .handler(async ({ context, data }) => {
@@ -195,7 +228,8 @@ export const srRefreshQueue = createServerFn({ method: "POST" })
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { listCandidates } = await import("./router");
-    const { loadRotation, saveRotation, syncRotation, rotationView } = await import("./queue-state");
+    const { loadRotation, saveRotation, syncRotation, rotationView } =
+      await import("./queue-state");
     const candidates = await listCandidates(supabaseAdmin, "general", "medium");
     const state = await loadRotation(supabaseAdmin);
     const { state: next, added, removed } = syncRotation(state, candidates);

@@ -32,11 +32,17 @@ function countOutsideStrings(text: string, open: string, close: string): number 
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!;
     if (str) {
-      if (ch === "\\") { i++; continue; }
+      if (ch === "\\") {
+        i++;
+        continue;
+      }
       if (ch === str) str = null;
       continue;
     }
-    if (ch === '"' || ch === "'" || ch === "`") { str = ch; continue; }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      str = ch;
+      continue;
+    }
     if (ch === open) depth++;
     else if (ch === close) depth--;
   }
@@ -48,9 +54,12 @@ function hasUnclosedString(text: string): boolean {
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!;
     if (str) {
-      if (ch === "\\") { i++; continue; }
+      if (ch === "\\") {
+        i++;
+        continue;
+      }
       if (ch === str) str = null;
-      else if ((ch === "\n") && str !== "`") return true;
+      else if (ch === "\n" && str !== "`") return true;
       continue;
     }
     if (ch === '"' || ch === "'" || ch === "`") str = ch;
@@ -68,14 +77,18 @@ export function validateTransition(raw: string): TransitionCheck {
 
   const fences = text.match(/^```[^\n]*$/gm) ?? [];
   const openFence = fences.length % 2 === 1 ? (fences[fences.length - 1] ?? "```") : null;
-  if (openFence) issues.push({ code: "unclosed_code_block", detail: "Bloco de código sem fechamento" });
+  if (openFence)
+    issues.push({ code: "unclosed_code_block", detail: "Bloco de código sem fechamento" });
 
   const braces = countOutsideStrings(text, "{", "}");
   const parens = countOutsideStrings(text, "(", ")");
   const brackets = countOutsideStrings(text, "[", "]");
-  if (braces > 0) issues.push({ code: "unbalanced_braces", detail: `${braces} chave(s) aberta(s)` });
-  if (parens > 0) issues.push({ code: "unbalanced_parens", detail: `${parens} parêntese(s) aberto(s)` });
-  if (brackets > 0) issues.push({ code: "unbalanced_brackets", detail: `${brackets} colchete(s) aberto(s)` });
+  if (braces > 0)
+    issues.push({ code: "unbalanced_braces", detail: `${braces} chave(s) aberta(s)` });
+  if (parens > 0)
+    issues.push({ code: "unbalanced_parens", detail: `${parens} parêntese(s) aberto(s)` });
+  if (brackets > 0)
+    issues.push({ code: "unbalanced_brackets", detail: `${brackets} colchete(s) aberto(s)` });
   if (hasUnclosedString(text)) issues.push({ code: "unclosed_string", detail: "Aspas abertas" });
 
   const lines = text.split("\n");
@@ -97,19 +110,29 @@ export function validateTransition(raw: string): TransitionCheck {
 
   const looksJson = /^\s*[{[]/.test(text.trim()) && !/```/.test(text);
   if (looksJson) {
-    try { JSON.parse(text.trim()); } catch {
+    try {
+      JSON.parse(text.trim());
+    } catch {
       issues.push({ code: "invalid_json", detail: "JSON inválido/truncado" });
     }
   }
 
-  if (!openFence && issues.length === 0 && /[^.!?`)\]}\s]$/.test(text.trim()) && text.trim().length > 200) {
+  if (
+    !openFence &&
+    issues.length === 0 &&
+    /[^.!?`)\]}\s]$/.test(text.trim()) &&
+    text.trim().length > 200
+  ) {
     issues.push({ code: "truncated_markdown", detail: "Texto possivelmente interrompido" });
   }
 
   const safeText = safeLines.join("\n").replace(/\s+$/, "");
   let lastComplete = "";
   for (let i = safeLines.length - 1; i >= 0; i--) {
-    if (safeLines[i]!.trim() !== "") { lastComplete = safeLines[i]!; break; }
+    if (safeLines[i]!.trim() !== "") {
+      lastComplete = safeLines[i]!;
+      break;
+    }
   }
 
   return {
@@ -148,7 +171,10 @@ export function extractFiles(text: string): string[] {
 }
 
 function summarize(text: string, max = 1200): string {
-  const clean = text.replace(/```[\s\S]*?```/g, "[bloco de código]").replace(/\n{3,}/g, "\n\n").trim();
+  const clean = text
+    .replace(/```[\s\S]*?```/g, "[bloco de código]")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   return clean.length > max ? `${clean.slice(0, max)}…` : clean;
 }
 
