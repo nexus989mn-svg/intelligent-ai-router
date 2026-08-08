@@ -236,16 +236,23 @@ export async function runSmartRouting(
   let attempts = 0;
   let fallbacks = 0;
   let lastError = "";
-  const limit = Math.max(1, Math.min(cfg.maxAttempts, candidates.length));
+  let accumulated = "";           // saída contínua (usuário vê uma única IA)
+  let continuity: string | null = null; // contexto de continuidade p/ próximo modelo
+  const transitions: { from: string; to: string | null; issues: string[] }[] = [];
+  const limit = Math.max(1, Math.min(Math.max(cfg.maxAttempts, candidates.length), candidates.length));
+  let firstModel: Candidate | null = null;
 
   for (let i = 0; i < limit; i++) {
     const c = candidates[i]!;
     attempts++;
     tried.push(`${c.provider}:${c.model}`);
+    const turnMessages: ChatMessage[] = continuity
+      ? [...messages, { role: "system", content: continuity }, { role: "user", content: "Continue exatamente de onde parou." }]
+      : messages;
     const t0 = Date.now();
     const res = await Promise.race([
       callProvider(c.row, {
-        model: c.model, messages,
+        model: c.model, messages: turnMessages,
         temperature: input.temperature ?? 0.3,
         max_tokens: input.maxTokens ?? (size === "large" ? 8000 : size === "medium" ? 4000 : 2000),
       }),
@@ -256,33 +263,76 @@ export async function runSmartRouting(
     const latency = Date.now() - t0;
 
     if (res.ok && res.text?.trim()) {
-      const quality = qualityOf(res.text, kind);
+      firstModel ??= c;
+      const check = validateTransition(res.text);
+      const piece = check.complete ? res.text : check.safeText;
+      accumulated = accumulated ? `${accumulated}\n${piece}` : piece;
+
+      const quality = qualityOf(accumulated, kind);
       await bumpStats(admin, { model: c.model, provider: c.provider }, kind, {
         success: true, latency, tokens: res.estTokens ?? 0, quality, fallback: i > 0,
       });
+      rotation = markUsed(rotation, c.provider, c.model);
+
+      const canContinue = !check.complete && i < limit - 1;
+      if (canContinue) {
+        // Transition Validator: só atua na troca entre modelos.
+        const ctx = buildContinuityContext({ objective: prompt, accumulated, check });
+        continuity = continuityPrompt(ctx);
+        transitions.push({
+          from: `${c.provider}:${c.model}`,
+          to: `${candidates[i + 1]!.provider}:${candidates[i + 1]!.model}`,
+          issues: check.issues.map((x) => x.detail),
+        });
+        rotation = rotateToEnd(rotation, c.provider, c.model, "rate_limit");
+        fallbacks++;
+        continue;
+      }
+
+      if (!check.complete && check.openFence) accumulated = `${accumulated}\n\`\`\``;
+
+      await saveRotation(admin, rotation);
       await admin.from("sr_jobs").update({
         status: "succeeded", model: c.model, provider_slug: c.provider,
         attempts, fallbacks, latency_ms: latency, est_tokens: res.estTokens ?? null,
-        quality, result: res.text.slice(0, 100000), finished_at: new Date().toISOString(),
+        quality, result: accumulated.slice(0, 100000), finished_at: new Date().toISOString(),
       }).eq("id", jobId);
       await admin.from("sr_cache").upsert({
         key, task_kind: kind,
-        decision: { model: c.model, provider: c.provider, score: c.score },
+        decision: { model: (firstModel ?? c).model, provider: (firstModel ?? c).provider, score: (firstModel ?? c).score },
         expires_at: new Date(Date.now() + cfg.cacheTtlMs).toISOString(),
       }, { onConflict: "key" });
 
       return {
         ok: true, jobId, taskKind: kind, taskSize: size, model: c.model,
-        provider: c.provider, providerName: c.providerName, text: res.text,
+        provider: c.provider, providerName: c.providerName, text: accumulated,
         latencyMs: latency, estTokens: res.estTokens, attempts, fallbacks, cached, tried,
+        transitions,
       };
     }
 
     fallbacks++;
     lastError = res.ok ? "Resposta vazia" : `${res.errorCode}: ${res.message}`;
+    if (!res.ok) rotation = rotateToEnd(rotation, c.provider, c.model, res.errorCode);
     await bumpStats(admin, { model: c.model, provider: c.provider }, kind, {
       success: false, latency, tokens: 0, quality: 0, fallback: true,
     });
+  }
+
+  await saveRotation(admin, rotation);
+
+  // Se houve saída parcial válida, entrega ao usuário como resposta contínua.
+  if (accumulated.trim()) {
+    const check = validateTransition(accumulated);
+    const text = check.openFence ? `${accumulated}\n\`\`\`` : accumulated;
+    await admin.from("sr_jobs").update({
+      status: "succeeded", attempts, fallbacks,
+      result: text.slice(0, 100000), finished_at: new Date().toISOString(),
+    }).eq("id", jobId);
+    return {
+      ok: true, jobId, taskKind: kind, taskSize: size, text,
+      attempts, fallbacks, cached, tried, transitions,
+    };
   }
 
   await admin.from("sr_jobs").update({
@@ -293,6 +343,7 @@ export async function runSmartRouting(
 
   return {
     ok: false, jobId, taskKind: kind, taskSize: size, attempts, fallbacks,
-    cached, tried, error: `Falhou após ${attempts} tentativa(s). Último erro: ${lastError}`,
+    cached, tried, transitions, error: `Falhou após ${attempts} tentativa(s). Último erro: ${lastError}`,
   };
 }
+
