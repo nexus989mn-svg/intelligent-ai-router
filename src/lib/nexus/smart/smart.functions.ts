@@ -218,6 +218,7 @@ export const srRotation = createServerFn({ method: "GET" })
       total: view.length,
       available: view.filter((v) => v.available).length,
       cooling: view.filter((v) => !v.available).length,
+      activeKey: state.activeKey ?? null,
       queue: view,
     };
   });

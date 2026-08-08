@@ -13,8 +13,10 @@ import {
 import { cacheKey, classifySize, classifyTask } from "./classify";
 import {
   applyRotation,
+  clearActive,
   loadRotation,
   markUsed,
+  setActive,
   rotateToEnd,
   saveRotation,
   syncRotation,
@@ -350,6 +352,9 @@ export async function runSmartRouting(
           { role: "user", content: "Continue exatamente de onde parou." },
         ]
       : messages;
+    // Status ATIVO na Project Queue enquanto o modelo executa.
+    rotation = setActive(rotation, c.provider, c.model);
+    await saveRotation(admin, rotation);
     const t0 = Date.now();
     const res = await Promise.race([
       callProvider(c.row, {
@@ -372,6 +377,7 @@ export async function runSmartRouting(
       ),
     ]);
     const latency = Date.now() - t0;
+    rotation = clearActive(rotation);
 
     if (res.ok && res.text?.trim()) {
       firstModel ??= c;
