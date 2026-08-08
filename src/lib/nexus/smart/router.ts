@@ -4,6 +4,13 @@
 import { callProvider, type ChatMessage, type ProviderRow } from "../adapters";
 import { FREE_MODELS, contextScore, profileFor, type FreeModel, type TaskKind, type TaskSize } from "./free-models";
 import { cacheKey, classifySize, classifyTask } from "./classify";
+import {
+  applyRotation, loadRotation, markUsed, rotateToEnd, saveRotation, syncRotation,
+} from "./queue-state";
+import {
+  buildContinuityContext, continuityPrompt, validateTransition, type TransitionIssue,
+} from "./transition-validator";
+
 
 export interface SmartConfig {
   enabled: boolean;
