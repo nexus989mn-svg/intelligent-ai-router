@@ -11,19 +11,22 @@ import {
 import { Markdown } from "@/components/nexus/Markdown";
 import {
   srListJobs, srMetrics, srListModels, srRun, srGetConfig, srUpdateConfig, srMaintenance,
+  srRotation, srRefreshQueue,
 } from "@/lib/nexus/smart/smart.functions";
 import { TASK_LABELS } from "@/lib/nexus/smart/free-models";
 
-type Tab = "run" | "queue" | "metrics" | "models" | "bolt" | "settings";
+type Tab = "run" | "rotation" | "queue" | "metrics" | "models" | "bolt" | "settings";
 
 const TABS: { id: Tab; label: string; icon: any }[] = [
   { id: "run",      label: "Executar",     icon: Play },
+  { id: "rotation", label: "Fila circular", icon: RefreshCw },
   { id: "queue",    label: "Project Queue", icon: ListChecks },
   { id: "metrics",  label: "Métricas",     icon: Gauge },
   { id: "models",   label: "Modelos free", icon: Brain },
   { id: "bolt",     label: "Bolt DLY",     icon: PlugZap },
   { id: "settings", label: "Configurações", icon: Settings },
 ];
+
 
 function Card({ title, icon: Icon, children }: { title: string; icon?: any; children: React.ReactNode }) {
   return (
