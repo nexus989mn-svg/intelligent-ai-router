@@ -170,3 +170,35 @@ export const srMaintenance = createServerFn({ method: "POST" })
     }
     return { ok: true };
   });
+
+// ---- Project Queue: fila circular + atualizador inteligente (aditivo) ----
+export const srRotation = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { loadRotation, rotationView } = await import("./queue-state");
+    const state = await loadRotation(supabaseAdmin);
+    const view = rotationView(state);
+    return {
+      updatedAt: state.updatedAt,
+      total: view.length,
+      available: view.filter((v) => v.available).length,
+      cooling: view.filter((v) => !v.available).length,
+      queue: view,
+    };
+  });
+
+export const srRefreshQueue = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { listCandidates } = await import("./router");
+    const { loadRotation, saveRotation, syncRotation, rotationView } = await import("./queue-state");
+    const candidates = await listCandidates(supabaseAdmin, "general", "medium");
+    const state = await loadRotation(supabaseAdmin);
+    const { state: next, added, removed } = syncRotation(state, candidates);
+    await saveRotation(supabaseAdmin, next);
+    return { added, removed, queue: rotationView(next) };
+  });
