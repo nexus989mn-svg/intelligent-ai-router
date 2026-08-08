@@ -439,3 +439,94 @@ function SettingsTab() {
     </div>
   );
 }
+
+function RotationTab() {
+  const load = useServerFn(srRotation);
+  const refresh = useServerFn(srRefreshQueue);
+  const qc = useQueryClient();
+  const { data, isFetching, refetch } = useQuery({
+    queryKey: ["sr.rotation"], queryFn: () => load(), refetchInterval: 15000,
+  });
+
+  const m = useMutation({
+    mutationFn: () => refresh(),
+    onSuccess: (r: any) => {
+      qc.invalidateQueries({ queryKey: ["sr.rotation"] });
+      toast.success(`Fila atualizada · +${r?.added?.length ?? 0} / -${r?.removed?.length ?? 0}`);
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Erro"),
+  });
+
+  const queue = (data?.queue ?? []) as any[];
+
+  return (
+    <div className="flex flex-col gap-4">
+      <Card title="Rotação circular de modelos gratuitos" icon={RefreshCw}>
+        <div className="grid grid-cols-3 gap-2">
+          <Stat label="Na fila" value={data?.total ?? 0} />
+          <Stat label="Disponíveis" value={data?.available ?? 0} />
+          <Stat label="Em espera" value={data?.cooling ?? 0} />
+        </div>
+        <div className="mt-3 flex gap-2">
+          <button
+            onClick={() => m.mutate()}
+            disabled={m.isPending}
+            className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-primary bg-primary/10 py-2 text-[12px] font-medium text-primary disabled:opacity-50"
+          >
+            {m.isPending ? <Loader2 className="size-4 animate-spin" /> : <Package className="size-4" strokeWidth={1.75} />}
+            Atualizar fila (modelos disponíveis)
+          </button>
+          <button
+            onClick={() => refetch()}
+            className="flex items-center justify-center gap-2 rounded-lg border border-border px-3 py-2 text-[12px] text-muted-foreground"
+          >
+            <RefreshCw className={`size-4 ${isFetching ? "animate-spin" : ""}`} strokeWidth={1.75} />
+          </button>
+        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          Quando um modelo atinge o limite gratuito, o Transition Validator protege a troca, o modelo vai
+          para o fim da fila e o próximo assume automaticamente — de forma transparente para o usuário.
+        </p>
+      </Card>
+
+      <Card title="Ordem atual da fila" icon={ListChecks}>
+        {queue.length === 0 ? (
+          <p className="text-[12px] text-muted-foreground">
+            Fila vazia. Toque em “Atualizar fila” para carregar os modelos gratuitos disponíveis.
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-1.5">
+            {queue.map((q) => (
+              <li
+                key={q.key}
+                className="flex items-center gap-2 rounded-lg border border-border bg-background/40 px-2.5 py-2"
+              >
+                <span className="w-6 shrink-0 text-center font-display text-[11px] tabular-nums text-muted-foreground">
+                  {q.position}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-[12px] font-medium">{q.model}</p>
+                  <p className="truncate text-[10px] text-muted-foreground">
+                    {q.provider}
+                    {q.rotations ? ` · ${q.rotations} rotação(ões)` : ""}
+                    {q.reason && !q.available ? ` · ${q.reason}` : ""}
+                  </p>
+                </div>
+                {q.available ? (
+                  <span className="flex items-center gap-1 text-[10px] text-primary">
+                    <CircleCheck className="size-3.5" strokeWidth={1.75} /> pronto
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                    <Clock3 className="size-3.5" strokeWidth={1.75} />
+                    {q.cooldownUntil ? new Date(q.cooldownUntil).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : "espera"}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}
