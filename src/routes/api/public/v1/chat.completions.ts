@@ -191,11 +191,15 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           }],
           usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: result.est_tokens },
           nexus: {
+            queue: "main",
+            caller: decision.caller,
+            route_reason: decision.reason,
             provider: result.provider_slug,
             provider_name: result.provider_name,
             attempts: result.attempts,
             latency_ms: result.latency_ms,
           },
+
         };
         return json(openaiResp);
       },
