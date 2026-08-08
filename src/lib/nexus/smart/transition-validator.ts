@@ -193,7 +193,7 @@ export function continuityPrompt(ctx: ContinuityContext): string {
     `ÚLTIMA LINHA COMPLETA GERADA:\n${ctx.lastCompleteLine}`,
     "",
     `TRECHO FINAL DO CÓDIGO JÁ GERADO (não repetir):\n${ctx.generatedCode}`,
-    ctx.openIssues,
+    "",
     `TAREFA ATUAL: ${ctx.currentTask}`,
     `PRÓXIMA TAREFA: ${ctx.nextTask}`,
     ctx.issues.length
