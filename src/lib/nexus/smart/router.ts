@@ -155,7 +155,9 @@ export interface SmartRunResult {
   fallbacks: number;
   cached: boolean;
   tried: string[];
+  transitions?: { from: string; to: string | null; issues: string[] }[];
   error?: string;
+
 }
 
 /**
