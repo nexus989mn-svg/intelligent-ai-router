@@ -2,8 +2,29 @@
 // cache de decisões, memória de performance e fallback automático.
 // Não usa runGateway nem altera providers/fila principal (apenas LEITURA de providers).
 import { callProvider, type ChatMessage, type ProviderRow } from "../adapters";
-import { FREE_MODELS, contextScore, profileFor, type FreeModel, type TaskKind, type TaskSize } from "./free-models";
+import {
+  FREE_MODELS,
+  contextScore,
+  profileFor,
+  type FreeModel,
+  type TaskKind,
+  type TaskSize,
+} from "./free-models";
 import { cacheKey, classifySize, classifyTask } from "./classify";
+import {
+  applyRotation,
+  loadRotation,
+  markUsed,
+  rotateToEnd,
+  saveRotation,
+  syncRotation,
+} from "./queue-state";
+import {
+  buildContinuityContext,
+  continuityPrompt,
+  validateTransition,
+  type TransitionIssue,
+} from "./transition-validator";
 
 export interface SmartConfig {
   enabled: boolean;
@@ -22,13 +43,22 @@ export const DEFAULT_CONFIG: SmartConfig = {
 };
 
 export async function getConfig(admin: any): Promise<SmartConfig> {
-  const { data } = await admin.from("sr_settings").select("value").eq("key", "config").maybeSingle();
+  const { data } = await admin
+    .from("sr_settings")
+    .select("value")
+    .eq("key", "config")
+    .maybeSingle();
   return { ...DEFAULT_CONFIG, ...((data?.value as Partial<SmartConfig>) ?? {}) };
 }
 
 type ProviderDb = {
-  slug: string; name: string; base_url: string; default_model: string | null;
-  secret_name: string; enabled: boolean; status: string;
+  slug: string;
+  name: string;
+  base_url: string;
+  default_model: string | null;
+  secret_name: string;
+  enabled: boolean;
+  status: string;
 };
 
 export interface Candidate extends FreeModel {
@@ -54,7 +84,9 @@ export async function listCandidates(
 
   const { data: stats } = await admin
     .from("sr_model_stats")
-    .select("model, provider_slug, task_kind, runs, successes, failures, total_latency_ms, avg_quality");
+    .select(
+      "model, provider_slug, task_kind, runs, successes, failures, total_latency_ms, avg_quality",
+    );
 
   const statKey = (m: string, p: string, k: string) => `${p}|${m}|${k}`;
   const statMap = new Map<string, any>();
@@ -72,19 +104,29 @@ export async function listCandidates(
       fm.speed * prof.speed +
       contextScore(fm.context, size) * prof.context;
 
-    const s = statMap.get(statKey(fm.model, fm.provider, kind)) ?? statMap.get(statKey(fm.model, fm.provider, "general"));
+    const s =
+      statMap.get(statKey(fm.model, fm.provider, kind)) ??
+      statMap.get(statKey(fm.model, fm.provider, "general"));
     let memory = 0;
     if (s && s.runs > 0) {
       const successRate = s.successes / s.runs;
       const avgLatency = s.total_latency_ms / Math.max(1, s.runs);
       const latScore = 1 / (1 + avgLatency / 15000);
-      memory = (successRate - 0.5) * 0.35 + (Number(s.avg_quality ?? 0.5) - 0.5) * 0.15 + (latScore - 0.5) * 0.1;
+      memory =
+        (successRate - 0.5) * 0.35 +
+        (Number(s.avg_quality ?? 0.5) - 0.5) * 0.15 +
+        (latScore - 0.5) * 0.1;
     }
 
     out.push({
       ...fm,
       providerName: p.name,
-      row: { slug: p.slug, base_url: p.base_url, default_model: p.default_model, secret_name: p.secret_name },
+      row: {
+        slug: p.slug,
+        base_url: p.base_url,
+        default_model: p.default_model,
+        secret_name: p.secret_name,
+      },
       score: Number((base + memory).toFixed(4)),
     });
   }
@@ -98,29 +140,42 @@ async function bumpStats(
   patch: { success: boolean; latency: number; tokens: number; quality: number; fallback: boolean },
 ) {
   const { data: row } = await admin
-    .from("sr_model_stats").select("*")
-    .eq("model", c.model).eq("provider_slug", c.provider).eq("task_kind", kind).maybeSingle();
+    .from("sr_model_stats")
+    .select("*")
+    .eq("model", c.model)
+    .eq("provider_slug", c.provider)
+    .eq("task_kind", kind)
+    .maybeSingle();
   if (!row) {
     await admin.from("sr_model_stats").insert({
-      model: c.model, provider_slug: c.provider, task_kind: kind,
-      runs: 1, successes: patch.success ? 1 : 0, failures: patch.success ? 0 : 1,
+      model: c.model,
+      provider_slug: c.provider,
+      task_kind: kind,
+      runs: 1,
+      successes: patch.success ? 1 : 0,
+      failures: patch.success ? 0 : 1,
       fallbacks: patch.fallback ? 1 : 0,
-      total_latency_ms: patch.latency, total_tokens: patch.tokens,
-      avg_quality: patch.quality, last_used_at: new Date().toISOString(),
+      total_latency_ms: patch.latency,
+      total_tokens: patch.tokens,
+      avg_quality: patch.quality,
+      last_used_at: new Date().toISOString(),
     });
     return;
   }
   const runs = row.runs + 1;
-  await admin.from("sr_model_stats").update({
-    runs,
-    successes: row.successes + (patch.success ? 1 : 0),
-    failures: row.failures + (patch.success ? 0 : 1),
-    fallbacks: row.fallbacks + (patch.fallback ? 1 : 0),
-    total_latency_ms: Number(row.total_latency_ms) + patch.latency,
-    total_tokens: Number(row.total_tokens) + patch.tokens,
-    avg_quality: (Number(row.avg_quality) * row.runs + patch.quality) / runs,
-    last_used_at: new Date().toISOString(),
-  }).eq("id", row.id);
+  await admin
+    .from("sr_model_stats")
+    .update({
+      runs,
+      successes: row.successes + (patch.success ? 1 : 0),
+      failures: row.failures + (patch.success ? 0 : 1),
+      fallbacks: row.fallbacks + (patch.fallback ? 1 : 0),
+      total_latency_ms: Number(row.total_latency_ms) + patch.latency,
+      total_tokens: Number(row.total_tokens) + patch.tokens,
+      avg_quality: (Number(row.avg_quality) * row.runs + patch.quality) / runs,
+      last_used_at: new Date().toISOString(),
+    })
+    .eq("id", row.id);
 }
 
 function qualityOf(text: string, kind: TaskKind) {
@@ -148,6 +203,7 @@ export interface SmartRunResult {
   fallbacks: number;
   cached: boolean;
   tried: string[];
+  transitions?: { from: string; to: string | null; issues: string[] }[];
   error?: string;
 }
 
@@ -171,37 +227,71 @@ export async function runSmartRouting(
   const kind = classifyTask(prompt);
   const size = classifySize(prompt);
 
-  const { data: job } = await admin.from("sr_jobs").insert({
-    prompt: prompt.slice(0, 20000),
-    task_kind: kind, task_size: size, status: "queued",
-    source: input.source ?? "panel", created_by: input.createdBy ?? null,
-  }).select("id").single();
+  const { data: job } = await admin
+    .from("sr_jobs")
+    .insert({
+      prompt: prompt.slice(0, 20000),
+      task_kind: kind,
+      task_size: size,
+      status: "queued",
+      source: input.source ?? "panel",
+      created_by: input.createdBy ?? null,
+    })
+    .select("id")
+    .single();
   const jobId = job?.id as string;
 
   const fail = async (error: string, extra: Partial<Record<string, any>> = {}) => {
-    await admin.from("sr_jobs").update({
-      status: "failed", error: error.slice(0, 1000), finished_at: new Date().toISOString(), ...extra,
-    }).eq("id", jobId);
-    return { ok: false, jobId, taskKind: kind, taskSize: size, attempts: 0, fallbacks: 0, cached: false, tried: [], error } as SmartRunResult;
+    await admin
+      .from("sr_jobs")
+      .update({
+        status: "failed",
+        error: error.slice(0, 1000),
+        finished_at: new Date().toISOString(),
+        ...extra,
+      })
+      .eq("id", jobId);
+    return {
+      ok: false,
+      jobId,
+      taskKind: kind,
+      taskSize: size,
+      attempts: 0,
+      fallbacks: 0,
+      cached: false,
+      tried: [],
+      error,
+    } as SmartRunResult;
   };
 
   if (!cfg.enabled) return fail("Smart Routing está desativado nas configurações");
 
   // Controle de concorrência da fila exclusiva
   const { count: running } = await admin
-    .from("sr_jobs").select("*", { count: "exact", head: true }).eq("status", "running");
+    .from("sr_jobs")
+    .select("*", { count: "exact", head: true })
+    .eq("status", "running");
   if ((running ?? 0) >= cfg.concurrency) {
     // aguarda vaga (fila) sem travar indefinidamente
     const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 800));
-      const { count } = await admin.from("sr_jobs").select("*", { count: "exact", head: true }).eq("status", "running");
+      const { count } = await admin
+        .from("sr_jobs")
+        .select("*", { count: "exact", head: true })
+        .eq("status", "running");
       if ((count ?? 0) < cfg.concurrency) break;
     }
   }
 
   let candidates = await listCandidates(admin, kind, size);
-  if (candidates.length === 0) return fail("Nenhum modelo gratuito disponível nos provedores cadastrados");
+  if (candidates.length === 0)
+    return fail("Nenhum modelo gratuito disponível nos provedores cadastrados");
+
+  // Fila circular (Project Queue): sincroniza e ordena os modelos gratuitos disponíveis.
+  let rotation = await loadRotation(admin);
+  rotation = syncRotation(rotation, candidates).state;
+  candidates = applyRotation(candidates, rotation);
 
   // Cache de decisão
   const key = cacheKey(prompt, kind, size);
@@ -214,15 +304,25 @@ export async function runSmartRouting(
       if (idx > 0) candidates = [candidates[idx]!, ...candidates.filter((_, i) => i !== idx)];
       if (idx >= 0) cached = true;
     }
-    await admin.from("sr_cache").update({ hits: (cacheRow.hits ?? 0) + 1 }).eq("key", key);
+    await admin
+      .from("sr_cache")
+      .update({ hits: (cacheRow.hits ?? 0) + 1 })
+      .eq("key", key);
   }
 
-  await admin.from("sr_jobs").update({ status: "running", started_at: new Date().toISOString(), cached }).eq("id", jobId);
+  await admin
+    .from("sr_jobs")
+    .update({ status: "running", started_at: new Date().toISOString(), cached })
+    .eq("id", jobId);
 
   const messages: ChatMessage[] = input.messages?.length
     ? input.messages
     : [
-        { role: "system", content: "Você é o Nexus Smart Routing, especialista sênior em engenharia de software. Responda com código completo, correto e pronto para uso, em blocos de código bem formatados." },
+        {
+          role: "system",
+          content:
+            "Você é o Nexus Smart Routing, especialista sênior em engenharia de software. Responda com código completo, correto e pronto para uso, em blocos de código bem formatados.",
+        },
         { role: "user", content: prompt },
       ];
 
@@ -230,63 +330,194 @@ export async function runSmartRouting(
   let attempts = 0;
   let fallbacks = 0;
   let lastError = "";
-  const limit = Math.max(1, Math.min(cfg.maxAttempts, candidates.length));
+  let accumulated = ""; // saída contínua (usuário vê uma única IA)
+  let continuity: string | null = null; // contexto de continuidade p/ próximo modelo
+  const transitions: { from: string; to: string | null; issues: string[] }[] = [];
+  const limit = Math.max(
+    1,
+    Math.min(Math.max(cfg.maxAttempts, candidates.length), candidates.length),
+  );
+  let firstModel: Candidate | null = null;
 
   for (let i = 0; i < limit; i++) {
     const c = candidates[i]!;
     attempts++;
     tried.push(`${c.provider}:${c.model}`);
+    const turnMessages: ChatMessage[] = continuity
+      ? [
+          ...messages,
+          { role: "system", content: continuity },
+          { role: "user", content: "Continue exatamente de onde parou." },
+        ]
+      : messages;
     const t0 = Date.now();
     const res = await Promise.race([
       callProvider(c.row, {
-        model: c.model, messages,
+        model: c.model,
+        messages: turnMessages,
         temperature: input.temperature ?? 0.3,
         max_tokens: input.maxTokens ?? (size === "large" ? 8000 : size === "medium" ? 4000 : 2000),
       }),
       new Promise<{ ok: false; status: number; errorCode: "timeout"; message: string }>((r) =>
-        setTimeout(() => r({ ok: false, status: 408, errorCode: "timeout", message: "Timeout do Smart Routing" }), cfg.timeoutMs),
+        setTimeout(
+          () =>
+            r({
+              ok: false,
+              status: 408,
+              errorCode: "timeout",
+              message: "Timeout do Smart Routing",
+            }),
+          cfg.timeoutMs,
+        ),
       ),
     ]);
     const latency = Date.now() - t0;
 
     if (res.ok && res.text?.trim()) {
-      const quality = qualityOf(res.text, kind);
+      firstModel ??= c;
+      const check = validateTransition(res.text);
+      const piece = check.complete ? res.text : check.safeText;
+      accumulated = accumulated ? `${accumulated}\n${piece}` : piece;
+
+      const quality = qualityOf(accumulated, kind);
       await bumpStats(admin, { model: c.model, provider: c.provider }, kind, {
-        success: true, latency, tokens: res.estTokens ?? 0, quality, fallback: i > 0,
+        success: true,
+        latency,
+        tokens: res.estTokens ?? 0,
+        quality,
+        fallback: i > 0,
       });
-      await admin.from("sr_jobs").update({
-        status: "succeeded", model: c.model, provider_slug: c.provider,
-        attempts, fallbacks, latency_ms: latency, est_tokens: res.estTokens ?? null,
-        quality, result: res.text.slice(0, 100000), finished_at: new Date().toISOString(),
-      }).eq("id", jobId);
-      await admin.from("sr_cache").upsert({
-        key, task_kind: kind,
-        decision: { model: c.model, provider: c.provider, score: c.score },
-        expires_at: new Date(Date.now() + cfg.cacheTtlMs).toISOString(),
-      }, { onConflict: "key" });
+      rotation = markUsed(rotation, c.provider, c.model);
+
+      const canContinue = !check.complete && i < limit - 1;
+      if (canContinue) {
+        // Transition Validator: só atua na troca entre modelos.
+        const ctx = buildContinuityContext({ objective: prompt, accumulated, check });
+        continuity = continuityPrompt(ctx);
+        transitions.push({
+          from: `${c.provider}:${c.model}`,
+          to: `${candidates[i + 1]!.provider}:${candidates[i + 1]!.model}`,
+          issues: check.issues.map((x) => x.detail),
+        });
+        rotation = rotateToEnd(rotation, c.provider, c.model, "rate_limit");
+        fallbacks++;
+        continue;
+      }
+
+      if (!check.complete && check.openFence) accumulated = `${accumulated}\n\`\`\``;
+
+      await saveRotation(admin, rotation);
+      await admin
+        .from("sr_jobs")
+        .update({
+          status: "succeeded",
+          model: c.model,
+          provider_slug: c.provider,
+          attempts,
+          fallbacks,
+          latency_ms: latency,
+          est_tokens: res.estTokens ?? null,
+          quality,
+          result: accumulated.slice(0, 100000),
+          finished_at: new Date().toISOString(),
+        })
+        .eq("id", jobId);
+      await admin.from("sr_cache").upsert(
+        {
+          key,
+          task_kind: kind,
+          decision: {
+            model: (firstModel ?? c).model,
+            provider: (firstModel ?? c).provider,
+            score: (firstModel ?? c).score,
+          },
+          expires_at: new Date(Date.now() + cfg.cacheTtlMs).toISOString(),
+        },
+        { onConflict: "key" },
+      );
 
       return {
-        ok: true, jobId, taskKind: kind, taskSize: size, model: c.model,
-        provider: c.provider, providerName: c.providerName, text: res.text,
-        latencyMs: latency, estTokens: res.estTokens, attempts, fallbacks, cached, tried,
+        ok: true,
+        jobId,
+        taskKind: kind,
+        taskSize: size,
+        model: c.model,
+        provider: c.provider,
+        providerName: c.providerName,
+        text: accumulated,
+        latencyMs: latency,
+        estTokens: res.estTokens,
+        attempts,
+        fallbacks,
+        cached,
+        tried,
+        transitions,
       };
     }
 
     fallbacks++;
     lastError = res.ok ? "Resposta vazia" : `${res.errorCode}: ${res.message}`;
+    if (!res.ok) rotation = rotateToEnd(rotation, c.provider, c.model, res.errorCode);
     await bumpStats(admin, { model: c.model, provider: c.provider }, kind, {
-      success: false, latency, tokens: 0, quality: 0, fallback: true,
+      success: false,
+      latency,
+      tokens: 0,
+      quality: 0,
+      fallback: true,
     });
   }
 
-  await admin.from("sr_jobs").update({
-    status: "failed", attempts, fallbacks,
-    error: `Falhou após ${attempts} tentativa(s). Último erro: ${lastError}`.slice(0, 1000),
-    finished_at: new Date().toISOString(),
-  }).eq("id", jobId);
+  await saveRotation(admin, rotation);
+
+  // Se houve saída parcial válida, entrega ao usuário como resposta contínua.
+  if (accumulated.trim()) {
+    const check = validateTransition(accumulated);
+    const text = check.openFence ? `${accumulated}\n\`\`\`` : accumulated;
+    await admin
+      .from("sr_jobs")
+      .update({
+        status: "succeeded",
+        attempts,
+        fallbacks,
+        result: text.slice(0, 100000),
+        finished_at: new Date().toISOString(),
+      })
+      .eq("id", jobId);
+    return {
+      ok: true,
+      jobId,
+      taskKind: kind,
+      taskSize: size,
+      text,
+      attempts,
+      fallbacks,
+      cached,
+      tried,
+      transitions,
+    };
+  }
+
+  await admin
+    .from("sr_jobs")
+    .update({
+      status: "failed",
+      attempts,
+      fallbacks,
+      error: `Falhou após ${attempts} tentativa(s). Último erro: ${lastError}`.slice(0, 1000),
+      finished_at: new Date().toISOString(),
+    })
+    .eq("id", jobId);
 
   return {
-    ok: false, jobId, taskKind: kind, taskSize: size, attempts, fallbacks,
-    cached, tried, error: `Falhou após ${attempts} tentativa(s). Último erro: ${lastError}`,
+    ok: false,
+    jobId,
+    taskKind: kind,
+    taskSize: size,
+    attempts,
+    fallbacks,
+    cached,
+    tried,
+    transitions,
+    error: `Falhou após ${attempts} tentativa(s). Último erro: ${lastError}`,
   };
 }
