@@ -73,7 +73,9 @@ export function SmartRoutingPanel() {
       </div>
 
       {tab === "run" && <RunTab />}
+      {tab === "rotation" && <RotationTab />}
       {tab === "queue" && <QueueTab />}
+
       {tab === "metrics" && <MetricsTab />}
       {tab === "models" && <ModelsTab />}
       {tab === "bolt" && <BoltTab />}
