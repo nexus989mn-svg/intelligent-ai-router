@@ -203,6 +203,12 @@ export async function runSmartRouting(
   let candidates = await listCandidates(admin, kind, size);
   if (candidates.length === 0) return fail("Nenhum modelo gratuito disponível nos provedores cadastrados");
 
+  // Fila circular (Project Queue): sincroniza e ordena os modelos gratuitos disponíveis.
+  let rotation = await loadRotation(admin);
+  rotation = syncRotation(rotation, candidates).state;
+  candidates = applyRotation(candidates, rotation);
+
+
   // Cache de decisão
   const key = cacheKey(prompt, kind, size);
   let cached = false;
