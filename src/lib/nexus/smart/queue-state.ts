@@ -15,6 +15,8 @@ export interface RotationEntry {
 export interface RotationState {
   order: string[];
   entries: Record<string, RotationEntry>;
+  /** Modelo ATIVO no momento (em execução na Project Queue). */
+  activeKey?: string | null;
   updatedAt: string;
 }
 
@@ -29,7 +31,7 @@ export const COOLDOWN_MS = {
 export const keyOf = (provider: string, model: string) => `${provider}|${model}`;
 
 function empty(): RotationState {
-  return { order: [], entries: {}, updatedAt: new Date().toISOString() };
+  return { order: [], entries: {}, activeKey: null, updatedAt: new Date().toISOString() };
 }
 
 export async function loadRotation(admin: any): Promise<RotationState> {
@@ -43,6 +45,7 @@ export async function loadRotation(admin: any): Promise<RotationState> {
   return {
     order: v.order,
     entries: v.entries ?? {},
+    activeKey: v.activeKey ?? null,
     updatedAt: v.updatedAt ?? new Date().toISOString(),
   };
 }
@@ -185,15 +188,31 @@ export function markUsed(state: RotationState, provider: string, model: string):
   return state;
 }
 
+/** Marca o modelo como ATIVO (em execução) na Project Queue. */
+export function setActive(state: RotationState, provider: string, model: string): RotationState {
+  state.activeKey = keyOf(provider, model);
+  return state;
+}
+
+/** Libera o modelo ativo (fim da execução). */
+export function clearActive(state: RotationState): RotationState {
+  state.activeKey = null;
+  return state;
+}
+
 export function rotationView(state: RotationState) {
   return state.order.map((k, i) => {
     const e = state.entries[k];
+    const available = !onCooldown(e);
+    const active = state.activeKey === k;
     return {
+      status: active ? ("ativo" as const) : available ? ("pronto" as const) : ("espera" as const),
+      active,
       position: i + 1,
       key: k,
       provider: e?.provider ?? k.split("|")[0]!,
       model: e?.model ?? k.split("|")[1]!,
-      available: !onCooldown(e),
+      available,
       cooldownUntil: e?.cooldownUntil ?? null,
       reason: e?.reason ?? null,
       rotations: e?.rotations ?? 0,

@@ -91,7 +91,81 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           return json({ error: { message: "Invalid request: messages required" } }, { status: 400 });
         }
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+
+        // Identificação do chamador: n8n → fila principal; Bolt DLY / projeto grande → Project Queue.
+        const { routeDecision } = await import("@/lib/nexus/caller");
+        const decision = routeDecision(request, body);
+        if (decision.useProjectQueue) {
+          const { runSmartRouting } = await import("@/lib/nexus/smart/router");
+          const normalized = body.messages.map((m: any) => ({
+            role: m.role === "assistant" ? "assistant" : m.role === "system" ? "system" : "user",
+            content:
+              typeof m.content === "string"
+                ? m.content
+                : Array.isArray(m.content)
+                  ? m.content.map((c: any) => c?.text ?? "").join("\n")
+                  : String(m.content ?? ""),
+          }));
+          const prompt = normalized
+            .filter((m: any) => m.role !== "system")
+            .map((m: any) => m.content)
+            .join("\n\n")
+            .trim();
+          const sr = await runSmartRouting(supabaseAdmin, {
+            prompt: prompt || normalized.map((m: any) => m.content).join("\n"),
+            messages: normalized,
+            temperature: body.temperature,
+            maxTokens: body.max_tokens ?? body.max_completion_tokens,
+            source: decision.caller === "bolt" ? "bolt" : "api",
+          });
+          if (!sr.ok) {
+            return json(
+              { error: { message: sr.error ?? "Project Queue falhou", type: "smart_routing_error" } },
+              { status: 502 },
+            );
+          }
+          const meta = {
+            queue: "project-queue",
+            caller: decision.caller,
+            route_reason: decision.reason,
+            routed_model: sr.model,
+            provider: sr.provider,
+            task_kind: sr.taskKind,
+            task_size: sr.taskSize,
+            attempts: sr.attempts,
+            fallbacks: sr.fallbacks,
+            cached: sr.cached,
+            latency_ms: sr.latencyMs,
+          };
+          if (body.stream === true) {
+            return streamCompletion({
+              text: sr.text ?? "",
+              model: "nexus-code",
+              provider_slug: sr.provider ?? "project-queue",
+              provider_name: sr.providerName ?? "Project Queue",
+              attempts: sr.attempts,
+              latency_ms: sr.latencyMs ?? 0,
+            });
+          }
+          return json({
+            id: `smartcmpl-${sr.jobId}`,
+            object: "chat.completion",
+            created: Math.floor(Date.now() / 1000),
+            model: "nexus-code",
+            choices: [
+              {
+                index: 0,
+                message: { role: "assistant", content: sr.text },
+                finish_reason: "stop",
+              },
+            ],
+            usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: sr.estTokens ?? 0 },
+            nexus: meta,
+          });
+        }
+
         const { runGateway } = await import("@/lib/nexus/gateway");
+
         const result = await runGateway(supabaseAdmin, {
           model: body.model,
           messages: body.messages,
@@ -117,11 +191,15 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           }],
           usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: result.est_tokens },
           nexus: {
+            queue: "main",
+            caller: decision.caller,
+            route_reason: decision.reason,
             provider: result.provider_slug,
             provider_name: result.provider_name,
             attempts: result.attempts,
             latency_ms: result.latency_ms,
           },
+
         };
         return json(openaiResp);
       },

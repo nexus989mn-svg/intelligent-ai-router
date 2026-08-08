@@ -614,6 +614,12 @@ function RotationTab() {
           <Stat label="Disponíveis" value={data?.available ?? 0} />
           <Stat label="Em espera" value={data?.cooling ?? 0} />
         </div>
+        <div className="mt-2 grid grid-cols-1 gap-2">
+          <Stat
+            label="Ativo agora"
+            value={(queue.find((q) => q.active)?.model as string) ?? "—"}
+          />
+        </div>
         <div className="mt-3 flex gap-2">
           <button
             onClick={() => m.mutate()}
@@ -667,7 +673,11 @@ function RotationTab() {
                     {q.reason && !q.available ? ` · ${q.reason}` : ""}
                   </p>
                 </div>
-                {q.available ? (
+                {q.active ? (
+                  <span className="flex items-center gap-1 rounded-md border border-primary bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                    <Loader2 className="size-3.5 animate-spin" strokeWidth={1.75} /> ativo
+                  </span>
+                ) : q.available ? (
                   <span className="flex items-center gap-1 text-[10px] text-primary">
                     <CircleCheck className="size-3.5" strokeWidth={1.75} /> pronto
                   </span>
