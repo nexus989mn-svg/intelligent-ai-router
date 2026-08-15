@@ -1,0 +1,178 @@
+// Media Queue — catálogo de modelos GRATUITOS (ou free-tier) para imagem, vídeo,
+// TTS e clonagem de voz, usando SOMENTE provedores já cadastrados no Nexus.
+// Aditivo: não altera a fila principal (Gateway) nem a Project Queue.
+
+export type MediaKind = "image" | "video" | "tts" | "voice_clone";
+
+export interface MediaModel {
+  /** slug do provedor (tabela providers) */
+  provider: string;
+  kind: MediaKind;
+  model: string;
+  label: string;
+  /** 0..1 — qualidade estimada */
+  quality: number;
+  /** 0..1 — velocidade estimada */
+  speed: number;
+  /** free tier diário renovável */
+  free: true;
+  notes?: string;
+}
+
+export const MEDIA_MODELS: MediaModel[] = [
+  // ---------------- IMAGEM ----------------
+  {
+    provider: "cloudflare",
+    kind: "image",
+    model: "@cf/black-forest-labs/flux-1-schnell",
+    label: "FLUX.1 Schnell (Workers AI)",
+    quality: 0.9,
+    speed: 0.95,
+    free: true,
+    notes: "Free tier diário do Workers AI (renova todos os dias).",
+  },
+  {
+    provider: "cloudflare",
+    kind: "image",
+    model: "@cf/stabilityai/stable-diffusion-xl-base-1.0",
+    label: "SDXL Base 1.0 (Workers AI)",
+    quality: 0.8,
+    speed: 0.7,
+    free: true,
+  },
+  {
+    provider: "cloudflare",
+    kind: "image",
+    model: "@cf/bytedance/stable-diffusion-xl-lightning",
+    label: "SDXL Lightning (Workers AI)",
+    quality: 0.75,
+    speed: 0.98,
+    free: true,
+  },
+  {
+    provider: "gemini",
+    kind: "image",
+    model: "gemini-2.5-flash-image",
+    label: "Gemini 2.5 Flash Image",
+    quality: 0.92,
+    speed: 0.85,
+    free: true,
+    notes: "Free tier diário do Google AI Studio.",
+  },
+  {
+    provider: "gemini",
+    kind: "image",
+    model: "gemini-2.0-flash-preview-image-generation",
+    label: "Gemini 2.0 Flash Image (preview)",
+    quality: 0.82,
+    speed: 0.9,
+    free: true,
+  },
+  {
+    provider: "deepinfra",
+    kind: "image",
+    model: "black-forest-labs/FLUX-1-schnell",
+    label: "FLUX.1 Schnell (DeepInfra)",
+    quality: 0.88,
+    speed: 0.9,
+    free: true,
+    notes: "Usa o crédito gratuito inicial do DeepInfra.",
+  },
+  {
+    provider: "deepinfra",
+    kind: "image",
+    model: "stabilityai/sdxl-turbo",
+    label: "SDXL Turbo (DeepInfra)",
+    quality: 0.72,
+    speed: 0.95,
+    free: true,
+  },
+
+  // ---------------- VÍDEO ----------------
+  {
+    provider: "deepinfra",
+    kind: "video",
+    model: "Lightricks/LTX-Video",
+    label: "LTX-Video (texto → vídeo)",
+    quality: 0.8,
+    speed: 0.6,
+    free: true,
+  },
+  {
+    provider: "deepinfra",
+    kind: "video",
+    model: "Wan-AI/Wan2.1-T2V-1.3B",
+    label: "Wan 2.1 T2V 1.3B",
+    quality: 0.72,
+    speed: 0.5,
+    free: true,
+  },
+  {
+    provider: "cloudflare",
+    kind: "video",
+    model: "@cf/lightricks/ltx-video",
+    label: "LTX-Video (Workers AI)",
+    quality: 0.7,
+    speed: 0.6,
+    free: true,
+  },
+
+  // ---------------- TTS ----------------
+  {
+    provider: "cloudflare",
+    kind: "tts",
+    model: "@cf/myshell-ai/melotts",
+    label: "MeloTTS (Workers AI)",
+    quality: 0.72,
+    speed: 0.95,
+    free: true,
+  },
+  {
+    provider: "deepinfra",
+    kind: "tts",
+    model: "hexgrad/Kokoro-82M",
+    label: "Kokoro 82M",
+    quality: 0.85,
+    speed: 0.9,
+    free: true,
+  },
+  {
+    provider: "gemini",
+    kind: "tts",
+    model: "gemini-2.5-flash-preview-tts",
+    label: "Gemini 2.5 Flash TTS",
+    quality: 0.9,
+    speed: 0.8,
+    free: true,
+  },
+
+  // ---------------- CLONAGEM DE VOZ ----------------
+  {
+    provider: "deepinfra",
+    kind: "voice_clone",
+    model: "coqui/XTTS-v2",
+    label: "XTTS v2 (clone com 6s de áudio)",
+    quality: 0.88,
+    speed: 0.7,
+    free: true,
+    notes: "Alternativa gratuita ao clone do ElevenLabs. Precisa de 1 amostra de voz.",
+  },
+  {
+    provider: "deepinfra",
+    kind: "voice_clone",
+    model: "ResembleAI/chatterbox",
+    label: "Chatterbox (clone zero-shot)",
+    quality: 0.84,
+    speed: 0.75,
+    free: true,
+  },
+];
+
+export function modelsFor(kind: MediaKind): MediaModel[] {
+  return MEDIA_MODELS.filter((m) => m.kind === kind);
+}
+
+/** Fila 3 = mídia visual (imagem + vídeo). Fila de voz = tts + clone. */
+export function queueOf(kind: MediaKind): "media" | "voice" {
+  return kind === "image" || kind === "video" ? "media" : "voice";
+}
