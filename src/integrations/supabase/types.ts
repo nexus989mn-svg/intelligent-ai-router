@@ -316,6 +316,156 @@ export type Database = {
         }
         Relationships: []
       }
+      mq_jobs: {
+        Row: {
+          attempts: number
+          created_at: string
+          created_by: string | null
+          error: string | null
+          fallbacks: number
+          finished_at: string | null
+          id: string
+          kind: string
+          latency_ms: number | null
+          meta: Json
+          model: string | null
+          output_mime: string | null
+          output_url: string | null
+          prompt: string | null
+          provider_slug: string | null
+          source: string | null
+          started_at: string | null
+          status: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          created_by?: string | null
+          error?: string | null
+          fallbacks?: number
+          finished_at?: string | null
+          id?: string
+          kind: string
+          latency_ms?: number | null
+          meta?: Json
+          model?: string | null
+          output_mime?: string | null
+          output_url?: string | null
+          prompt?: string | null
+          provider_slug?: string | null
+          source?: string | null
+          started_at?: string | null
+          status?: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          created_by?: string | null
+          error?: string | null
+          fallbacks?: number
+          finished_at?: string | null
+          id?: string
+          kind?: string
+          latency_ms?: number | null
+          meta?: Json
+          model?: string | null
+          output_mime?: string | null
+          output_url?: string | null
+          prompt?: string | null
+          provider_slug?: string | null
+          source?: string | null
+          started_at?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
+      mq_model_stats: {
+        Row: {
+          failures: number
+          id: string
+          kind: string
+          model: string
+          provider_slug: string
+          runs: number
+          successes: number
+          total_latency_ms: number
+          updated_at: string
+        }
+        Insert: {
+          failures?: number
+          id?: string
+          kind: string
+          model: string
+          provider_slug: string
+          runs?: number
+          successes?: number
+          total_latency_ms?: number
+          updated_at?: string
+        }
+        Update: {
+          failures?: number
+          id?: string
+          kind?: string
+          model?: string
+          provider_slug?: string
+          runs?: number
+          successes?: number
+          total_latency_ms?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      mq_settings: {
+        Row: {
+          key: string
+          updated_at: string
+          value: Json
+        }
+        Insert: {
+          key: string
+          updated_at?: string
+          value?: Json
+        }
+        Update: {
+          key?: string
+          updated_at?: string
+          value?: Json
+        }
+        Relationships: []
+      }
+      mq_voices: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          description: string | null
+          engine: string
+          id: string
+          language: string
+          name: string
+          sample_url: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          engine?: string
+          id?: string
+          language?: string
+          name: string
+          sample_url: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          engine?: string
+          id?: string
+          language?: string
+          name?: string
+          sample_url?: string
+        }
+        Relationships: []
+      }
       nexus_browsers: {
         Row: {
           created_at: string
