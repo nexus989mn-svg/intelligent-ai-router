@@ -1,0 +1,230 @@
+// Media Queue / Voz — server fns admin isoladas (aditivas).
+import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+
+async function ensureAdmin(context: any) {
+  const { data, error } = await context.supabase.rpc("has_role", {
+    _user_id: context.userId,
+    _role: "admin",
+  });
+  if (error || !data) throw new Error("Forbidden");
+}
+
+export const mqCatalog = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { MEDIA_MODELS } = await import("./catalog");
+    return MEDIA_MODELS;
+  });
+
+export const mqRotation = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d?: { queue?: "media" | "voice" }) => ({ queue: d?.queue ?? "media" }))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { loadMediaRotation, rotationView } = await import("./rotation");
+    const state = await loadMediaRotation(supabaseAdmin, data.queue);
+    const view = rotationView(state);
+    return {
+      queue: data.queue,
+      updatedAt: state.updatedAt,
+      total: view.length,
+      available: view.filter((v) => v.available).length,
+      cooling: view.filter((v) => !v.available).length,
+      activeKey: state.activeKey ?? null,
+      items: view,
+    };
+  });
+
+export const mqRefreshQueue = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d?: { queue?: "media" | "voice" }) => ({ queue: d?.queue ?? "media" }))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { loadMediaRotation, saveMediaRotation, syncMediaRotation, rotationView } =
+      await import("./rotation");
+    const { data: provs } = await supabaseAdmin
+      .from("providers")
+      .select("slug, secret_name, enabled, status")
+      .eq("enabled", true);
+    const allowed = new Set(
+      (provs ?? []).filter((p: any) => process.env[p.secret_name]).map((p: any) => p.slug),
+    );
+    const state = await loadMediaRotation(supabaseAdmin, data.queue);
+    const { state: next, added, removed } = syncMediaRotation(state, data.queue, allowed);
+    await saveMediaRotation(supabaseAdmin, data.queue, next);
+    return { added, removed, items: rotationView(next) };
+  });
+
+export const mqListJobs = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d?: { queue?: "media" | "voice" }) => ({ queue: d?.queue ?? "media" }))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const kinds = data.queue === "media" ? ["image", "video"] : ["tts", "voice_clone"];
+    const { data: jobs, error } = await context.supabase
+      .from("mq_jobs")
+      .select(
+        "id, kind, prompt, status, model, provider_slug, attempts, fallbacks, latency_ms, output_url, output_mime, error, source, created_at, finished_at",
+      )
+      .in("kind", kinds)
+      .order("created_at", { ascending: false })
+      .limit(50);
+    if (error) throw new Error(error.message);
+    return jobs ?? [];
+  });
+
+export const mqMetrics = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { data: jobs } = await context.supabase
+      .from("mq_jobs")
+      .select("kind, status, latency_ms, fallbacks")
+      .limit(500);
+    const { data: stats } = await context.supabase
+      .from("mq_model_stats")
+      .select("*")
+      .order("runs", { ascending: false });
+    const list = jobs ?? [];
+    const ok = list.filter((j) => j.status === "succeeded");
+    return {
+      total: list.length,
+      succeeded: ok.length,
+      failed: list.filter((j) => j.status === "failed").length,
+      byKind: ["image", "video", "tts", "voice_clone"].map((k) => ({
+        kind: k,
+        count: list.filter((j) => j.kind === k).length,
+      })),
+      avgLatencyMs: ok.length
+        ? Math.round(ok.reduce((a, j) => a + (j.latency_ms ?? 0), 0) / ok.length)
+        : 0,
+      fallbacks: list.reduce((a, j) => a + (j.fallbacks ?? 0), 0),
+      modelStats: (stats ?? []).map((s: any) => ({
+        kind: s.kind,
+        model: s.model,
+        provider: s.provider_slug,
+        runs: s.runs,
+        successes: s.successes,
+        failures: s.failures,
+        avgLatencyMs: s.runs ? Math.round(Number(s.total_latency_ms) / s.runs) : 0,
+      })),
+    };
+  });
+
+export const mqGenerate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (d: {
+      kind: "image" | "video" | "tts" | "voice_clone";
+      prompt?: string;
+      text?: string;
+      voice?: string;
+      language?: string;
+      sampleUrl?: string;
+      seconds?: number;
+      forceKey?: string;
+    }) => {
+      if (!["image", "video", "tts", "voice_clone"].includes(d?.kind))
+        throw new Error("Modalidade inválida");
+      const content = (d.prompt ?? d.text ?? "").trim();
+      if (!content) throw new Error("Informe o prompt ou texto");
+      if (content.length > 5000) throw new Error("Conteúdo muito longo");
+      if (d.kind === "voice_clone" && !d.sampleUrl) throw new Error("Selecione uma voz clonada");
+      return d;
+    },
+  )
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { runMedia } = await import("./router");
+    return await runMedia(supabaseAdmin, {
+      kind: data.kind,
+      prompt: data.prompt,
+      text: data.text ?? data.prompt,
+      voice: data.voice,
+      language: data.language,
+      sampleUrl: data.sampleUrl,
+      seconds: data.seconds,
+      forceKey: data.forceKey,
+      source: "panel",
+      createdBy: context.userId,
+    });
+  });
+
+export const mqListVoices = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { data, error } = await context.supabase
+      .from("mq_voices")
+      .select("id, name, description, sample_url, engine, language, created_at")
+      .order("created_at", { ascending: false });
+    if (error) throw new Error(error.message);
+    return data ?? [];
+  });
+
+export const mqCreateVoice = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (d: {
+      name: string;
+      description?: string;
+      language?: string;
+      engine?: string;
+      fileName: string;
+      fileBase64: string;
+      contentType: string;
+    }) => {
+      if (!d?.name?.trim()) throw new Error("Nome obrigatório");
+      if (!d?.fileBase64) throw new Error("Envie uma amostra de áudio");
+      if (d.fileBase64.length > 12_000_000) throw new Error("Amostra muito grande (máx. ~8MB)");
+      return d;
+    },
+  )
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { b64ToBytes } = await import("./providers");
+    const bytes = b64ToBytes(data.fileBase64);
+    const safe = data.fileName.replace(/[^\w.-]/g, "_");
+    const path = `voices/${context.userId}/${Date.now()}-${safe}`;
+    const up = await supabaseAdmin.storage
+      .from("nexus-media")
+      .upload(path, bytes, { contentType: data.contentType || "audio/wav", upsert: true });
+    if (up.error) throw new Error(up.error.message);
+    const signed = await supabaseAdmin.storage
+      .from("nexus-media")
+      .createSignedUrl(path, 60 * 60 * 24 * 365);
+    const { data: row, error } = await supabaseAdmin
+      .from("mq_voices")
+      .insert({
+        name: data.name.trim(),
+        description: data.description ?? null,
+        language: (data.language ?? "pt").slice(0, 5),
+        engine: data.engine ?? "xtts",
+        sample_url: signed.data?.signedUrl ?? "",
+        created_by: context.userId,
+      })
+      .select("id, name, description, sample_url, engine, language, created_at")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return row;
+  });
+
+export const mqDeleteVoice = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => {
+    if (!d?.id) throw new Error("ID obrigatório");
+    return d;
+  })
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { error } = await supabaseAdmin.from("mq_voices").delete().eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
