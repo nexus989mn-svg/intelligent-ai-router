@@ -1,0 +1,476 @@
+// Voz Nexus — TTS + clonagem de voz (alternativa gratuita ao ElevenLabs).
+// Aba separada, aditiva: usa a fila de voz (circular) e provedores já cadastrados.
+import { useRef, useState } from "react";
+import { useServerFn } from "@tanstack/react-start";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { toast } from "sonner";
+import {
+  Mic,
+  Volume2,
+  Users,
+  RefreshCw,
+  ListChecks,
+  PlugZap,
+  BookOpen,
+  Loader2,
+  Trash2,
+  ClipboardCopy,
+  CircleCheck,
+  CircleX,
+  Clock3,
+} from "lucide-react";
+import {
+  mqCreateVoice,
+  mqDeleteVoice,
+  mqGenerate,
+  mqListJobs,
+  mqListVoices,
+  mqRefreshQueue,
+  mqRotation,
+} from "@/lib/nexus/media/media.functions";
+
+type Tab = "tts" | "clone" | "voices" | "rotation" | "jobs" | "api" | "tutorial";
+
+const TABS: { id: Tab; label: string; icon: any }[] = [
+  { id: "tts", label: "TTS", icon: Volume2 },
+  { id: "clone", label: "Clonar voz", icon: Mic },
+  { id: "voices", label: "Vozes", icon: Users },
+  { id: "rotation", label: "Fila de voz", icon: RefreshCw },
+  { id: "jobs", label: "Jobs", icon: ListChecks },
+  { id: "api", label: "API / n8n", icon: PlugZap },
+  { id: "tutorial", label: "Tutorial", icon: BookOpen },
+];
+
+function Card({ title, icon: Icon, children }: { title: string; icon?: any; children: React.ReactNode }) {
+  return (
+    <section className="rounded-lg border border-border bg-card p-4">
+      <h3 className="flex items-center gap-2 text-sm font-medium">
+        {Icon && <Icon className="size-[15px] text-primary" strokeWidth={1.75} />}
+        {title}
+      </h3>
+      <div className="mt-3">{children}</div>
+    </section>
+  );
+}
+
+function Copy({ value }: { value: string }) {
+  return (
+    <button
+      onClick={() => {
+        navigator.clipboard.writeText(value);
+        toast.success("Copiado");
+      }}
+      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+    >
+      <ClipboardCopy className="size-[12px]" strokeWidth={1.75} /> Copiar
+    </button>
+  );
+}
+
+async function fileToBase64(file: File): Promise<string> {
+  const buf = new Uint8Array(await file.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 8192)
+    bin += String.fromCharCode(...buf.subarray(i, i + 8192));
+  return btoa(bin);
+}
+
+export function VoicePanel() {
+  const [tab, setTab] = useState<Tab>("tts");
+  const [text, setText] = useState("");
+  const [voice, setVoice] = useState("Kore");
+  const [language, setLanguage] = useState("pt");
+  const [voiceId, setVoiceId] = useState("");
+  const [result, setResult] = useState<any>(null);
+  const [name, setName] = useState("");
+  const [desc, setDesc] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const generate = useServerFn(mqGenerate);
+  const listVoices = useServerFn(mqListVoices);
+  const createVoice = useServerFn(mqCreateVoice);
+  const deleteVoice = useServerFn(mqDeleteVoice);
+  const rotation = useServerFn(mqRotation);
+  const refreshQueue = useServerFn(mqRefreshQueue);
+  const listJobs = useServerFn(mqListJobs);
+
+  const voices = useQuery({ queryKey: ["mq-voices"], queryFn: () => listVoices() });
+  const rot = useQuery({
+    queryKey: ["mq-rotation", "voice"],
+    queryFn: () => rotation({ data: { queue: "voice" } }),
+    refetchInterval: 15_000,
+  });
+  const jobs = useQuery({
+    queryKey: ["mq-jobs", "voice"],
+    queryFn: () => listJobs({ data: { queue: "voice" } }),
+    refetchInterval: 15_000,
+  });
+
+  const speak = useMutation({
+    mutationFn: (clone: boolean) => {
+      const sample = voices.data?.find((v: any) => v.id === voiceId)?.sample_url;
+      return generate({
+        data: {
+          kind: clone ? "voice_clone" : "tts",
+          text,
+          voice: clone ? undefined : voice,
+          language,
+          sampleUrl: clone ? sample : undefined,
+        },
+      });
+    },
+    onSuccess: (r: any) => {
+      setResult(r);
+      if (r.ok) toast.success(`Áudio gerado por ${r.model}`);
+      else toast.error(r.error ?? "Falhou");
+      jobs.refetch();
+      rot.refetch();
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Erro"),
+  });
+
+  const addVoice = useMutation({
+    mutationFn: async () => {
+      const file = fileRef.current?.files?.[0];
+      if (!file) throw new Error("Selecione um arquivo de áudio (6-30s)");
+      const b64 = await fileToBase64(file);
+      return createVoice({
+        data: {
+          name,
+          description: desc,
+          language,
+          engine: "xtts",
+          fileName: file.name,
+          fileBase64: b64,
+          contentType: file.type || "audio/wav",
+        },
+      });
+    },
+    onSuccess: () => {
+      toast.success("Voz clonada cadastrada");
+      setName("");
+      setDesc("");
+      if (fileRef.current) fileRef.current.value = "";
+      voices.refetch();
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Erro"),
+  });
+
+  const removeVoice = useMutation({
+    mutationFn: (id: string) => deleteVoice({ data: { id } }),
+    onSuccess: () => {
+      toast.success("Voz removida");
+      voices.refetch();
+    },
+  });
+
+  const refresh = useMutation({
+    mutationFn: () => refreshQueue({ data: { queue: "voice" } }),
+    onSuccess: (r: any) => {
+      toast.success(`Fila de voz atualizada (+${r.added.length} / -${r.removed.length})`);
+      rot.refetch();
+    },
+  });
+
+  const base = typeof window !== "undefined" ? window.location.origin : "";
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            onClick={() => setTab(t.id)}
+            className={`flex shrink-0 items-center gap-2 rounded-md border px-3 py-2 text-xs ${
+              tab === t.id
+                ? "border-primary/50 bg-primary/15 text-primary"
+                : "border-border text-muted-foreground"
+            }`}
+          >
+            <t.icon className="size-[14px]" strokeWidth={1.75} />
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {(tab === "tts" || tab === "clone") && (
+        <>
+          <Card
+            title={tab === "tts" ? "Texto → voz (modelos gratuitos)" : "Falar com voz clonada"}
+            icon={tab === "tts" ? Volume2 : Mic}
+          >
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={4}
+              placeholder="Digite o texto que a Nexus deve falar..."
+              className="w-full rounded-md border border-border bg-background p-3 text-sm outline-none focus:border-primary/50"
+            />
+            <div className="mt-2 flex flex-wrap gap-2 text-xs">
+              <label className="flex items-center gap-2">
+                Idioma
+                <input
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                  className="w-16 rounded-md border border-border bg-background px-2 py-1"
+                />
+              </label>
+              {tab === "tts" ? (
+                <label className="flex items-center gap-2">
+                  Voz
+                  <input
+                    value={voice}
+                    onChange={(e) => setVoice(e.target.value)}
+                    className="w-32 rounded-md border border-border bg-background px-2 py-1"
+                  />
+                </label>
+              ) : (
+                <label className="flex items-center gap-2">
+                  Voz clonada
+                  <select
+                    value={voiceId}
+                    onChange={(e) => setVoiceId(e.target.value)}
+                    className="rounded-md border border-border bg-background px-2 py-1"
+                  >
+                    <option value="">selecione</option>
+                    {(voices.data ?? []).map((v: any) => (
+                      <option key={v.id} value={v.id}>
+                        {v.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            <button
+              onClick={() => speak.mutate(tab === "clone")}
+              disabled={speak.isPending || !text.trim() || (tab === "clone" && !voiceId)}
+              className="mt-3 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+            >
+              {speak.isPending ? <Loader2 className="size-[14px] animate-spin" /> : <Volume2 className="size-[14px]" />}
+              {speak.isPending ? "Gerando..." : "Gerar áudio"}
+            </button>
+          </Card>
+
+          {result && (
+            <Card title="Áudio" icon={result.ok ? CircleCheck : CircleX}>
+              {result.ok ? (
+                <div className="flex flex-col gap-2">
+                  <p className="text-xs text-muted-foreground">
+                    {result.provider} · {result.model} · {result.latencyMs}ms
+                  </p>
+                  <audio src={result.url} controls className="w-full" />
+                  <div className="flex gap-2">
+                    <a
+                      href={result.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="rounded-md border border-border px-2 py-1 text-[11px]"
+                    >
+                      Baixar
+                    </a>
+                    <Copy value={result.url} />
+                  </div>
+                </div>
+              ) : (
+                <p className="text-xs text-destructive">{result.error}</p>
+              )}
+            </Card>
+          )}
+
+          {tab === "clone" && (
+            <Card title="Cadastrar nova voz (amostra de 6 a 30s)" icon={Mic}>
+              <div className="flex flex-col gap-2 text-xs">
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Nome da voz"
+                  className="rounded-md border border-border bg-background px-3 py-2 text-sm"
+                />
+                <input
+                  value={desc}
+                  onChange={(e) => setDesc(e.target.value)}
+                  placeholder="Descrição (opcional)"
+                  className="rounded-md border border-border bg-background px-3 py-2 text-sm"
+                />
+                <input ref={fileRef} type="file" accept="audio/*" className="text-xs" />
+                <button
+                  onClick={() => addVoice.mutate()}
+                  disabled={addVoice.isPending}
+                  className="inline-flex items-center gap-2 self-start rounded-md border border-primary/50 bg-primary/10 px-3 py-2 text-primary disabled:opacity-50"
+                >
+                  {addVoice.isPending ? <Loader2 className="size-[13px] animate-spin" /> : <Mic className="size-[13px]" />}
+                  Salvar voz
+                </button>
+              </div>
+            </Card>
+          )}
+        </>
+      )}
+
+      {tab === "voices" && (
+        <Card title="Vozes clonadas" icon={Users}>
+          <ul className="flex flex-col gap-2">
+            {(voices.data ?? []).map((v: any) => (
+              <li key={v.id} className="rounded-md border border-border p-2.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="font-medium">{v.name}</span>
+                  <span className="text-muted-foreground">{v.language}</span>
+                  <button
+                    onClick={() => removeVoice.mutate(v.id)}
+                    className="ml-auto text-muted-foreground hover:text-destructive"
+                    aria-label="Remover"
+                  >
+                    <Trash2 className="size-[13px]" />
+                  </button>
+                </div>
+                {v.description && <p className="mt-1 text-[11px] text-muted-foreground">{v.description}</p>}
+                <audio src={v.sample_url} controls className="mt-2 w-full" />
+                <p className="mt-1 text-[11px] text-muted-foreground">ID: {v.id}</p>
+              </li>
+            ))}
+            {!voices.data?.length && (
+              <li className="text-xs text-muted-foreground">Nenhuma voz cadastrada ainda.</li>
+            )}
+          </ul>
+        </Card>
+      )}
+
+      {tab === "rotation" && (
+        <Card title="Fila circular de voz (TTS + clone)" icon={RefreshCw}>
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <span>Total {rot.data?.total ?? 0}</span>
+            <span className="text-primary">Disponíveis {rot.data?.available ?? 0}</span>
+            <span>Cooldown {rot.data?.cooling ?? 0}</span>
+            <button
+              onClick={() => refresh.mutate()}
+              disabled={refresh.isPending}
+              className="ml-auto inline-flex items-center gap-1 rounded-md border border-border px-2 py-1"
+            >
+              {refresh.isPending ? <Loader2 className="size-[12px] animate-spin" /> : <RefreshCw className="size-[12px]" />}
+              Atualizar fila
+            </button>
+          </div>
+          <ul className="mt-3 flex flex-col gap-2">
+            {(rot.data?.items ?? []).map((i: any) => (
+              <li key={i.key} className="rounded-md border border-border p-2.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="text-muted-foreground">#{i.position}</span>
+                  <span className="font-medium">{i.label}</span>
+                  <span className="rounded bg-accent/20 px-1.5 py-0.5 text-[10px] uppercase">{i.kind}</span>
+                  {i.active && (
+                    <span className="inline-flex items-center gap-1 rounded bg-primary/20 px-1.5 py-0.5 text-[10px] text-primary">
+                      <Loader2 className="size-[10px] animate-spin" /> ativo
+                    </span>
+                  )}
+                  <span className={`ml-auto ${i.available ? "text-primary" : "text-muted-foreground"}`}>
+                    {i.available ? "disponível" : `cooldown (${i.reason ?? "-"})`}
+                  </span>
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {i.provider} · {i.model} · rotações {i.rotations}
+                </p>
+              </li>
+            ))}
+            {!rot.data?.items?.length && (
+              <li className="text-xs text-muted-foreground">Clique em “Atualizar fila”.</li>
+            )}
+          </ul>
+        </Card>
+      )}
+
+      {tab === "jobs" && (
+        <Card title="Jobs de áudio" icon={ListChecks}>
+          <ul className="flex flex-col gap-2">
+            {(jobs.data ?? []).map((j: any) => (
+              <li key={j.id} className="rounded-md border border-border p-2.5 text-xs">
+                <div className="flex items-center gap-2">
+                  {j.status === "succeeded" ? (
+                    <CircleCheck className="size-[13px] text-primary" />
+                  ) : j.status === "failed" ? (
+                    <CircleX className="size-[13px] text-destructive" />
+                  ) : (
+                    <Clock3 className="size-[13px] text-muted-foreground" />
+                  )}
+                  <span className="uppercase text-[10px]">{j.kind}</span>
+                  <span className="truncate text-muted-foreground">{j.prompt}</span>
+                  <span className="ml-auto text-muted-foreground">{j.latency_ms ?? 0}ms</span>
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {j.provider_slug ?? "-"} · {j.model ?? "-"} · {new Date(j.created_at).toLocaleString()}
+                </p>
+                {j.output_url && <audio src={j.output_url} controls className="mt-2 w-full" />}
+                {j.error && <p className="mt-1 text-[11px] text-destructive">{j.error}</p>}
+              </li>
+            ))}
+            {!jobs.data?.length && <li className="text-xs text-muted-foreground">Nenhum job ainda.</li>}
+          </ul>
+        </Card>
+      )}
+
+      {tab === "api" && (
+        <Card title="API de voz para o n8n" icon={PlugZap}>
+          <div className="flex flex-col gap-3 text-xs">
+            <div className="rounded-md border border-border p-2.5">
+              <p className="text-[11px] uppercase text-muted-foreground">Endpoint</p>
+              <p className="mt-1 break-all font-mono text-[11px]">{base}/api/public/v1/audio/speech</p>
+              <div className="mt-1.5">
+                <Copy value={`${base}/api/public/v1/audio/speech`} />
+              </div>
+            </div>
+            <pre className="overflow-x-auto rounded-md border border-border bg-background p-3 font-mono text-[11px]">
+{`# TTS normal
+POST /api/public/v1/audio/speech
+Authorization: Bearer <NEXUS_GATEWAY_TOKEN>
+{ "input": "Olá, aqui é a Nexus", "voice": "Kore", "language": "pt" }
+
+# Voz clonada (ID da aba "Vozes")
+POST /api/public/v1/audio/speech
+{ "input": "Texto na minha voz", "voice_id": "<ID_DA_VOZ>", "clone": true }
+
+# Resposta
+{ "kind": "tts", "url": "https://.../audio.mp3", "nexus": { "queue": "voice-queue", ... } }`}
+            </pre>
+            <p className="text-muted-foreground">
+              A resposta traz a URL do áudio — no n8n use um nó <strong>HTTP Request</strong> (GET) na
+              URL retornada para baixar o binário e anexar em e-mail, Telegram, WhatsApp etc.
+            </p>
+          </div>
+        </Card>
+      )}
+
+      {tab === "tutorial" && (
+        <Card title="Como clonar uma voz (gratuito)" icon={BookOpen}>
+          <ol className="flex flex-col gap-2 text-xs text-muted-foreground">
+            <li>
+              <strong className="text-foreground">1. Grave a amostra.</strong> 6 a 30 segundos de fala
+              limpa, sem música nem ruído, em WAV ou MP3 mono.
+            </li>
+            <li>
+              <strong className="text-foreground">2. Cadastre a voz.</strong> Aba “Clonar voz” →
+              informe nome, idioma e envie o arquivo. A amostra fica guardada com link privado.
+            </li>
+            <li>
+              <strong className="text-foreground">3. Fale com ela.</strong> Ainda na aba “Clonar voz”,
+              escolha a voz cadastrada, escreva o texto e gere. O motor XTTS v2 / Chatterbox faz a
+              clonagem zero-shot (equivalente gratuito ao clone do ElevenLabs).
+            </li>
+            <li>
+              <strong className="text-foreground">4. Rotação automática.</strong> Se um modelo esgotar
+              o limite diário, ele entra em cooldown, vai para o final da fila e o próximo assume —
+              voltando sozinho quando o crédito renova.
+            </li>
+            <li>
+              <strong className="text-foreground">5. Use no n8n.</strong> Aba “API / n8n”: envie
+              <code> voice_id </code> com o ID mostrado na aba “Vozes”.
+            </li>
+            <li>
+              <strong className="text-foreground">Dica de qualidade:</strong> quanto mais neutra e
+              clara a amostra, melhor o clone. Evite falas gritadas ou com eco.
+            </li>
+          </ol>
+        </Card>
+      )}
+    </div>
+  );
+}

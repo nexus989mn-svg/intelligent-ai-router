@@ -1,0 +1,263 @@
+// Media Queue — roteador com fila circular própria (imagem/vídeo e voz/TTS).
+// Server-only. Não altera o Gateway (fila principal) nem a Project Queue.
+import type { ProviderRow } from "../adapters";
+import { MEDIA_MODELS, queueOf, type MediaKind } from "./catalog";
+import { callMedia, type MediaInput } from "./providers";
+import {
+  catalogModel,
+  keyOf,
+  loadMediaRotation,
+  markUsed,
+  nextAvailable,
+  penalize,
+  saveMediaRotation,
+  syncMediaRotation,
+} from "./rotation";
+
+const BUCKET = "nexus-media";
+const SIGNED_TTL = 60 * 60 * 24 * 365; // 1 ano
+
+export interface MediaRunInput extends MediaInput {
+  kind: MediaKind;
+  source?: string;
+  createdBy?: string | null;
+  /** força um modelo específico "provider|model" */
+  forceKey?: string;
+  maxAttempts?: number;
+}
+
+export interface MediaRunResult {
+  ok: boolean;
+  jobId?: string;
+  kind: MediaKind;
+  queue: "media" | "voice";
+  model?: string;
+  provider?: string;
+  url?: string;
+  mime?: string;
+  latencyMs?: number;
+  attempts: number;
+  fallbacks: number;
+  tried: string[];
+  error?: string;
+}
+
+function extFor(mime: string, kind: MediaKind) {
+  if (mime.includes("png")) return "png";
+  if (mime.includes("jpeg") || mime.includes("jpg")) return "jpg";
+  if (mime.includes("webp")) return "webp";
+  if (mime.includes("mp4")) return "mp4";
+  if (mime.includes("webm")) return "webm";
+  if (mime.includes("mpeg") || mime.includes("mp3")) return "mp3";
+  if (mime.includes("wav")) return "wav";
+  if (mime.includes("ogg")) return "ogg";
+  return kind === "image" ? "png" : kind === "video" ? "mp4" : "mp3";
+}
+
+async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
+  const { data } = await admin
+    .from("providers")
+    .select("slug, base_url, default_model, secret_name, enabled, status")
+    .eq("enabled", true);
+  const map = new Map<string, ProviderRow>();
+  for (const p of data ?? []) {
+    if (!process.env[p.secret_name]) continue;
+    if (p.status === "error") continue;
+    map.set(p.slug, {
+      slug: p.slug,
+      base_url: p.base_url,
+      default_model: p.default_model,
+      secret_name: p.secret_name,
+    });
+  }
+  return map;
+}
+
+async function bumpStats(
+  admin: any,
+  kind: MediaKind,
+  model: string,
+  provider: string,
+  ok: boolean,
+  latency: number,
+) {
+  const { data } = await admin
+    .from("mq_model_stats")
+    .select("id, runs, successes, failures, total_latency_ms")
+    .eq("kind", kind)
+    .eq("model", model)
+    .eq("provider_slug", provider)
+    .maybeSingle();
+  const payload = {
+    kind,
+    model,
+    provider_slug: provider,
+    runs: (data?.runs ?? 0) + 1,
+    successes: (data?.successes ?? 0) + (ok ? 1 : 0),
+    failures: (data?.failures ?? 0) + (ok ? 0 : 1),
+    total_latency_ms: Number(data?.total_latency_ms ?? 0) + latency,
+    updated_at: new Date().toISOString(),
+  };
+  if (data?.id) await admin.from("mq_model_stats").update(payload).eq("id", data.id);
+  else await admin.from("mq_model_stats").insert(payload);
+}
+
+/** Executa um job de mídia com rotação circular e fallback automático. */
+export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaRunResult> {
+  const queue = queueOf(input.kind);
+  const started = Date.now();
+  const tried: string[] = [];
+  let attempts = 0;
+
+  const { data: jobRow } = await admin
+    .from("mq_jobs")
+    .insert({
+      kind: input.kind,
+      prompt: input.prompt ?? input.text ?? null,
+      status: "running",
+      source: input.source ?? "panel",
+      created_by: input.createdBy ?? null,
+      started_at: new Date().toISOString(),
+      meta: {
+        voice: input.voice ?? null,
+        language: input.language ?? null,
+        sample_url: input.sampleUrl ?? null,
+        queue,
+      },
+    })
+    .select("id")
+    .maybeSingle();
+  const jobId = jobRow?.id as string | undefined;
+
+  const fail = async (error: string): Promise<MediaRunResult> => {
+    if (jobId)
+      await admin
+        .from("mq_jobs")
+        .update({
+          status: "failed",
+          error,
+          attempts,
+          fallbacks: Math.max(0, attempts - 1),
+          latency_ms: Date.now() - started,
+          finished_at: new Date().toISOString(),
+        })
+        .eq("id", jobId);
+    return {
+      ok: false,
+      jobId,
+      kind: input.kind,
+      queue,
+      attempts,
+      fallbacks: Math.max(0, attempts - 1),
+      tried,
+      error,
+    };
+  };
+
+  const providers = await activeProviders(admin);
+  if (providers.size === 0) return await fail("Nenhum provedor ativo com segredo configurado");
+
+  let state = await loadMediaRotation(admin, queue);
+  state = syncMediaRotation(state, queue, new Set(providers.keys())).state;
+
+  const maxAttempts = Math.min(6, Math.max(1, input.maxAttempts ?? 4));
+  let candidates = nextAvailable(state, input.kind, maxAttempts);
+  if (input.forceKey) {
+    const forced = state.entries[input.forceKey];
+    if (forced) candidates = [forced, ...candidates.filter((c) => c.key !== input.forceKey)];
+  }
+  if (candidates.length === 0) {
+    const all = MEDIA_MODELS.filter(
+      (m) => m.kind === input.kind && providers.has(m.provider),
+    ).map((m) => state.entries[keyOf(m.provider, m.model)]!).filter(Boolean);
+    candidates = all.slice(0, maxAttempts);
+  }
+  if (candidates.length === 0)
+    return await fail(
+      `Nenhum modelo gratuito de ${input.kind} disponível nos provedores ativos`,
+    );
+
+  for (const entry of candidates) {
+    const cat = catalogModel(entry.key);
+    const row = providers.get(entry.provider);
+    if (!cat || !row) continue;
+    attempts += 1;
+    tried.push(entry.key);
+
+    state.activeKey = entry.key;
+    await saveMediaRotation(admin, queue, state);
+    if (jobId)
+      await admin
+        .from("mq_jobs")
+        .update({ model: cat.model, provider_slug: cat.provider, attempts })
+        .eq("id", jobId);
+
+    const t0 = Date.now();
+    const res = await callMedia(row, cat, input);
+    const latency = Date.now() - t0;
+    await bumpStats(admin, input.kind, cat.model, cat.provider, res.ok, latency);
+
+    if (!res.ok) {
+      const reason =
+        res.errorCode === "rate_limit" || res.errorCode === "no_credit" || res.errorCode === "auth"
+          ? res.errorCode
+          : res.errorCode === "bad_request"
+            ? "bad_request"
+            : "other";
+      state = penalize(state, entry.key, reason as any);
+      state.activeKey = null;
+      await saveMediaRotation(admin, queue, state);
+      continue;
+    }
+
+    const ext = extFor(res.mime, input.kind);
+    const path = `${input.kind}/${new Date().toISOString().slice(0, 10)}/${jobId ?? Date.now()}.${ext}`;
+    const up = await admin.storage
+      .from(BUCKET)
+      .upload(path, res.bytes, { contentType: res.mime, upsert: true });
+    if (up.error) {
+      state.activeKey = null;
+      await saveMediaRotation(admin, queue, state);
+      return await fail(`Falha ao salvar mídia: ${up.error.message}`);
+    }
+    const signed = await admin.storage.from(BUCKET).createSignedUrl(path, SIGNED_TTL);
+    const url = signed.data?.signedUrl ?? null;
+
+    state = markUsed(state, entry.key);
+    state.activeKey = null;
+    await saveMediaRotation(admin, queue, state);
+
+    if (jobId)
+      await admin
+        .from("mq_jobs")
+        .update({
+          status: "succeeded",
+          model: cat.model,
+          provider_slug: cat.provider,
+          attempts,
+          fallbacks: attempts - 1,
+          latency_ms: Date.now() - started,
+          output_url: url,
+          output_mime: res.mime,
+          finished_at: new Date().toISOString(),
+        })
+        .eq("id", jobId);
+
+    return {
+      ok: true,
+      jobId,
+      kind: input.kind,
+      queue,
+      model: cat.model,
+      provider: cat.provider,
+      url: url ?? undefined,
+      mime: res.mime,
+      latencyMs: Date.now() - started,
+      attempts,
+      fallbacks: attempts - 1,
+      tried,
+    };
+  }
+
+  return await fail(`Todos os modelos de ${input.kind} falharam (${tried.join(", ") || "nenhum"})`);
+}
