@@ -19,6 +19,7 @@ import { Route as ApiPublicV1MissionsRouteImport } from './routes/api/public/v1/
 import { Route as ApiPublicV1SmartModelsRouteImport } from './routes/api/public/v1/smart/models'
 import { Route as ApiPublicV1MediaModelsRouteImport } from './routes/api/public/v1/media/models'
 import { Route as ApiPublicV1MediaGenerationsRouteImport } from './routes/api/public/v1/media/generations'
+import { Route as ApiPublicV1ImagesGenerationsRouteImport } from './routes/api/public/v1/images.generations'
 import { Route as ApiPublicV1ChatCompletionsRouteImport } from './routes/api/public/v1/chat.completions'
 import { Route as ApiPublicV1SmartChatCompletionsRouteImport } from './routes/api/public/v1/smart/chat/completions'
 import { Route as ApiPublicV1BoltActionsIdOpRouteImport } from './routes/api/public/v1/bolt/actions.$id.$op'
@@ -73,6 +74,12 @@ const ApiPublicV1MediaGenerationsRoute =
     path: '/api/public/v1/media/generations',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicV1ImagesGenerationsRoute =
+  ApiPublicV1ImagesGenerationsRouteImport.update({
+    id: '/api/public/v1/images/generations',
+    path: '/api/public/v1/images/generations',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicV1ChatCompletionsRoute =
   ApiPublicV1ChatCompletionsRouteImport.update({
     id: '/api/public/v1/chat/completions',
@@ -100,6 +107,7 @@ export interface FileRoutesByFullPath {
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/chat/completions': typeof ApiPublicV1ChatCompletionsRoute
+  '/api/public/v1/images/generations': typeof ApiPublicV1ImagesGenerationsRoute
   '/api/public/v1/media/generations': typeof ApiPublicV1MediaGenerationsRoute
   '/api/public/v1/media/models': typeof ApiPublicV1MediaModelsRoute
   '/api/public/v1/smart/models': typeof ApiPublicV1SmartModelsRoute
@@ -113,6 +121,7 @@ export interface FileRoutesByTo {
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/chat/completions': typeof ApiPublicV1ChatCompletionsRoute
+  '/api/public/v1/images/generations': typeof ApiPublicV1ImagesGenerationsRoute
   '/api/public/v1/media/generations': typeof ApiPublicV1MediaGenerationsRoute
   '/api/public/v1/media/models': typeof ApiPublicV1MediaModelsRoute
   '/api/public/v1/smart/models': typeof ApiPublicV1SmartModelsRoute
@@ -129,6 +138,7 @@ export interface FileRoutesById {
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/chat/completions': typeof ApiPublicV1ChatCompletionsRoute
+  '/api/public/v1/images/generations': typeof ApiPublicV1ImagesGenerationsRoute
   '/api/public/v1/media/generations': typeof ApiPublicV1MediaGenerationsRoute
   '/api/public/v1/media/models': typeof ApiPublicV1MediaModelsRoute
   '/api/public/v1/smart/models': typeof ApiPublicV1SmartModelsRoute
@@ -145,6 +155,7 @@ export interface FileRouteTypes {
     | '/api/public/v1/missions'
     | '/api/public/v1/models'
     | '/api/public/v1/chat/completions'
+    | '/api/public/v1/images/generations'
     | '/api/public/v1/media/generations'
     | '/api/public/v1/media/models'
     | '/api/public/v1/smart/models'
@@ -158,6 +169,7 @@ export interface FileRouteTypes {
     | '/api/public/v1/missions'
     | '/api/public/v1/models'
     | '/api/public/v1/chat/completions'
+    | '/api/public/v1/images/generations'
     | '/api/public/v1/media/generations'
     | '/api/public/v1/media/models'
     | '/api/public/v1/smart/models'
@@ -173,6 +185,7 @@ export interface FileRouteTypes {
     | '/api/public/v1/missions'
     | '/api/public/v1/models'
     | '/api/public/v1/chat/completions'
+    | '/api/public/v1/images/generations'
     | '/api/public/v1/media/generations'
     | '/api/public/v1/media/models'
     | '/api/public/v1/smart/models'
@@ -187,6 +200,7 @@ export interface RootRouteChildren {
   ApiPublicV1MissionsRoute: typeof ApiPublicV1MissionsRoute
   ApiPublicV1ModelsRoute: typeof ApiPublicV1ModelsRoute
   ApiPublicV1ChatCompletionsRoute: typeof ApiPublicV1ChatCompletionsRoute
+  ApiPublicV1ImagesGenerationsRoute: typeof ApiPublicV1ImagesGenerationsRoute
   ApiPublicV1MediaGenerationsRoute: typeof ApiPublicV1MediaGenerationsRoute
   ApiPublicV1MediaModelsRoute: typeof ApiPublicV1MediaModelsRoute
   ApiPublicV1SmartModelsRoute: typeof ApiPublicV1SmartModelsRoute
@@ -266,6 +280,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicV1MediaGenerationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/v1/images/generations': {
+      id: '/api/public/v1/images/generations'
+      path: '/api/public/v1/images/generations'
+      fullPath: '/api/public/v1/images/generations'
+      preLoaderRoute: typeof ApiPublicV1ImagesGenerationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/v1/chat/completions': {
       id: '/api/public/v1/chat/completions'
       path: '/api/public/v1/chat/completions'
@@ -322,6 +343,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicV1MissionsRoute: ApiPublicV1MissionsRoute,
   ApiPublicV1ModelsRoute: ApiPublicV1ModelsRoute,
   ApiPublicV1ChatCompletionsRoute: ApiPublicV1ChatCompletionsRoute,
+  ApiPublicV1ImagesGenerationsRoute: ApiPublicV1ImagesGenerationsRoute,
   ApiPublicV1MediaGenerationsRoute: ApiPublicV1MediaGenerationsRoute,
   ApiPublicV1MediaModelsRoute: ApiPublicV1MediaModelsRoute,
   ApiPublicV1SmartModelsRoute: ApiPublicV1SmartModelsRoute,
