@@ -61,6 +61,8 @@ const SECTIONS: { id: SectionId; label: string; icon: IconCmp }[] = [
   { id: "nexus_ia",    label: "Nexus IA",         icon: Sparkles },
   { id: "nexus_bolt",  label: "Nexus Bolt",       icon: Zap },
   { id: "smart_routing", label: "Smart Routing",  icon: Target },
+  { id: "media_queue", label: "Imagem & Vídeo",   icon: ImageIcon },
+  { id: "voice_queue", label: "Voz & TTS",        icon: Mic },
   { id: "system",      label: "Sistema",          icon: Settings },
 ];
 
