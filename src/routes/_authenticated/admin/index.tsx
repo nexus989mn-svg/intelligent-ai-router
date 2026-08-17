@@ -12,12 +12,14 @@ import {
   CircleCheck, TriangleAlert, CircleX, Gauge, Brain, Plus, Pencil, Save,
   Trash2, BadgeCheck, ArrowUp, ArrowDown, Download, ClipboardCopy, Package,
   Lock, Unlock, FlaskConical, X, Tag, CircleDot, Circle, MonitorPlay,
-  Rocket, Target, Sparkles, Zap,
+  Rocket, Target, Sparkles, Zap, Image as ImageIcon, Mic,
 } from "lucide-react";
 import { ExecutorPanel } from "@/components/nexus/ExecutorPanel";
 import { NexusChatPanel } from "@/components/nexus/NexusChatPanel";
 import { NexusBoltPanel } from "@/components/nexus/NexusBoltPanel";
 import { SmartRoutingPanel } from "@/components/nexus/SmartRoutingPanel";
+import { MediaQueuePanel } from "@/components/nexus/MediaQueuePanel";
+import { VoicePanel } from "@/components/nexus/VoicePanel";
 import {
   adminGetStats, adminListProviders, adminListLogs,
   adminToggleProvider, adminTestProvider, adminTestAllProviders,
