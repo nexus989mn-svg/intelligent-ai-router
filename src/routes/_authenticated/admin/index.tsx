@@ -12,12 +12,14 @@ import {
   CircleCheck, TriangleAlert, CircleX, Gauge, Brain, Plus, Pencil, Save,
   Trash2, BadgeCheck, ArrowUp, ArrowDown, Download, ClipboardCopy, Package,
   Lock, Unlock, FlaskConical, X, Tag, CircleDot, Circle, MonitorPlay,
-  Rocket, Target, Sparkles, Zap,
+  Rocket, Target, Sparkles, Zap, Image as ImageIcon, Mic,
 } from "lucide-react";
 import { ExecutorPanel } from "@/components/nexus/ExecutorPanel";
 import { NexusChatPanel } from "@/components/nexus/NexusChatPanel";
 import { NexusBoltPanel } from "@/components/nexus/NexusBoltPanel";
 import { SmartRoutingPanel } from "@/components/nexus/SmartRoutingPanel";
+import { MediaQueuePanel } from "@/components/nexus/MediaQueuePanel";
+import { VoicePanel } from "@/components/nexus/VoicePanel";
 import {
   adminGetStats, adminListProviders, adminListLogs,
   adminToggleProvider, adminTestProvider, adminTestAllProviders,
@@ -35,7 +37,7 @@ export const Route = createFileRoute("/_authenticated/admin/")({
 
 type SectionId =
   | "dashboard" | "credentials" | "providers" | "queue"
-  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "nexus_ia" | "nexus_bolt" | "smart_routing" | "system";
+  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "nexus_ia" | "nexus_bolt" | "smart_routing" | "media_queue" | "voice_queue" | "system";
 
 type IconCmp = ComponentType<{ className?: string; strokeWidth?: number | string }>;
 
@@ -59,6 +61,8 @@ const SECTIONS: { id: SectionId; label: string; icon: IconCmp }[] = [
   { id: "nexus_ia",    label: "Nexus IA",         icon: Sparkles },
   { id: "nexus_bolt",  label: "Nexus Bolt",       icon: Zap },
   { id: "smart_routing", label: "Smart Routing",  icon: Target },
+  { id: "media_queue", label: "Imagem & Vídeo",   icon: ImageIcon },
+  { id: "voice_queue", label: "Voz & TTS",        icon: Mic },
   { id: "system",      label: "Sistema",          icon: Settings },
 ];
 
@@ -133,6 +137,8 @@ function AdminApp() {
         {section === "nexus_ia"    && <NexusChatPanel />}
         {section === "nexus_bolt"  && <NexusBoltPanel />}
         {section === "smart_routing" && <SmartRoutingPanel />}
+        {section === "media_queue" && <MediaQueuePanel />}
+        {section === "voice_queue" && <VoicePanel />}
         {section === "system"      && <SystemSection />}
       </main>
 

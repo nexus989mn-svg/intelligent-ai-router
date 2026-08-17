@@ -50,6 +50,20 @@ function textOf(messages: any[]): string {
     .join("\n");
 }
 
+/** Modelos virtuais de mídia → Media Queue / Voice Queue. */
+export type MediaVirtualKind = "image" | "video" | "tts" | "voice_clone";
+
+export function detectMediaModel(model: unknown): MediaVirtualKind | null {
+  const m = String(model ?? "").toLowerCase();
+  if (!m.startsWith("nexus-")) return null;
+  if (m.startsWith("nexus-image")) return "image";
+  if (m.startsWith("nexus-video")) return "video";
+  if (m.startsWith("nexus-voice-clone") || m.startsWith("nexus-clone")) return "voice_clone";
+  if (m.startsWith("nexus-voice") || m.startsWith("nexus-tts") || m.startsWith("nexus-audio"))
+    return "tts";
+  return null;
+}
+
 /**
  * Decide se a requisição deve rodar na Project Queue (Smart Routing).
  * Bolt DLY sempre vai para a Project Queue. Chamadas do n8n permanecem na fila principal,

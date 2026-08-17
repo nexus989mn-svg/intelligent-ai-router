@@ -93,7 +93,99 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
         // Identificação do chamador: n8n → fila principal; Bolt DLY / projeto grande → Project Queue.
-        const { routeDecision } = await import("@/lib/nexus/caller");
+        const { routeDecision, detectMediaModel } = await import("@/lib/nexus/caller");
+
+        // Modelos virtuais de mídia → Media Queue / Voice Queue.
+        const mediaKind = detectMediaModel(body.model);
+        if (mediaKind) {
+          const { runMedia } = await import("@/lib/nexus/media/router");
+          const text = (Array.isArray(body.messages) ? body.messages : [])
+            .filter((m: any) => m.role !== "system")
+            .map((m: any) =>
+              typeof m.content === "string"
+                ? m.content
+                : Array.isArray(m.content)
+                  ? m.content.map((c: any) => c?.text ?? "").join("\n")
+                  : String(m.content ?? ""),
+            )
+            .join("\n\n")
+            .trim();
+          if (!text) {
+            return json({ error: { message: "prompt/text obrigatório" } }, { status: 400 });
+          }
+          let sampleUrl: string | undefined;
+          if (mediaKind === "voice_clone") {
+            const voiceId = body.voice_id ?? body.voice;
+            if (!voiceId) {
+              return json({ error: { message: "voice_id (voz clonada) obrigatório" } }, { status: 400 });
+            }
+            const { data: v } = await supabaseAdmin
+              .from("mq_voices")
+              .select("sample_url")
+              .or(`id.eq.${voiceId},name.eq.${voiceId}`)
+              .maybeSingle();
+            if (!v?.sample_url) {
+              return json({ error: { message: "Voz clonada não encontrada" } }, { status: 404 });
+            }
+            sampleUrl = v.sample_url;
+          }
+          const mr = await runMedia(supabaseAdmin, {
+            kind: mediaKind,
+            prompt: mediaKind === "image" || mediaKind === "video" ? text : undefined,
+            text,
+            voice: typeof body.voice === "string" ? body.voice : undefined,
+            language: body.language ?? body.lang,
+            sampleUrl,
+            seconds: body.seconds ?? body.duration,
+            width: body.width,
+            height: body.height,
+            source: "api",
+          });
+          if (!mr.ok) {
+            return json(
+              { error: { message: mr.error, tried: mr.tried, attempts: mr.attempts } },
+              { status: 502 },
+            );
+          }
+          const mediaMeta = {
+            queue: mr.queue === "media" ? "media-queue" : "voice-queue",
+            job_id: mr.jobId,
+            kind: mr.kind,
+            url: mr.url,
+            mime: mr.mime,
+            model: mr.model,
+            provider: mr.provider,
+            attempts: mr.attempts,
+            fallbacks: mr.fallbacks,
+            latency_ms: mr.latencyMs,
+          };
+          if (body.stream === true) {
+            return streamCompletion({
+              text: mr.url ?? "",
+              model: String(body.model),
+              provider_slug: mr.provider ?? "media-queue",
+              provider_name: mr.provider ?? "Media Queue",
+              attempts: mr.attempts,
+              latency_ms: mr.latencyMs ?? 0,
+            });
+          }
+          return json({
+            id: `mediacmpl-${mr.jobId}`,
+            object: "chat.completion",
+            created: Math.floor(Date.now() / 1000),
+            model: String(body.model),
+            choices: [
+              {
+                index: 0,
+                message: { role: "assistant", content: mr.url ?? "" },
+                finish_reason: "stop",
+              },
+            ],
+            usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
+            nexus: mediaMeta,
+          });
+        }
+
         const decision = routeDecision(request, body);
         if (decision.useProjectQueue) {
           const { runSmartRouting } = await import("@/lib/nexus/smart/router");

@@ -53,6 +53,10 @@ export const Route = createFileRoute("/api/public/v1/models")({
             owned_by: "nexus",
           });
           seen.add("nexus-auto");
+          for (const id of ["nexus-code", "nexus-image", "nexus-video", "nexus-voice", "nexus-voice-clone"]) {
+            models.push({ id, object: "model", created: now, owned_by: "nexus" });
+            seen.add(id);
+          }
         }
 
         if (eligible.length > 0) {
