@@ -37,7 +37,7 @@ export const Route = createFileRoute("/_authenticated/admin/")({
 
 type SectionId =
   | "dashboard" | "credentials" | "providers" | "queue"
-  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "nexus_ia" | "nexus_bolt" | "smart_routing" | "system";
+  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "nexus_ia" | "nexus_bolt" | "smart_routing" | "media_queue" | "voice_queue" | "system";
 
 type IconCmp = ComponentType<{ className?: string; strokeWidth?: number | string }>;
 
