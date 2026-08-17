@@ -137,6 +137,8 @@ function AdminApp() {
         {section === "nexus_ia"    && <NexusChatPanel />}
         {section === "nexus_bolt"  && <NexusBoltPanel />}
         {section === "smart_routing" && <SmartRoutingPanel />}
+        {section === "media_queue" && <MediaQueuePanel />}
+        {section === "voice_queue" && <VoicePanel />}
         {section === "system"      && <SystemSection />}
       </main>
 
