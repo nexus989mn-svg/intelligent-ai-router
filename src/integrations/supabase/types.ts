@@ -439,30 +439,42 @@ export type Database = {
           created_by: string | null
           description: string | null
           engine: string
+          external_voice_id: string | null
           id: string
           language: string
           name: string
+          provider: string
+          sample_seconds: number | null
           sample_url: string
+          status: string
         }
         Insert: {
           created_at?: string
           created_by?: string | null
           description?: string | null
           engine?: string
+          external_voice_id?: string | null
           id?: string
           language?: string
           name: string
-          sample_url: string
+          provider?: string
+          sample_seconds?: number | null
+          sample_url?: string
+          status?: string
         }
         Update: {
           created_at?: string
           created_by?: string | null
           description?: string | null
           engine?: string
+          external_voice_id?: string | null
           id?: string
           language?: string
           name?: string
+          provider?: string
+          sample_seconds?: number | null
           sample_url?: string
+          status?: string
         }
         Relationships: []
       }
