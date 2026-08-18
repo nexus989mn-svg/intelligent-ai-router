@@ -279,32 +279,162 @@ export function VoicePanel() {
           )}
 
           {tab === "clone" && (
-            <Card title="Cadastrar nova voz (amostra de 6 a 30s)" icon={Mic}>
-              <div className="flex flex-col gap-2 text-xs">
-                <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Nome da voz"
-                  className="rounded-md border border-border bg-background px-3 py-2 text-sm"
-                />
-                <input
-                  value={desc}
-                  onChange={(e) => setDesc(e.target.value)}
-                  placeholder="Descrição (opcional)"
-                  className="rounded-md border border-border bg-background px-3 py-2 text-sm"
-                />
-                <input ref={fileRef} type="file" accept="audio/*" className="text-xs" />
-                <button
-                  onClick={() => addVoice.mutate()}
-                  disabled={addVoice.isPending}
-                  className="inline-flex items-center gap-2 self-start rounded-md border border-primary/50 bg-primary/10 px-3 py-2 text-primary disabled:opacity-50"
-                >
-                  {addVoice.isPending ? <Loader2 className="size-[13px] animate-spin" /> : <Mic className="size-[13px]" />}
-                  Salvar voz
-                </button>
-              </div>
-            </Card>
+            <>
+              <Card title="Clonar uma voz agora" icon={Mic}>
+                <div className="flex flex-col gap-3 text-xs">
+                  <div className="rounded-md border border-primary/30 bg-primary/5 p-2.5 text-[11px] text-muted-foreground">
+                    <p className="font-medium text-foreground">Requisitos da amostra de voz</p>
+                    <ul className="mt-1 list-disc pl-4">
+                      <li>Envie ou grave <strong>a própria voz que será clonada</strong> — nome e descrição não bastam.</li>
+                      <li>Duração: mínimo 6s, ideal <strong>15 a 60s</strong> de fala contínua.</li>
+                      <li>Somente <strong>um falante</strong>, sem música, ruído, eco ou trilha ao fundo.</li>
+                      <li>Fale no mesmo idioma que será usado depois, em ritmo natural.</li>
+                      <li>Formatos: WAV, MP3, M4A ou OGG (até ~8MB).</li>
+                    </ul>
+                  </div>
+
+                  <label className="flex flex-wrap items-center gap-2">
+                    Serviço de clonagem
+                    <select
+                      value={provider}
+                      onChange={(e) => setProvider(e.target.value as any)}
+                      className="rounded-md border border-border bg-background px-2 py-1"
+                    >
+                      <option value="free">Gratuito (XTTS — fila de voz)</option>
+                      <option value="elevenlabs">
+                        ElevenLabs {bridge.data?.elevenlabs ? "" : "(chave ausente)"}
+                      </option>
+                      <option value="cartesia">
+                        Cartesia {bridge.data?.cartesia ? "" : "(chave ausente)"}
+                      </option>
+                    </select>
+                  </label>
+                  {provider !== "free" && !bridge.data?.[provider] && (
+                    <p className="text-[11px] text-destructive">
+                      A chave de API do {provider} ainda não foi configurada neste projeto.
+                    </p>
+                  )}
+
+                  <input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Nome da voz (ex.: Minha voz PT-BR)"
+                    className="rounded-md border border-border bg-background px-3 py-2 text-sm"
+                  />
+                  <input
+                    value={desc}
+                    onChange={(e) => setDesc(e.target.value)}
+                    placeholder="Descrição (opcional)"
+                    className="rounded-md border border-border bg-background px-3 py-2 text-sm"
+                  />
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      onClick={() => (recording ? stopRec() : startRec())}
+                      className={`inline-flex items-center gap-2 rounded-md border px-3 py-2 ${
+                        recording
+                          ? "border-destructive/60 text-destructive"
+                          : "border-border text-foreground"
+                      }`}
+                    >
+                      {recording ? <Square className="size-[13px]" /> : <Mic className="size-[13px]" />}
+                      {recording ? `Parar (${seconds}s)` : "Gravar pelo microfone"}
+                    </button>
+                    <span className="text-muted-foreground">ou</span>
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      accept="audio/*"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        setSampleUrlLocal(f ? URL.createObjectURL(f) : null);
+                        setRecorded(null);
+                      }}
+                      className="text-xs"
+                    />
+                  </div>
+
+                  {sampleUrlLocal && (
+                    <div>
+                      <p className="mb-1 text-[11px] text-muted-foreground">
+                        Pré-escuta da amostra {seconds ? `(~${seconds}s)` : ""} — confirme que está
+                        limpa antes de clonar.
+                      </p>
+                      <audio src={sampleUrlLocal} controls className="w-full" />
+                    </div>
+                  )}
+
+                  <button
+                    onClick={() => addVoice.mutate()}
+                    disabled={addVoice.isPending}
+                    className="inline-flex items-center gap-2 self-start rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                  >
+                    {addVoice.isPending ? (
+                      <Loader2 className="size-[14px] animate-spin" />
+                    ) : (
+                      <Mic className="size-[14px]" />
+                    )}
+                    {addVoice.isPending ? "Clonando..." : "Clonar agora"}
+                  </button>
+                </div>
+              </Card>
+
+              <Card title="Importar voz já existente no provedor" icon={Users}>
+                <div className="flex flex-col gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={importProvider}
+                      onChange={(e) => setImportProvider(e.target.value as any)}
+                      className="rounded-md border border-border bg-background px-2 py-1"
+                    >
+                      <option value="elevenlabs">ElevenLabs</option>
+                      <option value="cartesia">Cartesia</option>
+                    </select>
+                    <button
+                      onClick={() => remoteVoices.mutate()}
+                      disabled={remoteVoices.isPending}
+                      className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1"
+                    >
+                      {remoteVoices.isPending ? (
+                        <Loader2 className="size-[12px] animate-spin" />
+                      ) : (
+                        <RefreshCw className="size-[12px]" />
+                      )}
+                      Listar vozes
+                    </button>
+                  </div>
+                  <ul className="flex flex-col gap-2">
+                    {(remoteList ?? []).map((v) => (
+                      <li
+                        key={v.id}
+                        className="flex items-center gap-2 rounded-md border border-border p-2"
+                      >
+                        <span className="truncate">{v.name}</span>
+                        <span className="text-[10px] uppercase text-muted-foreground">{v.kind}</span>
+                        <button
+                          onClick={() =>
+                            importVoice.mutate({
+                              provider: importProvider,
+                              externalVoiceId: v.id,
+                              name: v.name,
+                              language,
+                            })
+                          }
+                          className="ml-auto rounded-md border border-primary/50 bg-primary/10 px-2 py-1 text-primary"
+                        >
+                          Usar
+                        </button>
+                      </li>
+                    ))}
+                    {remoteList && remoteList.length === 0 && (
+                      <li className="text-muted-foreground">Nenhuma voz encontrada na conta.</li>
+                    )}
+                  </ul>
+                </div>
+              </Card>
+            </>
           )}
+
         </>
       )}
 
