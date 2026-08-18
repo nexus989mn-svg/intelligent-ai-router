@@ -38,24 +38,60 @@ export async function handleMediaRequest(request: Request, forcedKind?: (typeof 
   if (!text) return json({ error: { message: "prompt/text obrigatório" } }, { status: 400 });
 
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { detectCaller } = await import("@/lib/nexus/caller");
+  const caller = detectCaller(request, body);
+
   let sampleUrl: string | undefined = body.sample_url ?? undefined;
-  if (kind === "voice_clone" && !sampleUrl) {
+  if (kind === "voice_clone") {
     const voiceId = body.voice_id ?? body.voice;
-    if (!voiceId)
+    if (!sampleUrl && !voiceId)
       return json({ error: { message: "voice_id (voz clonada) obrigatório" } }, { status: 400 });
-    const { data: v } = await supabaseAdmin
-      .from("mq_voices")
-      .select("sample_url")
-      .or(`id.eq.${voiceId},name.eq.${voiceId}`)
-      .maybeSingle();
-    if (!v?.sample_url)
-      return json({ error: { message: "Voz clonada não encontrada" } }, { status: 404 });
-    sampleUrl = v.sample_url;
+    if (voiceId) {
+      const { data: v } = await supabaseAdmin
+        .from("mq_voices")
+        .select("id, name, provider, external_voice_id, language, sample_url")
+        .or(`id.eq.${voiceId},name.eq.${voiceId}`)
+        .maybeSingle();
+      if (!v) return json({ error: { message: "Voz clonada não encontrada" } }, { status: 404 });
+
+      const { isBridgeVoice, runBridgeSpeak } = await import(
+        "@/lib/nexus/media/bridge-run.server"
+      );
+      if (isBridgeVoice(v)) {
+        const br = await runBridgeSpeak(supabaseAdmin, {
+          voice: v as any,
+          text,
+          language: body.language ?? body.lang,
+          source: caller === "unknown" ? "api" : caller,
+        });
+        if (!br.ok) return json({ error: { message: br.error } }, { status: 502 });
+        return json({
+          object: "media.generation",
+          created: Math.floor(Date.now() / 1000),
+          kind: br.kind,
+          url: br.url,
+          mime: br.mime,
+          data: [{ url: br.url, mime: br.mime }],
+          nexus: {
+            queue: "voice-queue",
+            caller,
+            bridge: br.provider,
+            job_id: br.jobId,
+            model: br.model,
+            provider: br.provider,
+            attempts: br.attempts,
+            fallbacks: br.fallbacks,
+            latency_ms: br.latencyMs,
+          },
+        });
+      }
+      if (!v.sample_url)
+        return json({ error: { message: "Voz sem amostra de áudio" } }, { status: 400 });
+      sampleUrl = v.sample_url;
+    }
   }
 
-  const { detectCaller } = await import("@/lib/nexus/caller");
   const { runMedia } = await import("@/lib/nexus/media/router");
-  const caller = detectCaller(request, body);
 
   const result = await runMedia(supabaseAdmin, {
     kind,
