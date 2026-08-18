@@ -161,10 +161,74 @@ export const mqListVoices = createServerFn({ method: "GET" })
     await ensureAdmin(context);
     const { data, error } = await context.supabase
       .from("mq_voices")
-      .select("id, name, description, sample_url, engine, language, created_at")
+      .select(
+        "id, name, description, sample_url, engine, language, provider, external_voice_id, status, sample_seconds, created_at",
+      )
       .order("created_at", { ascending: false });
     if (error) throw new Error(error.message);
     return data ?? [];
+  });
+
+/** Quais pontes premium estão configuradas (chaves presentes). */
+export const mqBridgeStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { bridgeStatus } = await import("./bridge.server");
+    return bridgeStatus();
+  });
+
+/** Vozes já existentes na conta do provedor premium (para reutilizar clones). */
+export const mqBridgeVoices = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { provider: "elevenlabs" | "cartesia" }) => {
+    if (d?.provider !== "elevenlabs" && d?.provider !== "cartesia")
+      throw new Error("Provedor inválido");
+    return d;
+  })
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { bridgeListVoices } = await import("./bridge.server");
+    return await bridgeListVoices(data.provider);
+  });
+
+/** Importa uma voz já existente no provedor premium para a aba de vozes. */
+export const mqImportBridgeVoice = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator(
+    (d: {
+      provider: "elevenlabs" | "cartesia";
+      externalVoiceId: string;
+      name: string;
+      language?: string;
+    }) => {
+      if (d?.provider !== "elevenlabs" && d?.provider !== "cartesia")
+        throw new Error("Provedor inválido");
+      if (!d?.externalVoiceId) throw new Error("Selecione a voz no provedor");
+      if (!d?.name?.trim()) throw new Error("Nome obrigatório");
+      return d;
+    },
+  )
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row, error } = await supabaseAdmin
+      .from("mq_voices")
+      .insert({
+        name: data.name.trim(),
+        description: `Importada de ${data.provider}`,
+        language: (data.language ?? "pt").slice(0, 5),
+        engine: data.provider,
+        provider: data.provider,
+        external_voice_id: data.externalVoiceId,
+        status: "ready",
+        sample_url: "",
+        created_by: context.userId,
+      })
+      .select("id, name, provider, external_voice_id, language")
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    return row;
   });
 
 export const mqCreateVoice = createServerFn({ method: "POST" })
@@ -175,13 +239,17 @@ export const mqCreateVoice = createServerFn({ method: "POST" })
       description?: string;
       language?: string;
       engine?: string;
+      provider?: "free" | "elevenlabs" | "cartesia";
+      seconds?: number;
       fileName: string;
       fileBase64: string;
       contentType: string;
     }) => {
       if (!d?.name?.trim()) throw new Error("Nome obrigatório");
-      if (!d?.fileBase64) throw new Error("Envie uma amostra de áudio");
+      if (!d?.fileBase64) throw new Error("Envie uma amostra de áudio da voz");
       if (d.fileBase64.length > 12_000_000) throw new Error("Amostra muito grande (máx. ~8MB)");
+      if (typeof d.seconds === "number" && d.seconds > 0 && d.seconds < 6)
+        throw new Error("Amostra muito curta: grave ao menos 6 segundos (ideal 15-60s)");
       return d;
     },
   )
@@ -189,6 +257,7 @@ export const mqCreateVoice = createServerFn({ method: "POST" })
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { b64ToBytes } = await import("./providers");
+    const provider = data.provider ?? "free";
     const bytes = b64ToBytes(data.fileBase64);
     const safe = data.fileName.replace(/[^\w.-]/g, "_");
     const path = `voices/${context.userId}/${Date.now()}-${safe}`;
@@ -199,17 +268,40 @@ export const mqCreateVoice = createServerFn({ method: "POST" })
     const signed = await supabaseAdmin.storage
       .from("nexus-media")
       .createSignedUrl(path, 60 * 60 * 24 * 365);
+
+    let externalVoiceId: string | null = null;
+    if (provider !== "free") {
+      const { bridgeCloneVoice } = await import("./bridge.server");
+      const res = await bridgeCloneVoice(provider, {
+        name: data.name.trim(),
+        description: data.description,
+        language: data.language ?? "pt",
+        bytes,
+        fileName: safe,
+        contentType: data.contentType || "audio/wav",
+      });
+      if (!res.ok || !res.externalVoiceId)
+        throw new Error(res.error ?? `Falha ao clonar em ${provider}`);
+      externalVoiceId = res.externalVoiceId;
+    }
+
     const { data: row, error } = await supabaseAdmin
       .from("mq_voices")
       .insert({
         name: data.name.trim(),
         description: data.description ?? null,
         language: (data.language ?? "pt").slice(0, 5),
-        engine: data.engine ?? "xtts",
+        engine: provider === "free" ? (data.engine ?? "xtts") : provider,
+        provider,
+        external_voice_id: externalVoiceId,
+        status: "ready",
+        sample_seconds: data.seconds ?? null,
         sample_url: signed.data?.signedUrl ?? "",
         created_by: context.userId,
       })
-      .select("id, name, description, sample_url, engine, language, created_at")
+      .select(
+        "id, name, description, sample_url, engine, language, provider, external_voice_id, status, sample_seconds, created_at",
+      )
       .maybeSingle();
     if (error) throw new Error(error.message);
     return row;
@@ -224,7 +316,58 @@ export const mqDeleteVoice = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: row } = await supabaseAdmin
+      .from("mq_voices")
+      .select("provider, external_voice_id")
+      .eq("id", data.id)
+      .maybeSingle();
+    if (row?.external_voice_id && (row.provider === "elevenlabs" || row.provider === "cartesia")) {
+      const { bridgeDeleteVoice } = await import("./bridge.server");
+      await bridgeDeleteVoice(row.provider, row.external_voice_id);
+    }
     const { error } = await supabaseAdmin.from("mq_voices").delete().eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
+
+/** Fala com uma voz clonada (usa a ponte premium quando a voz for de lá). */
+export const mqSpeakVoice = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { voiceId: string; text: string; language?: string }) => {
+    if (!d?.voiceId) throw new Error("Selecione uma voz clonada");
+    const text = (d.text ?? "").trim();
+    if (!text) throw new Error("Informe o texto");
+    if (text.length > 5000) throw new Error("Texto muito longo");
+    return { ...d, text };
+  })
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: voice, error } = await supabaseAdmin
+      .from("mq_voices")
+      .select("id, name, provider, external_voice_id, language, sample_url")
+      .eq("id", data.voiceId)
+      .maybeSingle();
+    if (error || !voice) throw new Error("Voz não encontrada");
+
+    const { isBridgeVoice, runBridgeSpeak } = await import("./bridge-run.server");
+    if (isBridgeVoice(voice))
+      return await runBridgeSpeak(supabaseAdmin, {
+        voice: voice as any,
+        text: data.text,
+        language: data.language,
+        source: "panel",
+        createdBy: context.userId,
+      });
+
+    const { runMedia } = await import("./router");
+    return await runMedia(supabaseAdmin, {
+      kind: "voice_clone",
+      text: data.text,
+      language: data.language ?? voice.language ?? "pt",
+      sampleUrl: voice.sample_url,
+      source: "panel",
+      createdBy: context.userId,
+    });
+  });
+
