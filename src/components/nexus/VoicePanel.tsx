@@ -107,18 +107,10 @@ export function VoicePanel() {
   });
 
   const speak = useMutation({
-    mutationFn: (clone: boolean) => {
-      const sample = voices.data?.find((v: any) => v.id === voiceId)?.sample_url;
-      return generate({
-        data: {
-          kind: clone ? "voice_clone" : "tts",
-          text,
-          voice: clone ? undefined : voice,
-          language,
-          sampleUrl: clone ? sample : undefined,
-        },
-      });
-    },
+    mutationFn: (clone: boolean) =>
+      clone
+        ? speakVoice({ data: { voiceId, text, language } })
+        : generate({ data: { kind: "tts", text, voice, language } }),
     onSuccess: (r: any) => {
       setResult(r);
       if (r.ok) toast.success(`Áudio gerado por ${r.model}`);
@@ -129,32 +121,92 @@ export function VoicePanel() {
     onError: (e: any) => toast.error(e?.message ?? "Erro"),
   });
 
+  const startRec = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const rec = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      rec.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunks, { type: rec.mimeType || "audio/webm" });
+        setRecorded(blob);
+        setSampleUrlLocal(URL.createObjectURL(blob));
+        if (fileRef.current) fileRef.current.value = "";
+        if (timerRef.current) window.clearInterval(timerRef.current);
+        setRecording(false);
+      };
+      recRef.current = rec;
+      rec.start();
+      setSeconds(0);
+      setRecording(true);
+      timerRef.current = window.setInterval(() => setSeconds((s) => s + 1), 1000);
+    } catch {
+      toast.error("Não foi possível acessar o microfone");
+    }
+  };
+  const stopRec = () => recRef.current?.stop();
+
   const addVoice = useMutation({
     mutationFn: async () => {
       const file = fileRef.current?.files?.[0];
-      if (!file) throw new Error("Selecione um arquivo de áudio (6-30s)");
-      const b64 = await fileToBase64(file);
+      const blob: Blob | null = recorded ?? file ?? null;
+      if (!blob) throw new Error("Grave ou envie a amostra da voz (15-60s)");
+      if (provider !== "free" && !bridge.data?.[provider])
+        throw new Error(`Configure a chave de API do ${provider} primeiro`);
+      const b64 = await blobToBase64(blob);
+      const fileName = file?.name ?? `gravacao-${Date.now()}.webm`;
       return createVoice({
         data: {
           name,
           description: desc,
           language,
-          engine: "xtts",
-          fileName: file.name,
+          provider,
+          engine: provider === "free" ? "xtts" : provider,
+          seconds: recorded ? seconds : undefined,
+          fileName,
           fileBase64: b64,
-          contentType: file.type || "audio/wav",
+          contentType: blob.type || "audio/wav",
         },
       });
     },
     onSuccess: () => {
-      toast.success("Voz clonada cadastrada");
+      toast.success(
+        provider === "free" ? "Voz cadastrada na fila gratuita" : `Voz clonada no ${provider}`,
+      );
       setName("");
       setDesc("");
+      setRecorded(null);
+      setSampleUrlLocal(null);
       if (fileRef.current) fileRef.current.value = "";
       voices.refetch();
     },
     onError: (e: any) => toast.error(e?.message ?? "Erro"),
   });
+
+  const remoteVoices = useMutation({
+    mutationFn: () => bridgeVoices({ data: { provider: importProvider } }),
+    onSuccess: (r: any) => {
+      if (!r.ok) return toast.error(r.error ?? "Falha ao listar vozes");
+      setRemoteList(r.voices ?? []);
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Erro"),
+  });
+
+  const importVoice = useMutation({
+    mutationFn: (d: {
+      provider: "elevenlabs" | "cartesia";
+      externalVoiceId: string;
+      name: string;
+      language?: string;
+    }) => importBridgeVoice({ data: d }),
+    onSuccess: () => {
+      toast.success("Voz importada");
+      voices.refetch();
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Erro"),
+  });
+
 
   const removeVoice = useMutation({
     mutationFn: (id: string) => deleteVoice({ data: { id } }),
