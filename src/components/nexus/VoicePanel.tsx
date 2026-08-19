@@ -374,15 +374,22 @@ export function VoicePanel() {
                       onChange={(e) => setProvider(e.target.value as any)}
                       className="rounded-md border border-border bg-background px-2 py-1"
                     >
-                      <option value="free">Gratuito (XTTS — fila de voz)</option>
+                      <option value="free">Gratuito (XTTS / Chatterbox — recomendado)</option>
                       <option value="elevenlabs">
-                        ElevenLabs {bridge.data?.elevenlabs ? "" : "(chave ausente)"}
+                        ElevenLabs {bridge.data?.elevenlabs ? "" : "(opcional — chave ausente)"}
                       </option>
                       <option value="cartesia">
-                        Cartesia {bridge.data?.cartesia ? "" : "(chave ausente)"}
+                        Cartesia {bridge.data?.cartesia ? "" : "(opcional — chave ausente)"}
                       </option>
                     </select>
                   </label>
+                  {provider === "free" && (
+                    <p className="text-[11px] text-muted-foreground">
+                      A clonagem gratuita usa os modelos <strong>XTTS v2</strong> e{" "}
+                      <strong>Chatterbox</strong> da fila de voz — nenhuma chave paga é necessária.
+                    </p>
+                  )}
+
                   {provider !== "free" && !bridge.data?.[provider] && (
                     <p className="text-[11px] text-destructive">
                       A chave de API do {provider} ainda não foi configurada neste projeto.
