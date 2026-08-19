@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
   Mic,
+  Square,
   Volume2,
   Users,
   RefreshCw,
@@ -20,13 +21,17 @@ import {
   Clock3,
 } from "lucide-react";
 import {
+  mqBridgeStatus,
+  mqBridgeVoices,
   mqCreateVoice,
   mqDeleteVoice,
   mqGenerate,
+  mqImportBridgeVoice,
   mqListJobs,
   mqListVoices,
   mqRefreshQueue,
   mqRotation,
+  mqSpeakVoice,
 } from "@/lib/nexus/media/media.functions";
 
 type Tab = "tts" | "clone" | "voices" | "rotation" | "jobs" | "api" | "tutorial";
