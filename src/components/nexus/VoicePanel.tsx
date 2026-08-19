@@ -72,13 +72,15 @@ function Copy({ value }: { value: string }) {
   );
 }
 
-async function fileToBase64(file: File): Promise<string> {
-  const buf = new Uint8Array(await file.arrayBuffer());
+async function blobToBase64(blob: Blob): Promise<string> {
+  const buf = new Uint8Array(await blob.arrayBuffer());
   let bin = "";
   for (let i = 0; i < buf.length; i += 8192)
     bin += String.fromCharCode(...buf.subarray(i, i + 8192));
   return btoa(bin);
 }
+
+type BridgeProviderOpt = "free" | "elevenlabs" | "cartesia";
 
 export function VoicePanel() {
   const [tab, setTab] = useState<Tab>("tts");
@@ -89,7 +91,16 @@ export function VoicePanel() {
   const [result, setResult] = useState<any>(null);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
+  const [provider, setProvider] = useState<BridgeProviderOpt>("free");
+  const [importProvider, setImportProvider] = useState<"elevenlabs" | "cartesia">("elevenlabs");
+  const [remoteList, setRemoteList] = useState<any[]>([]);
+  const [recorded, setRecorded] = useState<Blob | null>(null);
+  const [sampleUrlLocal, setSampleUrlLocal] = useState<string | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [seconds, setSeconds] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
+  const recRef = useRef<MediaRecorder | null>(null);
+  const timerRef = useRef<number | null>(null);
 
   const generate = useServerFn(mqGenerate);
   const listVoices = useServerFn(mqListVoices);
@@ -98,8 +109,14 @@ export function VoicePanel() {
   const rotation = useServerFn(mqRotation);
   const refreshQueue = useServerFn(mqRefreshQueue);
   const listJobs = useServerFn(mqListJobs);
+  const speakVoice = useServerFn(mqSpeakVoice);
+  const bridgeStatus = useServerFn(mqBridgeStatus);
+  const bridgeVoices = useServerFn(mqBridgeVoices);
+  const importBridgeVoice = useServerFn(mqImportBridgeVoice);
 
+  const bridge = useQuery({ queryKey: ["mq-bridge"], queryFn: () => bridgeStatus() });
   const voices = useQuery({ queryKey: ["mq-voices"], queryFn: () => listVoices() });
+
   const rot = useQuery({
     queryKey: ["mq-rotation", "voice"],
     queryFn: () => rotation({ data: { queue: "voice" } }),
