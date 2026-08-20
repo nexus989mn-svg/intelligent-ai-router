@@ -214,6 +214,74 @@ async function geminiGenerate(
   return { ok: true, bytes, mime };
 }
 
+// ------------------- POLLINATIONS (imagem, sem chave) -------------------
+async function pollinationsImage(model: string, input: MediaInput): Promise<MediaCallResult> {
+  const prompt = encodeURIComponent((input.prompt ?? "").slice(0, 1500));
+  const params = new URLSearchParams({
+    model,
+    width: String(input.width ?? 1024),
+    height: String(input.height ?? 1024),
+    nologo: "true",
+    seed: String(Math.floor(Math.random() * 1_000_000)),
+  });
+  const res = await req(`https://image.pollinations.ai/prompt/${prompt}?${params}`, {
+    method: "GET",
+    headers: { Accept: "image/*" },
+  });
+  if (!res.ok) return classify(res.status, await res.text().catch(() => ""));
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length < 1024)
+    return { ok: false, status: 502, errorCode: "unavailable", message: "Imagem vazia" };
+  return { ok: true, bytes, mime: res.headers.get("content-type") || "image/jpeg" };
+}
+
+// ------------------- GOOGLE TRANSLATE TTS (sem chave) -------------------
+function splitForGtts(text: string): string[] {
+  const words = text.replace(/\s+/g, " ").trim().split(" ");
+  const parts: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    if ((cur + " " + w).trim().length > 180) {
+      if (cur) parts.push(cur.trim());
+      cur = w;
+    } else cur = `${cur} ${w}`;
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts.slice(0, 40);
+}
+
+async function gttsSpeak(input: MediaInput): Promise<MediaCallResult> {
+  const text = (input.text ?? input.prompt ?? "").trim();
+  if (!text) return { ok: false, status: 400, errorCode: "bad_request", message: "Texto vazio" };
+  const lang = (input.language ?? "pt").slice(0, 5);
+  const chunks = splitForGtts(text);
+  const buffers: Uint8Array[] = [];
+  for (const [i, chunk] of chunks.entries()) {
+    const url =
+      `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=${encodeURIComponent(lang)}` +
+      `&total=${chunks.length}&idx=${i}&textlen=${chunk.length}&q=${encodeURIComponent(chunk)}`;
+    const res = await req(url, {
+      method: "GET",
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36",
+        Referer: "https://translate.google.com/",
+      },
+    });
+    if (!res.ok) return classify(res.status, await res.text().catch(() => ""));
+    buffers.push(new Uint8Array(await res.arrayBuffer()));
+  }
+  const total = buffers.reduce((a, b) => a + b.length, 0);
+  if (!total) return { ok: false, status: 502, errorCode: "unavailable", message: "Áudio vazio" };
+  const out = new Uint8Array(total);
+  let off = 0;
+  for (const b of buffers) {
+    out.set(b, off);
+    off += b.length;
+  }
+  return { ok: true, bytes: out, mime: "audio/mpeg" };
+}
+
 // ------------------------------ DEEPINFRA ------------------------------
 async function deepinfraInference(
   key: string,
