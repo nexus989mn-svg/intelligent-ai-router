@@ -148,6 +148,26 @@ export const MEDIA_MODELS: MediaModel[] = [
 
   // ---------------- TTS ----------------
   {
+    provider: "gemini",
+    kind: "tts",
+    model: "gemini-2.5-flash-preview-tts",
+    label: "Gemini 2.5 Flash TTS",
+    quality: 0.9,
+    speed: 0.8,
+    free: true,
+  },
+  {
+    provider: "gtts",
+    kind: "tts",
+    model: "translate-tts",
+    label: "Google TTS (sem chave)",
+    quality: 0.6,
+    speed: 0.98,
+    free: true,
+    keyless: true,
+    notes: "Fallback gratuito sem chave, ideal para textos curtos e avisos.",
+  },
+  {
     provider: "cloudflare",
     kind: "tts",
     model: "@cf/myshell-ai/melotts",
