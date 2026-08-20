@@ -185,15 +185,6 @@ export const MEDIA_MODELS: MediaModel[] = [
     speed: 0.9,
     free: true,
   },
-  {
-    provider: "gemini",
-    kind: "tts",
-    model: "gemini-2.5-flash-preview-tts",
-    label: "Gemini 2.5 Flash TTS",
-    quality: 0.9,
-    speed: 0.8,
-    free: true,
-  },
 
   // ---------------- CLONAGEM DE VOZ ----------------
   {
