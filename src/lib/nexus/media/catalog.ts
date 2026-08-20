@@ -16,11 +16,40 @@ export interface MediaModel {
   speed: number;
   /** free tier diário renovável */
   free: true;
+  /** provedor aberto: não precisa de chave/segredo */
+  keyless?: true;
   notes?: string;
 }
 
+/** Provedores gratuitos que funcionam sem nenhuma chave de API. */
+export const KEYLESS_PROVIDERS: Record<string, string> = {
+  pollinations: "https://image.pollinations.ai",
+  gtts: "https://translate.google.com",
+};
+
 export const MEDIA_MODELS: MediaModel[] = [
   // ---------------- IMAGEM ----------------
+  {
+    provider: "pollinations",
+    kind: "image",
+    model: "flux",
+    label: "FLUX (Pollinations — sem chave)",
+    quality: 0.88,
+    speed: 0.9,
+    free: true,
+    keyless: true,
+    notes: "Gratuito e ilimitado, não precisa de chave de API.",
+  },
+  {
+    provider: "pollinations",
+    kind: "image",
+    model: "turbo",
+    label: "Turbo SDXL (Pollinations — sem chave)",
+    quality: 0.76,
+    speed: 0.96,
+    free: true,
+    keyless: true,
+  },
   {
     provider: "cloudflare",
     kind: "image",
