@@ -345,10 +345,26 @@ export async function callMedia(
   m: MediaModel,
   input: MediaInput,
 ): Promise<MediaCallResult> {
+  const base = row.base_url?.replace(/\/$/, "") || "";
+
+  // Provedores abertos (sem chave): tentados primeiro, nunca exigem segredo.
+  try {
+    if (m.provider === "pollinations" && m.kind === "image")
+      return await pollinationsImage(m.model, input);
+    if (m.provider === "gtts" && m.kind === "tts") return await gttsSpeak(input);
+  } catch (e: any) {
+    const msg = String(e?.message ?? e);
+    return {
+      ok: false,
+      status: msg === "timeout" ? 408 : 0,
+      errorCode: msg === "timeout" ? "timeout" : "unavailable",
+      message: msg,
+    };
+  }
+
   const key = process.env[row.secret_name];
   if (!key)
     return { ok: false, status: 0, errorCode: "auth", message: `Segredo ${row.secret_name} ausente` };
-  const base = row.base_url?.replace(/\/$/, "") || "";
 
   try {
     if (m.provider === "cloudflare") {
