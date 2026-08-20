@@ -435,6 +435,7 @@ export type Database = {
       }
       mq_voices: {
         Row: {
+          api_token: string | null
           created_at: string
           created_by: string | null
           description: string | null
@@ -449,6 +450,7 @@ export type Database = {
           status: string
         }
         Insert: {
+          api_token?: string | null
           created_at?: string
           created_by?: string | null
           description?: string | null
@@ -463,6 +465,7 @@ export type Database = {
           status?: string
         }
         Update: {
+          api_token?: string | null
           created_at?: string
           created_by?: string | null
           description?: string | null
