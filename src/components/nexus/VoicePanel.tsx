@@ -564,6 +564,31 @@ export function VoicePanel() {
                 {v.description && <p className="mt-1 text-[11px] text-muted-foreground">{v.description}</p>}
                 <audio src={v.sample_url} controls className="mt-2 w-full" />
                 <p className="mt-1 text-[11px] text-muted-foreground">ID: {v.id}</p>
+                {v.api_token && (
+                  <div className="mt-2 rounded-md bg-muted/40 p-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-medium">Token da voz (n8n)</span>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(v.api_token);
+                          toast.success("Token copiado");
+                        }}
+                        className="ml-auto text-[11px] text-primary"
+                      >
+                        copiar
+                      </button>
+                    </div>
+                    <code className="mt-1 block break-all text-[10px] text-muted-foreground">
+                      {v.api_token}
+                    </code>
+                    <pre className="mt-2 overflow-x-auto text-[10px] leading-relaxed text-muted-foreground">
+{`POST ${typeof window !== "undefined" ? window.location.origin : ""}/api/public/v1/audio/speech
+Authorization: Bearer ${v.api_token}
+{ "input": "Olá do n8n!" }`}
+                    </pre>
+                  </div>
+                )}
+
               </li>
             ))}
             {!voices.data?.length && (
