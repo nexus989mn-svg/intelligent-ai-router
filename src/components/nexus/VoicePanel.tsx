@@ -290,14 +290,33 @@ export function VoicePanel() {
                 />
               </label>
               {tab === "tts" ? (
-                <label className="flex items-center gap-2">
-                  Voz
-                  <input
-                    value={voice}
-                    onChange={(e) => setVoice(e.target.value)}
-                    className="w-32 rounded-md border border-border bg-background px-2 py-1"
-                  />
-                </label>
+                <>
+                  <label className="flex items-center gap-2">
+                    Voz clonada
+                    <select
+                      value={voiceId}
+                      onChange={(e) => setVoiceId(e.target.value)}
+                      className="rounded-md border border-border bg-background px-2 py-1"
+                    >
+                      <option value="">nenhuma (modelo base)</option>
+                      {(voices.data ?? []).map((v: any) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {!voiceId && (
+                    <label className="flex items-center gap-2">
+                      Voz do modelo
+                      <input
+                        value={voice}
+                        onChange={(e) => setVoice(e.target.value)}
+                        className="w-32 rounded-md border border-border bg-background px-2 py-1"
+                      />
+                    </label>
+                  )}
+                </>
               ) : (
                 <label className="flex items-center gap-2">
                   Voz clonada
@@ -316,14 +335,21 @@ export function VoicePanel() {
                 </label>
               )}
             </div>
+            {tab === "tts" && (
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                Sem voz clonada a Nexus usa a fila circular de modelos gratuitos (Gemini TTS,
+                MeloTTS, Kokoro, Google TTS sem chave). Com voz clonada, fala com a sua voz.
+              </p>
+            )}
             <button
-              onClick={() => speak.mutate(tab === "clone")}
+              onClick={() => speak.mutate(tab === "clone" || (tab === "tts" && Boolean(voiceId)))}
               disabled={speak.isPending || !text.trim() || (tab === "clone" && !voiceId)}
               className="mt-3 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
             >
               {speak.isPending ? <Loader2 className="size-[14px] animate-spin" /> : <Volume2 className="size-[14px]" />}
               {speak.isPending ? "Gerando..." : "Gerar áudio"}
             </button>
+
           </Card>
 
           {result && (
@@ -538,6 +564,31 @@ export function VoicePanel() {
                 {v.description && <p className="mt-1 text-[11px] text-muted-foreground">{v.description}</p>}
                 <audio src={v.sample_url} controls className="mt-2 w-full" />
                 <p className="mt-1 text-[11px] text-muted-foreground">ID: {v.id}</p>
+                {v.api_token && (
+                  <div className="mt-2 rounded-md bg-muted/40 p-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-medium">Token da voz (n8n)</span>
+                      <button
+                        onClick={() => {
+                          navigator.clipboard.writeText(v.api_token);
+                          toast.success("Token copiado");
+                        }}
+                        className="ml-auto text-[11px] text-primary"
+                      >
+                        copiar
+                      </button>
+                    </div>
+                    <code className="mt-1 block break-all text-[10px] text-muted-foreground">
+                      {v.api_token}
+                    </code>
+                    <pre className="mt-2 overflow-x-auto text-[10px] leading-relaxed text-muted-foreground">
+{`POST ${typeof window !== "undefined" ? window.location.origin : ""}/api/public/v1/audio/speech
+Authorization: Bearer ${v.api_token}
+{ "input": "Olá do n8n!" }`}
+                    </pre>
+                  </div>
+                )}
+
               </li>
             ))}
             {!voices.data?.length && (

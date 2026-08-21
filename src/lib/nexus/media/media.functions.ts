@@ -162,7 +162,8 @@ export const mqListVoices = createServerFn({ method: "GET" })
     const { data, error } = await context.supabase
       .from("mq_voices")
       .select(
-        "id, name, description, sample_url, engine, language, provider, external_voice_id, status, sample_seconds, created_at",
+        "id, name, description, sample_url, engine, language, provider, external_voice_id, status, sample_seconds, api_token, created_at",
+
       )
       .order("created_at", { ascending: false });
     if (error) throw new Error(error.message);

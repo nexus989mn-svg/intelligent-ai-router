@@ -1,7 +1,7 @@
 // Media Queue — roteador com fila circular própria (imagem/vídeo e voz/TTS).
 // Server-only. Não altera o Gateway (fila principal) nem a Project Queue.
 import type { ProviderRow } from "../adapters";
-import { MEDIA_MODELS, queueOf, type MediaKind } from "./catalog";
+import { KEYLESS_PROVIDERS, MEDIA_MODELS, queueOf, type MediaKind } from "./catalog";
 import { callMedia, type MediaInput } from "./providers";
 import {
   catalogModel,
@@ -70,8 +70,19 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
       secret_name: p.secret_name,
     });
   }
+  // Provedores abertos (sem chave) estão SEMPRE disponíveis — não dependem
+  // de cadastro na tabela providers nem de segredo.
+  for (const [slug, base] of Object.entries(KEYLESS_PROVIDERS)) {
+    map.set(slug, {
+      slug,
+      base_url: base,
+      default_model: null,
+      secret_name: `__KEYLESS_${slug.toUpperCase()}`,
+    } as ProviderRow);
+  }
   return map;
 }
+
 
 async function bumpStats(
   admin: any,
@@ -172,10 +183,31 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
     ).map((m) => state.entries[keyOf(m.provider, m.model)]!).filter(Boolean);
     candidates = all.slice(0, maxAttempts);
   }
+  // Último recurso: modelos sem chave nunca esgotam — sempre no fim da fila.
+  const keylessFallback = MEDIA_MODELS.filter(
+    (m) => m.kind === input.kind && KEYLESS_PROVIDERS[m.provider],
+  )
+    .map((m) => state.entries[keyOf(m.provider, m.model)])
+    .filter((e): e is NonNullable<typeof e> => Boolean(e))
+    .filter((e) => !candidates.some((c) => c.key === e.key));
+  candidates = [...candidates, ...keylessFallback];
+
+  // Clonagem sem modelo disponível: em vez de falhar o fluxo do n8n, fala o
+  // mesmo texto pela fila de TTS gratuita (áudio entregue, voz genérica).
+  if (candidates.length === 0 && input.kind === "voice_clone") {
+    const ttsKeyless = MEDIA_MODELS.filter(
+      (m) => m.kind === "tts" && providers.has(m.provider),
+    )
+      .map((m) => state.entries[keyOf(m.provider, m.model)])
+      .filter((e): e is NonNullable<typeof e> => Boolean(e));
+    candidates = ttsKeyless.slice(0, maxAttempts);
+  }
+
   if (candidates.length === 0)
     return await fail(
       `Nenhum modelo gratuito de ${input.kind} disponível nos provedores ativos`,
     );
+
 
   for (const entry of candidates) {
     const cat = catalogModel(entry.key);
