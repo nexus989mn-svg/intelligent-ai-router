@@ -23,6 +23,27 @@ export const Route = createFileRoute("/api/public/v1/audio/speech")({
         } catch {
           /* tratado abaixo */
         }
+
+        // Token próprio por voz: Authorization: Bearer <api_token da voz>.
+        // Quando bate, a voz clonada é usada automaticamente.
+        const bearer = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+        let headers = request.headers;
+        if (bearer && bearer !== process.env.NEXUS_GATEWAY_TOKEN) {
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const { data: voice } = await supabaseAdmin
+            .from("mq_voices")
+            .select("id")
+            .eq("api_token", bearer)
+            .maybeSingle();
+          if (voice) {
+            body = { ...body, voice_id: voice.id, clone: true };
+            const h = new Headers(request.headers);
+            if (process.env.NEXUS_GATEWAY_TOKEN)
+              h.set("authorization", `Bearer ${process.env.NEXUS_GATEWAY_TOKEN}`);
+            headers = h;
+          }
+        }
+
         const wantsClone =
           body?.clone === true ||
           Boolean(body?.voice_id) ||
@@ -30,11 +51,12 @@ export const Route = createFileRoute("/api/public/v1/audio/speech")({
           String(body?.model ?? "").includes("clone");
         const clone = new Request(request.url, {
           method: "POST",
-          headers: request.headers,
-          body: raw,
+          headers,
+          body: JSON.stringify(body),
         });
         return handleMediaRequest(clone, wantsClone ? "voice_clone" : "tts");
       },
+
     },
   },
 });
