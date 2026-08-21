@@ -183,6 +183,15 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
     ).map((m) => state.entries[keyOf(m.provider, m.model)]!).filter(Boolean);
     candidates = all.slice(0, maxAttempts);
   }
+  // Último recurso: modelos sem chave nunca esgotam — sempre no fim da fila.
+  const keylessFallback = MEDIA_MODELS.filter(
+    (m) => m.kind === input.kind && KEYLESS_PROVIDERS[m.provider],
+  )
+    .map((m) => state.entries[keyOf(m.provider, m.model)])
+    .filter((e): e is NonNullable<typeof e> => Boolean(e))
+    .filter((e) => !candidates.some((c) => c.key === e.key));
+  candidates = [...candidates, ...keylessFallback];
+
   if (candidates.length === 0)
     return await fail(
       `Nenhum modelo gratuito de ${input.kind} disponível nos provedores ativos`,
