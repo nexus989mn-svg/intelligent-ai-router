@@ -70,8 +70,19 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
       secret_name: p.secret_name,
     });
   }
+  // Provedores abertos (sem chave) estão SEMPRE disponíveis — não dependem
+  // de cadastro na tabela providers nem de segredo.
+  for (const [slug, base] of Object.entries(KEYLESS_PROVIDERS)) {
+    map.set(slug, {
+      slug,
+      base_url: base,
+      default_model: null,
+      secret_name: `__KEYLESS_${slug.toUpperCase()}`,
+    } as ProviderRow);
+  }
   return map;
 }
+
 
 async function bumpStats(
   admin: any,
