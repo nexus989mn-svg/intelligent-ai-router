@@ -290,14 +290,33 @@ export function VoicePanel() {
                 />
               </label>
               {tab === "tts" ? (
-                <label className="flex items-center gap-2">
-                  Voz
-                  <input
-                    value={voice}
-                    onChange={(e) => setVoice(e.target.value)}
-                    className="w-32 rounded-md border border-border bg-background px-2 py-1"
-                  />
-                </label>
+                <>
+                  <label className="flex items-center gap-2">
+                    Voz clonada
+                    <select
+                      value={voiceId}
+                      onChange={(e) => setVoiceId(e.target.value)}
+                      className="rounded-md border border-border bg-background px-2 py-1"
+                    >
+                      <option value="">nenhuma (modelo base)</option>
+                      {(voices.data ?? []).map((v: any) => (
+                        <option key={v.id} value={v.id}>
+                          {v.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {!voiceId && (
+                    <label className="flex items-center gap-2">
+                      Voz do modelo
+                      <input
+                        value={voice}
+                        onChange={(e) => setVoice(e.target.value)}
+                        className="w-32 rounded-md border border-border bg-background px-2 py-1"
+                      />
+                    </label>
+                  )}
+                </>
               ) : (
                 <label className="flex items-center gap-2">
                   Voz clonada
@@ -316,14 +335,21 @@ export function VoicePanel() {
                 </label>
               )}
             </div>
+            {tab === "tts" && (
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                Sem voz clonada a Nexus usa a fila circular de modelos gratuitos (Gemini TTS,
+                MeloTTS, Kokoro, Google TTS sem chave). Com voz clonada, fala com a sua voz.
+              </p>
+            )}
             <button
-              onClick={() => speak.mutate(tab === "clone")}
+              onClick={() => speak.mutate(tab === "clone" || (tab === "tts" && Boolean(voiceId)))}
               disabled={speak.isPending || !text.trim() || (tab === "clone" && !voiceId)}
               className="mt-3 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
             >
               {speak.isPending ? <Loader2 className="size-[14px] animate-spin" /> : <Volume2 className="size-[14px]" />}
               {speak.isPending ? "Gerando..." : "Gerar áudio"}
             </button>
+
           </Card>
 
           {result && (
