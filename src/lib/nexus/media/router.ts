@@ -192,10 +192,22 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
     .filter((e) => !candidates.some((c) => c.key === e.key));
   candidates = [...candidates, ...keylessFallback];
 
+  // Clonagem sem modelo disponível: em vez de falhar o fluxo do n8n, fala o
+  // mesmo texto pela fila de TTS gratuita (áudio entregue, voz genérica).
+  if (candidates.length === 0 && input.kind === "voice_clone") {
+    const ttsKeyless = MEDIA_MODELS.filter(
+      (m) => m.kind === "tts" && providers.has(m.provider),
+    )
+      .map((m) => state.entries[keyOf(m.provider, m.model)])
+      .filter((e): e is NonNullable<typeof e> => Boolean(e));
+    candidates = ttsKeyless.slice(0, maxAttempts);
+  }
+
   if (candidates.length === 0)
     return await fail(
       `Nenhum modelo gratuito de ${input.kind} disponível nos provedores ativos`,
     );
+
 
   for (const entry of candidates) {
     const cat = catalogModel(entry.key);
