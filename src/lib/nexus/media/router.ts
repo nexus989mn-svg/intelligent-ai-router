@@ -1,7 +1,7 @@
 // Media Queue — roteador com fila circular própria (imagem/vídeo e voz/TTS).
 // Server-only. Não altera o Gateway (fila principal) nem a Project Queue.
 import type { ProviderRow } from "../adapters";
-import { MEDIA_MODELS, queueOf, type MediaKind } from "./catalog";
+import { KEYLESS_PROVIDERS, MEDIA_MODELS, queueOf, type MediaKind } from "./catalog";
 import { callMedia, type MediaInput } from "./providers";
 import {
   catalogModel,
