@@ -316,6 +316,287 @@ export type Database = {
         }
         Relationships: []
       }
+      executor_companies: {
+        Row: {
+          callback_secret_name: string | null
+          callback_url: string | null
+          created_at: string
+          enabled: boolean
+          id: string
+          max_concurrent_browsers: number
+          name: string
+          slug: string | null
+          updated_at: string
+        }
+        Insert: {
+          callback_secret_name?: string | null
+          callback_url?: string | null
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          max_concurrent_browsers?: number
+          name: string
+          slug?: string | null
+          updated_at?: string
+        }
+        Update: {
+          callback_secret_name?: string | null
+          callback_url?: string | null
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          max_concurrent_browsers?: number
+          name?: string
+          slug?: string | null
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      executor_company_users: {
+        Row: {
+          company_id: string
+          created_at: string
+          id: string
+          user_id: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          id?: string
+          user_id: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "executor_company_users_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "executor_companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      executor_logs: {
+        Row: {
+          action: string | null
+          created_at: string
+          id: string
+          level: string
+          message: string
+          metadata: Json | null
+          task_id: string
+        }
+        Insert: {
+          action?: string | null
+          created_at?: string
+          id?: string
+          level?: string
+          message: string
+          metadata?: Json | null
+          task_id: string
+        }
+        Update: {
+          action?: string | null
+          created_at?: string
+          id?: string
+          level?: string
+          message?: string
+          metadata?: Json | null
+          task_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "executor_logs_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "executor_tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      executor_screenshots: {
+        Row: {
+          created_at: string
+          id: string
+          label: string | null
+          storage_path: string
+          task_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          label?: string | null
+          storage_path: string
+          task_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          label?: string | null
+          storage_path?: string
+          task_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "executor_screenshots_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "executor_tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      executor_tasks: {
+        Row: {
+          action: string
+          attempts: number
+          browser_session_id: string | null
+          callback_url: string | null
+          company_id: string
+          completed_at: string | null
+          conversation_id: string | null
+          created_at: string
+          current_action: string | null
+          current_url: string | null
+          customer_data: Json
+          error: string | null
+          evidence: Json | null
+          id: string
+          instructions: string | null
+          live_url: string | null
+          plan: Json
+          requested_date: string | null
+          requested_time: string | null
+          result: Json | null
+          service: string | null
+          started_at: string | null
+          status: string
+          updated_at: string
+          url: string
+          website_id: string
+        }
+        Insert: {
+          action?: string
+          attempts?: number
+          browser_session_id?: string | null
+          callback_url?: string | null
+          company_id: string
+          completed_at?: string | null
+          conversation_id?: string | null
+          created_at?: string
+          current_action?: string | null
+          current_url?: string | null
+          customer_data?: Json
+          error?: string | null
+          evidence?: Json | null
+          id?: string
+          instructions?: string | null
+          live_url?: string | null
+          plan?: Json
+          requested_date?: string | null
+          requested_time?: string | null
+          result?: Json | null
+          service?: string | null
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          url: string
+          website_id: string
+        }
+        Update: {
+          action?: string
+          attempts?: number
+          browser_session_id?: string | null
+          callback_url?: string | null
+          company_id?: string
+          completed_at?: string | null
+          conversation_id?: string | null
+          created_at?: string
+          current_action?: string | null
+          current_url?: string | null
+          customer_data?: Json
+          error?: string | null
+          evidence?: Json | null
+          id?: string
+          instructions?: string | null
+          live_url?: string | null
+          plan?: Json
+          requested_date?: string | null
+          requested_time?: string | null
+          result?: Json | null
+          service?: string | null
+          started_at?: string | null
+          status?: string
+          updated_at?: string
+          url?: string
+          website_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "executor_tasks_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "executor_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "executor_tasks_website_id_fkey"
+            columns: ["website_id"]
+            isOneToOne: false
+            referencedRelation: "executor_websites"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      executor_websites: {
+        Row: {
+          company_id: string
+          created_at: string
+          enabled: boolean
+          hints: Json
+          id: string
+          label: string
+          platform: string | null
+          updated_at: string
+          url: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          enabled?: boolean
+          hints?: Json
+          id?: string
+          label: string
+          platform?: string | null
+          updated_at?: string
+          url: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          enabled?: boolean
+          hints?: Json
+          id?: string
+          label?: string
+          platform?: string | null
+          updated_at?: string
+          url?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "executor_websites_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "executor_companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       mq_jobs: {
         Row: {
           attempts: number
@@ -1293,6 +1574,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      executor_is_member: { Args: { _company: string }; Returns: boolean }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
