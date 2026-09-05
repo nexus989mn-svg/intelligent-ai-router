@@ -1,0 +1,350 @@
+// Nexus Executor — lógica de servidor (server-only).
+// Cria/gerencia tarefas, valida multiempresa, despacha para o runner no VPS
+// e aceita callbacks do runner (status, logs, screenshots).
+import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { buildPlan, requiredCustomerFields } from "./planner";
+import { CreateTaskInput, normalizePhone } from "./validation";
+import { TERMINAL_STATUSES, type ExecutorStatus, type TaskContext } from "./types";
+
+const SHOTS_BUCKET = "executor-shots";
+export const MAX_CONCURRENCY_DEFAULT = 3;
+
+export function runnerConfig() {
+  return {
+    url: (process.env.NEXUS_RUNNER_URL || "").replace(/\/+$/, ""),
+    token: process.env.NEXUS_RUNNER_TOKEN || "",
+  };
+}
+
+export function apiKeyOk(request: Request) {
+  const key = process.env.EXECUTOR_API_KEY;
+  if (!key) return false;
+  const auth = request.headers.get("authorization") || "";
+  const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  const header = request.headers.get("x-api-key")?.trim() || "";
+  return bearer === key || header === key;
+}
+
+export function runnerAuthOk(request: Request) {
+  const { token } = runnerConfig();
+  if (!token) return false;
+  const auth = request.headers.get("authorization") || "";
+  return auth === `Bearer ${token}`;
+}
+
+export async function log(taskId: string, level: string, message: string, action?: string | null, metadata?: unknown) {
+  await supabaseAdmin.from("executor_logs").insert({
+    task_id: taskId,
+    level,
+    message: message.slice(0, 4000),
+    action: action ?? null,
+    metadata: (metadata ?? null) as never,
+  });
+}
+
+/** Empresa habilitada + site cadastrado e habilitado. URL nunca vem do cliente. */
+export async function resolveTarget(input: CreateTaskInput) {
+  const { data: company, error: cErr } = await supabaseAdmin
+    .from("executor_companies")
+    .select("id, name, enabled, max_concurrent_browsers, callback_url")
+    .eq("id", input.company_id)
+    .maybeSingle();
+  if (cErr) throw new Error(cErr.message);
+  if (!company) throw new Error("company_not_found");
+  if (!company.enabled) throw new Error("company_disabled");
+
+  let q = supabaseAdmin
+    .from("executor_websites")
+    .select("id, url, label, hints, enabled, company_id")
+    .eq("company_id", company.id)
+    .eq("enabled", true);
+  if (input.website_id) q = q.eq("id", input.website_id);
+  const { data: sites, error: wErr } = await q.order("created_at", { ascending: true }).limit(1);
+  if (wErr) throw new Error(wErr.message);
+  const website = sites?.[0];
+  if (!website) throw new Error("website_not_found");
+
+  return { company, website };
+}
+
+export async function createTask(input: CreateTaskInput) {
+  const { company, website } = await resolveTarget(input);
+
+  const customer = {
+    ...input.customer,
+    ...(input.customer?.phone ? { phone: normalizePhone(input.customer.phone) } : {}),
+  };
+
+  const missing = requiredCustomerFields(input.action).filter((f) => !customer[f as keyof typeof customer]);
+
+  const ctx: TaskContext = {
+    action: input.action,
+    url: website.url,
+    service: input.service ?? null,
+    date: input.date ?? null,
+    time: input.time ?? null,
+    customer,
+    instructions: input.instructions ?? null,
+    hints: (website.hints as Record<string, unknown>) ?? {},
+  };
+  const plan = buildPlan(ctx);
+
+  const status: ExecutorStatus = missing.length ? "needs_customer" : "queued";
+
+  const { data: task, error } = await supabaseAdmin
+    .from("executor_tasks")
+    .insert({
+      company_id: company.id,
+      website_id: website.id,
+      action: input.action,
+      url: website.url,
+      service: input.service ?? null,
+      requested_date: input.date ?? null,
+      requested_time: input.time ?? null,
+      customer_data: customer as never,
+      instructions: input.instructions ?? null,
+      callback_url: input.callback_url ?? company.callback_url ?? null,
+      conversation_id: input.conversation_id ?? null,
+      plan: plan as never,
+      status,
+      evidence: missing.length ? ({ missingFields: missing } as never) : null,
+    })
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+
+  await log(task.id, "info", missing.length
+    ? `Tarefa criada aguardando dados do cliente: ${missing.join(", ")}`
+    : `Tarefa criada (${input.action}) para ${website.label}`, "create");
+
+  if (status === "queued") await tryDispatch(task.id);
+  return task;
+}
+
+/** Conta tarefas ativas da empresa (limite de navegadores simultâneos). */
+async function activeCount(companyId: string) {
+  const { count } = await supabaseAdmin
+    .from("executor_tasks")
+    .select("id", { count: "exact", head: true })
+    .eq("company_id", companyId)
+    .in("status", ["starting", "running", "waiting"]);
+  return count ?? 0;
+}
+
+/**
+ * Push para o runner. Se o runner estiver offline, a tarefa permanece em `queued`
+ * e será buscada pelo próprio runner via /claim (modelo pull).
+ */
+export async function tryDispatch(taskId: string) {
+  const { data: task } = await supabaseAdmin.from("executor_tasks").select("*").eq("id", taskId).maybeSingle();
+  if (!task || task.status !== "queued") return { dispatched: false, reason: "not_queued" };
+
+  const { data: company } = await supabaseAdmin
+    .from("executor_companies")
+    .select("max_concurrent_browsers")
+    .eq("id", task.company_id)
+    .maybeSingle();
+  const limit = company?.max_concurrent_browsers ?? MAX_CONCURRENCY_DEFAULT;
+  if ((await activeCount(task.company_id)) >= limit) {
+    await log(taskId, "info", `Aguardando vaga na fila (limite ${limit} navegadores)`, "queue");
+    return { dispatched: false, reason: "concurrency_limit" };
+  }
+
+  const { url, token } = runnerConfig();
+  if (!url) {
+    await log(taskId, "warn", "NEXUS_RUNNER_URL não configurado — aguardando runner buscar a tarefa (pull).", "dispatch");
+    return { dispatched: false, reason: "no_runner_url" };
+  }
+
+  try {
+    const res = await fetch(`${url}/executor/tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ task }),
+    });
+    if (!res.ok) throw new Error(`runner ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    await supabaseAdmin
+      .from("executor_tasks")
+      .update({ status: "starting", started_at: new Date().toISOString(), attempts: (task.attempts ?? 0) + 1 })
+      .eq("id", taskId);
+    await log(taskId, "info", "Tarefa enviada ao runner", "dispatch");
+    return { dispatched: true };
+  } catch (e) {
+    await log(taskId, "warn", `Falha ao enviar ao runner: ${String((e as Error).message)} — ficará na fila para pull.`, "dispatch");
+    return { dispatched: false, reason: "runner_unreachable" };
+  }
+}
+
+/** Runner busca a próxima tarefa disponível respeitando o limite por empresa. */
+export async function claimNext(limitTasks = 1) {
+  const { data: queued } = await supabaseAdmin
+    .from("executor_tasks")
+    .select("*")
+    .eq("status", "queued")
+    .order("created_at", { ascending: true })
+    .limit(20);
+  const claimed: unknown[] = [];
+  for (const task of queued ?? []) {
+    if (claimed.length >= limitTasks) break;
+    const { data: company } = await supabaseAdmin
+      .from("executor_companies")
+      .select("max_concurrent_browsers, enabled")
+      .eq("id", task.company_id)
+      .maybeSingle();
+    if (!company?.enabled) continue;
+    if ((await activeCount(task.company_id)) >= (company.max_concurrent_browsers ?? MAX_CONCURRENCY_DEFAULT)) continue;
+    const { data: upd } = await supabaseAdmin
+      .from("executor_tasks")
+      .update({ status: "starting", started_at: new Date().toISOString(), attempts: (task.attempts ?? 0) + 1 })
+      .eq("id", task.id)
+      .eq("status", "queued")
+      .select("*")
+      .maybeSingle();
+    if (upd) {
+      claimed.push(upd);
+      await log(task.id, "info", "Tarefa reivindicada pelo runner", "claim");
+    }
+  }
+  return claimed;
+}
+
+export async function applyCallback(taskId: string, patch: Record<string, unknown>) {
+  const update: Record<string, unknown> = {};
+  for (const k of ["current_action", "current_url", "live_url", "browser_session_id", "evidence", "result", "error"]) {
+    if (patch[k] !== undefined) update[k] = patch[k];
+  }
+  const status = patch.status as ExecutorStatus | undefined;
+  if (status) {
+    update.status = status;
+    if (status === "running" && !update.started_at) update.started_at = new Date().toISOString();
+    if (TERMINAL_STATUSES.includes(status)) update.completed_at = new Date().toISOString();
+  }
+  const { data, error } = await supabaseAdmin
+    .from("executor_tasks")
+    .update(update as never)
+    .eq("id", taskId)
+    .select("*")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("task_not_found");
+
+  if (status) await log(taskId, status === "failed" ? "error" : "info", `Status: ${status}`, "status", patch.evidence ?? null);
+
+  if (status && TERMINAL_STATUSES.includes(status)) {
+    await notifyCustomerCallback(data);
+    // libera a fila da empresa
+    const { data: next } = await supabaseAdmin
+      .from("executor_tasks")
+      .select("id")
+      .eq("company_id", data.company_id)
+      .eq("status", "queued")
+      .order("created_at", { ascending: true })
+      .limit(1);
+    if (next?.[0]) await tryDispatch(next[0].id);
+  }
+  return data;
+}
+
+async function notifyCustomerCallback(task: { id: string; callback_url: string | null; status: string; action: string; evidence: unknown; result: unknown; company_id: string; conversation_id: string | null }) {
+  if (!task.callback_url) return;
+  try {
+    await fetch(task.callback_url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        task_id: task.id,
+        company_id: task.company_id,
+        conversation_id: task.conversation_id,
+        action: task.action,
+        status: task.status,
+        evidence: task.evidence,
+        result: task.result,
+      }),
+    });
+  } catch (e) {
+    await log(task.id, "warn", `Callback do cliente falhou: ${String((e as Error).message)}`, "callback");
+  }
+}
+
+export async function saveScreenshot(taskId: string, label: string | null, base64: string) {
+  const clean = base64.replace(/^data:[^,]+,/, "");
+  const bytes = Uint8Array.from(atob(clean), (c) => c.charCodeAt(0));
+  const path = `${taskId}/${Date.now()}-${(label || "shot").replace(/[^a-z0-9_-]/gi, "")}.png`;
+  const up = await supabaseAdmin.storage.from(SHOTS_BUCKET).upload(path, bytes, {
+    contentType: "image/png",
+    upsert: false,
+  });
+  if (up.error) throw new Error(up.error.message);
+  const { error } = await supabaseAdmin.from("executor_screenshots").insert({ task_id: taskId, label, storage_path: path });
+  if (error) throw new Error(error.message);
+  return { storage_path: path };
+}
+
+export async function signedScreenshotUrl(path: string, expires = 3600) {
+  const { data, error } = await supabaseAdmin.storage.from(SHOTS_BUCKET).createSignedUrl(path, expires);
+  if (error) throw new Error(error.message);
+  return data.signedUrl;
+}
+
+export async function getTaskDetail(taskId: string) {
+  const { data: task, error } = await supabaseAdmin.from("executor_tasks").select("*").eq("id", taskId).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!task) return null;
+  const [{ data: logs }, { data: shots }] = await Promise.all([
+    supabaseAdmin.from("executor_logs").select("*").eq("task_id", taskId).order("created_at", { ascending: true }).limit(500),
+    supabaseAdmin.from("executor_screenshots").select("*").eq("task_id", taskId).order("created_at", { ascending: true }).limit(50),
+  ]);
+  const screenshots = await Promise.all(
+    (shots ?? []).map(async (s) => ({ ...s, url: await signedScreenshotUrl(s.storage_path).catch(() => null) })),
+  );
+  return { task, logs: logs ?? [], screenshots };
+}
+
+export async function cancelTask(taskId: string) {
+  const { data: task } = await supabaseAdmin.from("executor_tasks").select("*").eq("id", taskId).maybeSingle();
+  if (!task) throw new Error("task_not_found");
+  if (TERMINAL_STATUSES.includes(task.status as ExecutorStatus)) return task;
+  const { url, token } = runnerConfig();
+  if (url) {
+    await fetch(`${url}/executor/tasks/${taskId}/cancel`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => null);
+  }
+  return await applyCallback(taskId, { status: "cancelled", current_action: "cancelado pelo operador" });
+}
+
+export async function retryTask(taskId: string) {
+  const { data: task } = await supabaseAdmin.from("executor_tasks").select("*").eq("id", taskId).maybeSingle();
+  if (!task) throw new Error("task_not_found");
+  const { data: upd, error } = await supabaseAdmin
+    .from("executor_tasks")
+    .update({ status: "queued", error: null, completed_at: null, current_action: null })
+    .eq("id", taskId)
+    .select("*")
+    .single();
+  if (error) throw new Error(error.message);
+  await log(taskId, "info", "Tarefa recolocada na fila", "retry");
+  await tryDispatch(taskId);
+  return upd;
+}
+
+export async function listTasks(params: { company_id?: string; status?: string; limit?: number }) {
+  let q = supabaseAdmin.from("executor_tasks").select("*").order("created_at", { ascending: false }).limit(Math.min(params.limit ?? 50, 200));
+  if (params.company_id) q = q.eq("company_id", params.company_id);
+  if (params.status) q = q.in("status", params.status.split(","));
+  const { data, error } = await q;
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+export async function runnerHealth() {
+  const { url, token } = runnerConfig();
+  if (!url) return { configured: false, online: false };
+  try {
+    const res = await fetch(`${url}/healthz`, { headers: { Authorization: `Bearer ${token}` } });
+    return { configured: true, online: res.ok, version: res.ok ? await res.json().catch(() => null) : null };
+  } catch {
+    return { configured: true, online: false };
+  }
+}
