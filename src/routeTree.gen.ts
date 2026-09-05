@@ -16,6 +16,7 @@ import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as ApiPublicV1ModelsRouteImport } from './routes/api/public/v1/models'
 import { Route as ApiPublicV1MissionsRouteImport } from './routes/api/public/v1/missions'
+import { Route as ApiPublicExecutorSplatRouteImport } from './routes/api/public/executor/$'
 import { Route as ApiPublicV1VideosGenerationsRouteImport } from './routes/api/public/v1/videos.generations'
 import { Route as ApiPublicV1SmartModelsRouteImport } from './routes/api/public/v1/smart/models'
 import { Route as ApiPublicV1MediaModelsRouteImport } from './routes/api/public/v1/media/models'
@@ -58,6 +59,11 @@ const ApiPublicV1ModelsRoute = ApiPublicV1ModelsRouteImport.update({
 const ApiPublicV1MissionsRoute = ApiPublicV1MissionsRouteImport.update({
   id: '/api/public/v1/missions',
   path: '/api/public/v1/missions',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicExecutorSplatRoute = ApiPublicExecutorSplatRouteImport.update({
+  id: '/api/public/executor/$',
+  path: '/api/public/executor/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicV1VideosGenerationsRoute =
@@ -117,6 +123,7 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/admin/': typeof AuthenticatedAdminIndexRoute
+  '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/audio/speech': typeof ApiPublicV1AudioSpeechRoute
@@ -133,6 +140,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
+  '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/audio/speech': typeof ApiPublicV1AudioSpeechRoute
@@ -152,6 +160,7 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
+  '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/audio/speech': typeof ApiPublicV1AudioSpeechRoute
@@ -171,6 +180,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/admin'
     | '/admin/'
+    | '/api/public/executor/$'
     | '/api/public/v1/missions'
     | '/api/public/v1/models'
     | '/api/public/v1/audio/speech'
@@ -187,6 +197,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/admin'
+    | '/api/public/executor/$'
     | '/api/public/v1/missions'
     | '/api/public/v1/models'
     | '/api/public/v1/audio/speech'
@@ -205,6 +216,7 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_authenticated/admin'
     | '/_authenticated/admin/'
+    | '/api/public/executor/$'
     | '/api/public/v1/missions'
     | '/api/public/v1/models'
     | '/api/public/v1/audio/speech'
@@ -222,6 +234,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  ApiPublicExecutorSplatRoute: typeof ApiPublicExecutorSplatRoute
   ApiPublicV1MissionsRoute: typeof ApiPublicV1MissionsRoute
   ApiPublicV1ModelsRoute: typeof ApiPublicV1ModelsRoute
   ApiPublicV1AudioSpeechRoute: typeof ApiPublicV1AudioSpeechRoute
@@ -284,6 +297,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/v1/missions'
       fullPath: '/api/public/v1/missions'
       preLoaderRoute: typeof ApiPublicV1MissionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/executor/$': {
+      id: '/api/public/executor/$'
+      path: '/api/public/executor/$'
+      fullPath: '/api/public/executor/$'
+      preLoaderRoute: typeof ApiPublicExecutorSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/v1/videos/generations': {
@@ -381,6 +401,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  ApiPublicExecutorSplatRoute: ApiPublicExecutorSplatRoute,
   ApiPublicV1MissionsRoute: ApiPublicV1MissionsRoute,
   ApiPublicV1ModelsRoute: ApiPublicV1ModelsRoute,
   ApiPublicV1AudioSpeechRoute: ApiPublicV1AudioSpeechRoute,
