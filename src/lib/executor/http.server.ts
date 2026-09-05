@@ -1,0 +1,114 @@
+// Nexus Executor — handler HTTP compartilhado por /api/executor/* e /api/public/executor/*.
+import {
+  apiKeyOk, applyCallback, cancelTask, claimNext, createTask, getTaskDetail,
+  listTasks, log, retryTask, runnerAuthOk, runnerHealth, saveScreenshot,
+} from "./api.server";
+import { CallbackSchema, CreateTaskSchema, LogSchema, ScreenshotSchema } from "./validation";
+
+export const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, x-api-key",
+};
+
+export function json(data: unknown, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { "Content-Type": "application/json", "Cache-Control": "no-store", ...CORS },
+  });
+}
+
+async function body(request: Request) {
+  return (await request.json().catch(() => ({}))) as Record<string, unknown>;
+}
+
+/** splat: "tasks", "tasks/<id>", "tasks/<id>/cancel", "claim", "health" ... */
+export async function handleExecutorRequest(request: Request, splat: string) {
+  const parts = (splat || "").split("/").filter(Boolean);
+  const method = request.method.toUpperCase();
+
+  if (method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+
+  const client = apiKeyOk(request);
+  const runner = runnerAuthOk(request);
+  if (!client && !runner) return json({ error: "unauthorized" }, 401);
+
+  try {
+    // GET /health
+    if (parts[0] === "health" && method === "GET") {
+      return json({ ok: true, runner: await runnerHealth() });
+    }
+
+    // POST /claim  (runner pull)
+    if (parts[0] === "claim" && method === "POST") {
+      if (!runner) return json({ error: "runner_token_required" }, 403);
+      const b = await body(request);
+      const tasks = await claimNext(Math.min(Number(b.limit ?? 1) || 1, 3));
+      return json({ tasks });
+    }
+
+    if (parts[0] !== "tasks") return json({ error: "not_found" }, 404);
+
+    // POST /tasks
+    if (parts.length === 1 && method === "POST") {
+      const parsed = CreateTaskSchema.safeParse(await body(request));
+      if (!parsed.success) return json({ error: "invalid_input", details: parsed.error.flatten() }, 400);
+      const task = await createTask(parsed.data);
+      return json({ task_id: task.id, status: task.status, task }, 201);
+    }
+
+    // GET /tasks
+    if (parts.length === 1 && method === "GET") {
+      const u = new URL(request.url);
+      const tasks = await listTasks({
+        company_id: u.searchParams.get("company_id") ?? undefined,
+        status: u.searchParams.get("status") ?? undefined,
+        limit: Number(u.searchParams.get("limit") ?? 50),
+      });
+      return json({ tasks });
+    }
+
+    const id = parts[1];
+    if (!id) return json({ error: "not_found" }, 404);
+
+    // GET /tasks/:id
+    if (parts.length === 2 && method === "GET") {
+      const detail = await getTaskDetail(id);
+      if (!detail) return json({ error: "task_not_found" }, 404);
+      return json(detail);
+    }
+
+    const op = parts[2];
+
+    if (method === "POST" && op === "cancel") return json({ task: await cancelTask(id) });
+    if (method === "POST" && op === "retry") return json({ task: await retryTask(id) });
+
+    if (method === "POST" && op === "callback") {
+      if (!runner) return json({ error: "runner_token_required" }, 403);
+      const parsed = CallbackSchema.safeParse(await body(request));
+      if (!parsed.success) return json({ error: "invalid_input", details: parsed.error.flatten() }, 400);
+      return json({ task: await applyCallback(id, parsed.data as Record<string, unknown>) });
+    }
+
+    if (method === "POST" && op === "logs") {
+      if (!runner) return json({ error: "runner_token_required" }, 403);
+      const parsed = LogSchema.safeParse(await body(request));
+      if (!parsed.success) return json({ error: "invalid_input", details: parsed.error.flatten() }, 400);
+      await log(id, parsed.data.level, parsed.data.message, parsed.data.action ?? null, parsed.data.metadata ?? null);
+      return json({ ok: true });
+    }
+
+    if (method === "POST" && op === "screenshot") {
+      if (!runner) return json({ error: "runner_token_required" }, 403);
+      const parsed = ScreenshotSchema.safeParse(await body(request));
+      if (!parsed.success) return json({ error: "invalid_input", details: parsed.error.flatten() }, 400);
+      return json(await saveScreenshot(id, parsed.data.label ?? null, parsed.data.data_base64), 201);
+    }
+
+    return json({ error: "not_found" }, 404);
+  } catch (e) {
+    const msg = String((e as Error).message || e);
+    const status = /not_found/.test(msg) ? 404 : /disabled/.test(msg) ? 403 : 500;
+    return json({ error: msg }, status);
+  }
+}
