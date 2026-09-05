@@ -14,6 +14,7 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/admin/route'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
+import { Route as ApiExecutorSplatRouteImport } from './routes/api/executor/$'
 import { Route as ApiPublicV1ModelsRouteImport } from './routes/api/public/v1/models'
 import { Route as ApiPublicV1MissionsRouteImport } from './routes/api/public/v1/missions'
 import { Route as ApiPublicExecutorSplatRouteImport } from './routes/api/public/executor/$'
@@ -50,6 +51,11 @@ const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => AuthenticatedAdminRouteRoute,
+} as any)
+const ApiExecutorSplatRoute = ApiExecutorSplatRouteImport.update({
+  id: '/api/executor/$',
+  path: '/api/executor/$',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicV1ModelsRoute = ApiPublicV1ModelsRouteImport.update({
   id: '/api/public/v1/models',
@@ -122,6 +128,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/admin': typeof AuthenticatedAdminRouteRouteWithChildren
+  '/api/executor/$': typeof ApiExecutorSplatRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
@@ -139,6 +146,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/api/executor/$': typeof ApiExecutorSplatRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
@@ -159,6 +167,7 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteRouteWithChildren
+  '/api/executor/$': typeof ApiExecutorSplatRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
@@ -179,6 +188,7 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/admin'
+    | '/api/executor/$'
     | '/admin/'
     | '/api/public/executor/$'
     | '/api/public/v1/missions'
@@ -196,6 +206,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/api/executor/$'
     | '/admin'
     | '/api/public/executor/$'
     | '/api/public/v1/missions'
@@ -215,6 +226,7 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/auth'
     | '/_authenticated/admin'
+    | '/api/executor/$'
     | '/_authenticated/admin/'
     | '/api/public/executor/$'
     | '/api/public/v1/missions'
@@ -234,6 +246,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  ApiExecutorSplatRoute: typeof ApiExecutorSplatRoute
   ApiPublicExecutorSplatRoute: typeof ApiPublicExecutorSplatRoute
   ApiPublicV1MissionsRoute: typeof ApiPublicV1MissionsRoute
   ApiPublicV1ModelsRoute: typeof ApiPublicV1ModelsRoute
@@ -284,6 +297,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/'
       preLoaderRoute: typeof AuthenticatedAdminIndexRouteImport
       parentRoute: typeof AuthenticatedAdminRouteRoute
+    }
+    '/api/executor/$': {
+      id: '/api/executor/$'
+      path: '/api/executor/$'
+      fullPath: '/api/executor/$'
+      preLoaderRoute: typeof ApiExecutorSplatRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/api/public/v1/models': {
       id: '/api/public/v1/models'
@@ -401,6 +421,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  ApiExecutorSplatRoute: ApiExecutorSplatRoute,
   ApiPublicExecutorSplatRoute: ApiPublicExecutorSplatRoute,
   ApiPublicV1MissionsRoute: ApiPublicV1MissionsRoute,
   ApiPublicV1ModelsRoute: ApiPublicV1ModelsRoute,
