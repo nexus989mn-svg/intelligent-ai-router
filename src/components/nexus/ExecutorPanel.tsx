@@ -3,6 +3,7 @@ import {
   Activity, Cpu, MemoryStick, HardDrive, Clock3, Wifi, WifiOff, CircleDot,
   RefreshCw, Maximize2, X, ZoomIn, ZoomOut, Maximize, Square, RotateCw,
 } from "lucide-react";
+import { ExecutorTasksPanel } from "./ExecutorTasksPanel";
 
 const EXECUTOR_BASE = "https://nexus900.duckdns.org";
 // scale=true é o parâmetro real suportado pelo vnc_lite do noVNC: encaixa o
@@ -295,6 +296,8 @@ export function ExecutorPanel() {
           </aside>
         )}
       </div>
+
+      {!fullscreen && <ExecutorTasksPanel />}
 
       {fullscreen && (
         <div className="fixed inset-0 z-[100] bg-black p-1 sm:p-2">
