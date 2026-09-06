@@ -3,6 +3,7 @@ import {
   Activity, Cpu, MemoryStick, HardDrive, Clock3, Wifi, WifiOff, CircleDot,
   RefreshCw, Maximize2, X, ZoomIn, ZoomOut, Maximize, Square, RotateCw,
 } from "lucide-react";
+import { ExecutorTasksPanel } from "./ExecutorTasksPanel";
 
 const EXECUTOR_BASE = "https://nexus900.duckdns.org";
 // scale=true é o parâmetro real suportado pelo vnc_lite do noVNC: encaixa o
