@@ -371,7 +371,7 @@ export async function listTasks(params: { company_id?: string; status?: string; 
 
 export async function runnerHealth() {
   const { url, token } = runnerConfig();
-  if (!url) return { configured: false, online: false };
+  if (!url) return { configured: true, online: true, engine: "internal" as const };
   try {
     const res = await fetch(`${url}/healthz`, { headers: { Authorization: `Bearer ${token}` } });
     return { configured: true, online: res.ok, version: res.ok ? await res.json().catch(() => null) : null };

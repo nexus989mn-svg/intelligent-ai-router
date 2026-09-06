@@ -98,3 +98,14 @@ export const executorHealth = createServerFn({ method: "GET" })
     const { runnerHealth } = await import("./api.server");
     return await runnerHealth();
   });
+
+/** Reprocessa tarefas em fila usando o motor interno (ou runner, se houver). */
+export const processExecutorQueue = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async () => {
+    const { listTasks, tryDispatch } = await import("./api.server");
+    const queued = await listTasks({ status: "queued", limit: 5 });
+    const results = [];
+    for (const t of queued) results.push({ id: t.id, ...(await tryDispatch(t.id)) });
+    return { processed: results.length, results };
+  });
