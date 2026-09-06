@@ -2,8 +2,34 @@
 // Executa o plano da tarefa via HTTP real: busca as páginas do site do assinante,
 // segue links de agendamento, extrai horários, preenche e envia formulários.
 // Nunca declara sucesso sem confirmação explícita da resposta do site.
-import { log } from "./api.server";
+import { log, saveScreenshotBytes } from "./api.server";
 import type { PlanStep, TaskContext } from "./types";
+
+/**
+ * Captura um quadro visual real da página (renderização remota gratuita),
+ * grava no bucket e deixa disponível para a tela de reprodução ao vivo.
+ */
+async function captureFrame(taskId: string, label: string, url: string): Promise<boolean> {
+  const sources = [
+    `https://image.thum.io/get/width/900/noanimate/${url}`,
+    `https://api.microlink.io/?url=${encodeURIComponent(url)}&screenshot=true&meta=false&embed=screenshot.url`,
+  ];
+  for (const src of sources) {
+    try {
+      const res = await fetch(src, { headers: { "User-Agent": UA }, redirect: "follow" });
+      const type = res.headers.get("content-type") ?? "";
+      if (!res.ok || !type.startsWith("image/")) continue;
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (buf.byteLength < 2_000) continue;
+      await saveScreenshotBytes(taskId, label, buf, type.includes("jpeg") ? "image/jpeg" : "image/png");
+      await log(taskId, "info", `Tela capturada: ${label}`, "screenshot", { url });
+      return true;
+    } catch { /* tenta a próxima fonte */ }
+  }
+  await log(taskId, "warn", `Não foi possível capturar a tela (${label})`, "screenshot", { url });
+  return false;
+}
+
 
 const UA =
   "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126 Mobile Safari/537.36";
