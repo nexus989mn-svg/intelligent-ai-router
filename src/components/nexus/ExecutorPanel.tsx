@@ -42,7 +42,10 @@ export function ExecutorPanel() {
     refetchInterval: liveId ? 3000 : false,
   });
 
+  useEffect(() => { setFrameIdx(null); }, [liveId]);
+
   useEffect(() => {
+
     const ch = supabase
       .channel("executor-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "executor_tasks" }, () => {
