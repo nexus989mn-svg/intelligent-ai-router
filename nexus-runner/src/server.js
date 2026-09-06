@@ -160,7 +160,42 @@ const DispatchSchema = z.object({
 
 // ==================== Rotas ====================
 
-app.get("/healthz", async () => ({ ok: true, version: VERSION }));
+// ==================== Nexus Executor (Playwright) ====================
+let executorMod = null;
+try {
+  executorMod = await import("./executor.js");
+  executorMod.startPolling(app.log);
+  app.log.info("Nexus Executor (Playwright) ativo");
+} catch (e) {
+  app.log.warn({ err: String(e) }, "Executor Playwright indisponível — instale 'playwright'");
+}
+
+app.get("/healthz", async () => ({
+  ok: true,
+  version: VERSION,
+  executor: executorMod ? executorMod.executorStatus() : { available: false },
+}));
+
+app.post("/executor/tasks", async (req, reply) => {
+  if (!authOk(req)) return reply.code(401).send({ error: "unauthorized" });
+  if (!executorMod) return reply.code(503).send({ error: "executor_unavailable" });
+  const task = req.body?.task;
+  if (!task?.id || !task?.url) return reply.code(400).send({ error: "invalid_task" });
+  if (!executorMod.canAccept()) return reply.code(429).send({ error: "at_capacity" });
+  executorMod.executeTask(task).catch((e) => app.log.error(String(e)));
+  return { accepted: true, task_id: task.id };
+});
+
+app.post("/executor/tasks/:id/cancel", async (req, reply) => {
+  if (!authOk(req)) return reply.code(401).send({ error: "unauthorized" });
+  if (!executorMod) return reply.code(503).send({ error: "executor_unavailable" });
+  return { cancelled: executorMod.cancelTask(req.params.id) };
+});
+
+app.get("/executor/status", async (req, reply) => {
+  if (!authOk(req)) return reply.code(401).send({ error: "unauthorized" });
+  return executorMod ? executorMod.executorStatus() : { available: false };
+});
 app.get("/version", async () => ({
   version: VERSION,
   capabilities: Object.keys(executors),
