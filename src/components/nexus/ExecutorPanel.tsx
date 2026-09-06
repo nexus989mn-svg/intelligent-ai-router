@@ -116,17 +116,24 @@ export function ExecutorPanel() {
   useEffect(() => {
     let cancelled = false;
     const check = async () => {
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), 6000);
       try {
-        await fetch(`${EXECUTOR_BASE}/`, { mode: "no-cors", cache: "no-store" });
+        await fetch(`${EXECUTOR_BASE}/`, { mode: "no-cors", cache: "no-store", signal: ctrl.signal });
         if (cancelled) return;
-        setOnline(true);
+        setOnline((prev) => {
+          if (prev === false) setReloadKey((k) => k + 1);
+          return true;
+        });
         setLastActivity(new Date());
       } catch {
         if (cancelled) return;
         setOnline(false);
-        setReloadKey((k) => k + 1);
+      } finally {
+        window.clearTimeout(timer);
       }
     };
+
     check();
     const id = setInterval(check, 15_000);
     return () => { cancelled = true; clearInterval(id); };
@@ -444,6 +451,32 @@ function ExecutorViewer({
             scrolling="no"
           />
         </div>
+        {online === false && (
+          <div className="absolute inset-0 z-20 grid place-items-center bg-background/92 p-5 text-center backdrop-blur-sm">
+            <div className="max-w-[280px] space-y-3">
+              <WifiOff className="mx-auto size-6 text-destructive" strokeWidth={1.75} />
+              <p className="text-sm font-medium">Sessão ao vivo indisponível</p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">
+                A máquina do Executor não está respondendo em <span className="text-foreground">{EXECUTOR_BASE.replace("https://", "")}</span>.
+                Ligue a máquina (ou o túnel) e a imagem volta sozinha em alguns segundos.
+              </p>
+              <button
+                type="button"
+                onClick={onReload}
+                className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-[11px] text-primary hover:bg-accent/10"
+              >
+                <RefreshCw className="size-[13px]" strokeWidth={2} />
+                Tentar novamente
+              </button>
+            </div>
+          </div>
+        )}
+        {online === null && (
+          <div className="absolute inset-0 z-10 grid place-items-center bg-background/70 text-[11px] text-muted-foreground">
+            Conectando à sessão ao vivo…
+          </div>
+        )}
+
         {!isLandscape && (
           <button
             type="button"
