@@ -271,6 +271,8 @@ export async function runInternalTask(task: {
     };
   }
   evidence.url = page.url;
+  await captureFrame(task.id, "tela-inicial", page.url);
+
   evidence.title = page.title;
   evidence.httpStatus = page.status;
 
