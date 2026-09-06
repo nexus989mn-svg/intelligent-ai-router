@@ -311,19 +311,22 @@ async function notifyCustomerCallback(task: { id: string; callback_url: string |
   }
 }
 
-export async function saveScreenshot(taskId: string, label: string | null, base64: string) {
-  const clean = base64.replace(/^data:[^,]+,/, "");
-  const bytes = Uint8Array.from(atob(clean), (c) => c.charCodeAt(0));
-  const path = `${taskId}/${Date.now()}-${(label || "shot").replace(/[^a-z0-9_-]/gi, "")}.png`;
-  const up = await supabaseAdmin.storage.from(SHOTS_BUCKET).upload(path, bytes, {
-    contentType: "image/png",
-    upsert: false,
-  });
+export async function saveScreenshotBytes(taskId: string, label: string | null, bytes: Uint8Array, contentType = "image/png") {
+  const ext = contentType.includes("jpeg") ? "jpg" : "png";
+  const path = `${taskId}/${Date.now()}-${(label || "shot").replace(/[^a-z0-9_-]/gi, "")}.${ext}`;
+  const up = await supabaseAdmin.storage.from(SHOTS_BUCKET).upload(path, bytes, { contentType, upsert: false });
   if (up.error) throw new Error(up.error.message);
   const { error } = await supabaseAdmin.from("executor_screenshots").insert({ task_id: taskId, label, storage_path: path });
   if (error) throw new Error(error.message);
   return { storage_path: path };
 }
+
+export async function saveScreenshot(taskId: string, label: string | null, base64: string) {
+  const clean = base64.replace(/^data:[^,]+,/, "");
+  const bytes = Uint8Array.from(atob(clean), (c) => c.charCodeAt(0));
+  return await saveScreenshotBytes(taskId, label, bytes);
+}
+
 
 export async function signedScreenshotUrl(path: string, expires = 3600) {
   const { data, error } = await supabaseAdmin.storage.from(SHOTS_BUCKET).createSignedUrl(path, expires);

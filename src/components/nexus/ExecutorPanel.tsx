@@ -22,6 +22,7 @@ export function ExecutorPanel() {
   const fetchHealth = useServerFn(executorHealth);
   const runQueue = useServerFn(processExecutorQueue);
   const [selected, setSelected] = useState<string | null>(null);
+  const [frameIdx, setFrameIdx] = useState<number | null>(null);
 
   const health = useQuery({ queryKey: ["executor-health"], queryFn: () => fetchHealth({}), refetchInterval: 30_000 });
   const recent = useQuery({
@@ -42,7 +43,10 @@ export function ExecutorPanel() {
     refetchInterval: liveId ? 3000 : false,
   });
 
+  useEffect(() => { setFrameIdx(null); }, [liveId]);
+
   useEffect(() => {
+
     const ch = supabase
       .channel("executor-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "executor_tasks" }, () => {
@@ -66,8 +70,13 @@ export function ExecutorPanel() {
 
   const task = detail.data?.task as Record<string, unknown> | undefined;
   const logs = detail.data?.logs ?? [];
+  const shots = (detail.data?.screenshots ?? []) as { id: string; label: string | null; url: string | null; created_at: string }[];
+  const frames = shots.filter((s) => !!s.url);
+  
+  const activeFrame = frames.length ? frames[Math.min(frameIdx ?? frames.length - 1, frames.length - 1)] : null;
   const evidence = (task?.evidence ?? null) as Record<string, unknown> | null;
   const engineInternal = (health.data as { engine?: string } | undefined)?.engine === "internal";
+
 
   return (
     <div className="space-y-3">
@@ -142,6 +151,45 @@ export function ExecutorPanel() {
                 <Link2 className="size-3 shrink-0" /> {task.url}
               </a>
             ) : null}
+
+            {/* Tela de reprodução — quadros reais capturados durante a execução */}
+            <div className="overflow-hidden rounded-lg border border-border bg-black/60">
+              <div className="flex items-center justify-between border-b border-border/60 px-2 py-1 text-[11px] text-muted-foreground">
+                <span>Tela do executor</span>
+                <span>{frames.length ? `quadro ${(frameIdx ?? frames.length - 1) + 1}/${frames.length}` : "aguardando"}</span>
+              </div>
+              {activeFrame?.url ? (
+                <a href={activeFrame.url} target="_blank" rel="noreferrer noopener">
+                  <img
+                    src={activeFrame.url}
+                    alt={activeFrame.label ?? "tela capturada"}
+                    className="max-h-72 w-full object-contain"
+                    loading="lazy"
+                  />
+                </a>
+              ) : (
+                <div className="grid h-40 place-items-center text-xs text-muted-foreground">
+                  {ACTIVE.includes(String(task?.status)) ? "Capturando a tela do site…" : "Nenhuma tela capturada nesta execução."}
+                </div>
+              )}
+              {frames.length > 1 ? (
+                <div className="flex gap-1 overflow-x-auto border-t border-border/60 p-1">
+                  {frames.map((f, i) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setFrameIdx(i)}
+                      className={`shrink-0 rounded border px-1 py-0.5 text-[10px] ${
+                        i === (frameIdx ?? frames.length - 1) ? "border-primary text-primary" : "border-border text-muted-foreground"
+                      }`}
+                    >
+                      {f.label ?? `#${i + 1}`}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
 
             {/* Passos / logs */}
             <div className="max-h-56 overflow-y-auto rounded-lg bg-background/60 p-2 font-mono text-[11px] leading-relaxed">
