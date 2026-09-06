@@ -66,8 +66,13 @@ export function ExecutorPanel() {
 
   const task = detail.data?.task as Record<string, unknown> | undefined;
   const logs = detail.data?.logs ?? [];
+  const shots = (detail.data?.screenshots ?? []) as { id: string; label: string | null; url: string | null; created_at: string }[];
+  const frames = shots.filter((s) => !!s.url);
+  const [frameIdx, setFrameIdx] = useState<number | null>(null);
+  const activeFrame = frames.length ? frames[Math.min(frameIdx ?? frames.length - 1, frames.length - 1)] : null;
   const evidence = (task?.evidence ?? null) as Record<string, unknown> | null;
   const engineInternal = (health.data as { engine?: string } | undefined)?.engine === "internal";
+
 
   return (
     <div className="space-y-3">
