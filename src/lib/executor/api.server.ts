@@ -131,9 +131,56 @@ async function activeCount(companyId: string) {
   return count ?? 0;
 }
 
+/** Executa a tarefa no motor interno do Nexus (sem máquina externa). */
+export async function runInternal(taskId: string) {
+  const { data: task } = await supabaseAdmin.from("executor_tasks").select("*").eq("id", taskId).maybeSingle();
+  if (!task) throw new Error("task_not_found");
+  await supabaseAdmin
+    .from("executor_tasks")
+    .update({
+      status: "running",
+      started_at: new Date().toISOString(),
+      attempts: (task.attempts ?? 0) + 1,
+      current_action: "executor interno: abrindo site",
+    })
+    .eq("id", taskId);
+  await log(taskId, "info", "Executando no motor interno do Nexus", "engine");
+  try {
+    const { data: site } = task.website_id
+      ? await supabaseAdmin.from("executor_websites").select("hints").eq("id", task.website_id).maybeSingle()
+      : { data: null };
+    const { runInternalTask } = await import("./engine.server");
+    const outcome = await runInternalTask({
+      id: task.id,
+      action: task.action as never,
+      url: task.url,
+      service: task.service,
+      date: task.requested_date as string | null,
+      time: task.requested_time as string | null,
+      customer: (task.customer_data ?? {}) as Record<string, unknown>,
+      instructions: task.instructions,
+      hints: (site?.hints ?? {}) as Record<string, unknown>,
+      plan: (task.plan ?? []) as never,
+    });
+    await applyCallback(taskId, {
+      status: outcome.status,
+      current_action: outcome.current_action,
+      current_url: (outcome.evidence?.responseUrl as string) ?? (outcome.evidence?.url as string) ?? null,
+      evidence: outcome.evidence,
+      result: outcome.result ?? null,
+      error: outcome.error ?? null,
+    });
+    return { dispatched: true, engine: "internal", status: outcome.status };
+  } catch (e) {
+    const msg = String((e as Error).message || e).slice(0, 500);
+    await applyCallback(taskId, { status: "failed", current_action: "erro no motor interno", error: msg });
+    return { dispatched: true, engine: "internal", status: "failed" as const };
+  }
+}
+
 /**
- * Push para o runner. Se o runner estiver offline, a tarefa permanece em `queued`
- * e será buscada pelo próprio runner via /claim (modelo pull).
+ * Despacha a tarefa. Preferência: runner externo quando configurado; caso
+ * contrário (padrão) o motor interno do Nexus executa a tarefa na hora.
  */
 export async function tryDispatch(taskId: string) {
   const { data: task } = await supabaseAdmin.from("executor_tasks").select("*").eq("id", taskId).maybeSingle();
@@ -146,15 +193,12 @@ export async function tryDispatch(taskId: string) {
     .maybeSingle();
   const limit = company?.max_concurrent_browsers ?? MAX_CONCURRENCY_DEFAULT;
   if ((await activeCount(task.company_id)) >= limit) {
-    await log(taskId, "info", `Aguardando vaga na fila (limite ${limit} navegadores)`, "queue");
+    await log(taskId, "info", `Aguardando vaga na fila (limite ${limit} execuções)`, "queue");
     return { dispatched: false, reason: "concurrency_limit" };
   }
 
   const { url, token } = runnerConfig();
-  if (!url) {
-    await log(taskId, "warn", "NEXUS_RUNNER_URL não configurado — aguardando runner buscar a tarefa (pull).", "dispatch");
-    return { dispatched: false, reason: "no_runner_url" };
-  }
+  if (!url) return await runInternal(taskId);
 
   try {
     const res = await fetch(`${url}/executor/tasks`, {
@@ -170,10 +214,11 @@ export async function tryDispatch(taskId: string) {
     await log(taskId, "info", "Tarefa enviada ao runner", "dispatch");
     return { dispatched: true };
   } catch (e) {
-    await log(taskId, "warn", `Falha ao enviar ao runner: ${String((e as Error).message)} — ficará na fila para pull.`, "dispatch");
-    return { dispatched: false, reason: "runner_unreachable" };
+    await log(taskId, "warn", `Runner externo indisponível (${String((e as Error).message)}) — usando motor interno.`, "dispatch");
+    return await runInternal(taskId);
   }
 }
+
 
 /** Runner busca a próxima tarefa disponível respeitando o limite por empresa. */
 export async function claimNext(limitTasks = 1) {
@@ -340,7 +385,7 @@ export async function listTasks(params: { company_id?: string; status?: string; 
 
 export async function runnerHealth() {
   const { url, token } = runnerConfig();
-  if (!url) return { configured: false, online: false };
+  if (!url) return { configured: true, online: true, engine: "internal" as const };
   try {
     const res = await fetch(`${url}/healthz`, { headers: { Authorization: `Bearer ${token}` } });
     return { configured: true, online: res.ok, version: res.ok ? await res.json().catch(() => null) : null };
