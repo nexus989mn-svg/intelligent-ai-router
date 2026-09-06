@@ -462,7 +462,7 @@ function ExecutorViewer({
               </p>
               <button
                 type="button"
-                onClick={() => { setOnline(null); setReloadKey((k) => k + 1); }}
+                onClick={onReload}
                 className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-[11px] text-primary hover:bg-accent/10"
               >
                 <RefreshCw className="size-[13px]" strokeWidth={2} />
