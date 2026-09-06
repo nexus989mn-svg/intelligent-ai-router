@@ -146,8 +146,22 @@ export async function runInternal(taskId: string) {
     .eq("id", taskId);
   await log(taskId, "info", "Executando no motor interno do Nexus", "engine");
   try {
+    const { data: site } = task.website_id
+      ? await supabaseAdmin.from("executor_websites").select("hints").eq("id", task.website_id).maybeSingle()
+      : { data: null };
     const { runInternalTask } = await import("./engine.server");
-    const outcome = await runInternalTask(task as never);
+    const outcome = await runInternalTask({
+      id: task.id,
+      action: task.action as never,
+      url: task.url,
+      service: task.service,
+      date: task.requested_date as string | null,
+      time: task.requested_time as string | null,
+      customer: (task.customer_data ?? {}) as Record<string, unknown>,
+      instructions: task.instructions,
+      hints: (site?.hints ?? {}) as Record<string, unknown>,
+      plan: (task.plan ?? []) as never,
+    });
     await applyCallback(taskId, {
       status: outcome.status,
       current_action: outcome.current_action,
