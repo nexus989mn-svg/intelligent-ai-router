@@ -1,16 +1,18 @@
 {
   "name": "nexus-runner",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "main": "src/server.js",
   "scripts": {
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "postinstall": "playwright install --with-deps chromium || playwright install chromium || true"
   },
   "dependencies": {
     "@fastify/websocket": "^11.0.1",
     "fastify": "^5.1.0",
     "node-pty": "^1.0.0",
+    "playwright": "^1.49.0",
     "simple-git": "^3.27.0",
     "undici": "^7.2.0",
     "zod": "^3.23.8"
