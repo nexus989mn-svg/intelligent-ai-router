@@ -316,6 +316,8 @@ export async function runInternalTask(task: {
     evidence.url = bookingPage.url;
     evidence.text = bookingPage.text.slice(0, 1500);
     await log(task.id, "info", `${slots.length} horário(s) encontrado(s)`, "collect");
+    await captureFrame(task.id, "horarios", bookingPage.url);
+
     if (!slots.length) {
       return {
         status: "needs_intervention",
