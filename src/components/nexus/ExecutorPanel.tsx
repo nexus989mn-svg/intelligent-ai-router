@@ -116,17 +116,24 @@ export function ExecutorPanel() {
   useEffect(() => {
     let cancelled = false;
     const check = async () => {
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), 6000);
       try {
-        await fetch(`${EXECUTOR_BASE}/`, { mode: "no-cors", cache: "no-store" });
+        await fetch(`${EXECUTOR_BASE}/`, { mode: "no-cors", cache: "no-store", signal: ctrl.signal });
         if (cancelled) return;
-        setOnline(true);
+        setOnline((prev) => {
+          if (prev === false) setReloadKey((k) => k + 1);
+          return true;
+        });
         setLastActivity(new Date());
       } catch {
         if (cancelled) return;
         setOnline(false);
-        setReloadKey((k) => k + 1);
+      } finally {
+        window.clearTimeout(timer);
       }
     };
+
     check();
     const id = setInterval(check, 15_000);
     return () => { cancelled = true; clearInterval(id); };
