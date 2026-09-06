@@ -14,7 +14,7 @@ const CODE_RX = /(?:protocolo|c[óo]digo|code|reserva|booking)[^\w]{0,12}([A-Z0-
 const SLOT_RX = /\b([01]?\d|2[0-3]):([0-5]\d)\b/g;
 
 export interface EngineOutcome {
-  status: "completed" | "needs_confirmation" | "needs_intervention" | "failed";
+  status: "completed" | "needs_confirmation" | "needs_intervention" | "needs_customer" | "failed";
   current_action: string;
   evidence: Record<string, unknown>;
   result?: Record<string, unknown>;
@@ -56,7 +56,7 @@ async function get(url: string): Promise<Fetched> {
   };
 }
 
-function detectBlocker(page: Fetched): EngineOutcome["status"] extends never ? never : "captcha" | "login" | "mfa" | "blocked" | null {
+function detectBlocker(page: Fetched): "captcha" | "login" | "mfa" | "blocked" | null {
   const h = page.html.toLowerCase();
   if (/recaptcha|hcaptcha|cf-turnstile|g-recaptcha/.test(h)) return "captcha";
   if (/(two[- ]factor|c[óo]digo de verifica|verification code|\botp\b)/.test(h)) return "mfa";
@@ -315,7 +315,7 @@ export async function runInternalTask(task: {
   evidence.formFields = Object.keys(values);
   if (missing.length) {
     evidence.missingFields = missing;
-    return { status: "needs_customer", current_action: "faltam dados do cliente", evidence, error: "missing_fields" } as EngineOutcome;
+    return { status: "needs_customer", current_action: "faltam dados do cliente", evidence, error: "missing_fields" };
   }
 
   await log(task.id, "info", `Enviando formulário (${form.method} ${form.action})`, "submit", { fields: Object.keys(values) });
