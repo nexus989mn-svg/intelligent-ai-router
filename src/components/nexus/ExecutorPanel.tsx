@@ -148,6 +148,45 @@ export function ExecutorPanel() {
               </a>
             ) : null}
 
+            {/* Tela de reprodução — quadros reais capturados durante a execução */}
+            <div className="overflow-hidden rounded-lg border border-border bg-black/60">
+              <div className="flex items-center justify-between border-b border-border/60 px-2 py-1 text-[11px] text-muted-foreground">
+                <span>Tela do executor</span>
+                <span>{frames.length ? `quadro ${(frameIdx ?? frames.length - 1) + 1}/${frames.length}` : "aguardando"}</span>
+              </div>
+              {activeFrame?.url ? (
+                <a href={activeFrame.url} target="_blank" rel="noreferrer noopener">
+                  <img
+                    src={activeFrame.url}
+                    alt={activeFrame.label ?? "tela capturada"}
+                    className="max-h-72 w-full object-contain"
+                    loading="lazy"
+                  />
+                </a>
+              ) : (
+                <div className="grid h-40 place-items-center text-xs text-muted-foreground">
+                  {ACTIVE.includes(String(task?.status)) ? "Capturando a tela do site…" : "Nenhuma tela capturada nesta execução."}
+                </div>
+              )}
+              {frames.length > 1 ? (
+                <div className="flex gap-1 overflow-x-auto border-t border-border/60 p-1">
+                  {frames.map((f, i) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setFrameIdx(i)}
+                      className={`shrink-0 rounded border px-1 py-0.5 text-[10px] ${
+                        i === (frameIdx ?? frames.length - 1) ? "border-primary text-primary" : "border-border text-muted-foreground"
+                      }`}
+                    >
+                      {f.label ?? `#${i + 1}`}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+
             {/* Passos / logs */}
             <div className="max-h-56 overflow-y-auto rounded-lg bg-background/60 p-2 font-mono text-[11px] leading-relaxed">
               {logs.length === 0 ? (
