@@ -291,6 +291,8 @@ export async function runInternalTask(task: {
       await log(task.id, "info", `Seguindo link de agendamento: ${link.label || link.href}`, "click");
       bookingPage = await get(link.href).catch(() => page);
       evidence.bookingUrl = bookingPage.url;
+      await captureFrame(task.id, "pagina-agendamento", bookingPage.url);
+
     }
   }
 
