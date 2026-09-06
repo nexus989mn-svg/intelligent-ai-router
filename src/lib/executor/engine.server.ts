@@ -361,6 +361,8 @@ export async function runInternalTask(task: {
   evidence.responseStatus = after.status;
   evidence.responseUrl = after.url;
   evidence.text = after.text.slice(0, 2000);
+  await captureFrame(task.id, "resposta-do-site", after.url);
+
 
   const afterBlocker = detectBlocker(after);
   if (afterBlocker) {
