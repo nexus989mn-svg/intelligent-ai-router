@@ -22,6 +22,7 @@ export function ExecutorPanel() {
   const fetchHealth = useServerFn(executorHealth);
   const runQueue = useServerFn(processExecutorQueue);
   const [selected, setSelected] = useState<string | null>(null);
+  const [frameIdx, setFrameIdx] = useState<number | null>(null);
 
   const health = useQuery({ queryKey: ["executor-health"], queryFn: () => fetchHealth({}), refetchInterval: 30_000 });
   const recent = useQuery({
