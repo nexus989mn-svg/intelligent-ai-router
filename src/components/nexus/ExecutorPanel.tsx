@@ -296,6 +296,8 @@ export function ExecutorPanel() {
         )}
       </div>
 
+      {!fullscreen && <ExecutorTasksPanel />}
+
       {fullscreen && (
         <div className="fixed inset-0 z-[100] bg-black p-1 sm:p-2">
           {viewer}
