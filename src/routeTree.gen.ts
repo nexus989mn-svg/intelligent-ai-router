@@ -23,6 +23,8 @@ import { Route as ApiPublicV1SmartModelsRouteImport } from './routes/api/public/
 import { Route as ApiPublicV1MediaModelsRouteImport } from './routes/api/public/v1/media/models'
 import { Route as ApiPublicV1MediaGenerationsRouteImport } from './routes/api/public/v1/media/generations'
 import { Route as ApiPublicV1ImagesGenerationsRouteImport } from './routes/api/public/v1/images.generations'
+import { Route as ApiPublicV1DesignProcessRouteImport } from './routes/api/public/v1/design/process'
+import { Route as ApiPublicV1DesignJobsRouteImport } from './routes/api/public/v1/design/jobs'
 import { Route as ApiPublicV1ChatCompletionsRouteImport } from './routes/api/public/v1/chat.completions'
 import { Route as ApiPublicV1AudioSpeechRouteImport } from './routes/api/public/v1/audio.speech'
 import { Route as ApiPublicV1SmartChatCompletionsRouteImport } from './routes/api/public/v1/smart/chat/completions'
@@ -100,6 +102,17 @@ const ApiPublicV1ImagesGenerationsRoute =
     path: '/api/public/v1/images/generations',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicV1DesignProcessRoute =
+  ApiPublicV1DesignProcessRouteImport.update({
+    id: '/api/public/v1/design/process',
+    path: '/api/public/v1/design/process',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicV1DesignJobsRoute = ApiPublicV1DesignJobsRouteImport.update({
+  id: '/api/public/v1/design/jobs',
+  path: '/api/public/v1/design/jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicV1ChatCompletionsRoute =
   ApiPublicV1ChatCompletionsRouteImport.update({
     id: '/api/public/v1/chat/completions',
@@ -135,6 +148,8 @@ export interface FileRoutesByFullPath {
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/audio/speech': typeof ApiPublicV1AudioSpeechRoute
   '/api/public/v1/chat/completions': typeof ApiPublicV1ChatCompletionsRoute
+  '/api/public/v1/design/jobs': typeof ApiPublicV1DesignJobsRoute
+  '/api/public/v1/design/process': typeof ApiPublicV1DesignProcessRoute
   '/api/public/v1/images/generations': typeof ApiPublicV1ImagesGenerationsRoute
   '/api/public/v1/media/generations': typeof ApiPublicV1MediaGenerationsRoute
   '/api/public/v1/media/models': typeof ApiPublicV1MediaModelsRoute
@@ -153,6 +168,8 @@ export interface FileRoutesByTo {
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/audio/speech': typeof ApiPublicV1AudioSpeechRoute
   '/api/public/v1/chat/completions': typeof ApiPublicV1ChatCompletionsRoute
+  '/api/public/v1/design/jobs': typeof ApiPublicV1DesignJobsRoute
+  '/api/public/v1/design/process': typeof ApiPublicV1DesignProcessRoute
   '/api/public/v1/images/generations': typeof ApiPublicV1ImagesGenerationsRoute
   '/api/public/v1/media/generations': typeof ApiPublicV1MediaGenerationsRoute
   '/api/public/v1/media/models': typeof ApiPublicV1MediaModelsRoute
@@ -174,6 +191,8 @@ export interface FileRoutesById {
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/audio/speech': typeof ApiPublicV1AudioSpeechRoute
   '/api/public/v1/chat/completions': typeof ApiPublicV1ChatCompletionsRoute
+  '/api/public/v1/design/jobs': typeof ApiPublicV1DesignJobsRoute
+  '/api/public/v1/design/process': typeof ApiPublicV1DesignProcessRoute
   '/api/public/v1/images/generations': typeof ApiPublicV1ImagesGenerationsRoute
   '/api/public/v1/media/generations': typeof ApiPublicV1MediaGenerationsRoute
   '/api/public/v1/media/models': typeof ApiPublicV1MediaModelsRoute
@@ -195,6 +214,8 @@ export interface FileRouteTypes {
     | '/api/public/v1/models'
     | '/api/public/v1/audio/speech'
     | '/api/public/v1/chat/completions'
+    | '/api/public/v1/design/jobs'
+    | '/api/public/v1/design/process'
     | '/api/public/v1/images/generations'
     | '/api/public/v1/media/generations'
     | '/api/public/v1/media/models'
@@ -213,6 +234,8 @@ export interface FileRouteTypes {
     | '/api/public/v1/models'
     | '/api/public/v1/audio/speech'
     | '/api/public/v1/chat/completions'
+    | '/api/public/v1/design/jobs'
+    | '/api/public/v1/design/process'
     | '/api/public/v1/images/generations'
     | '/api/public/v1/media/generations'
     | '/api/public/v1/media/models'
@@ -233,6 +256,8 @@ export interface FileRouteTypes {
     | '/api/public/v1/models'
     | '/api/public/v1/audio/speech'
     | '/api/public/v1/chat/completions'
+    | '/api/public/v1/design/jobs'
+    | '/api/public/v1/design/process'
     | '/api/public/v1/images/generations'
     | '/api/public/v1/media/generations'
     | '/api/public/v1/media/models'
@@ -252,6 +277,8 @@ export interface RootRouteChildren {
   ApiPublicV1ModelsRoute: typeof ApiPublicV1ModelsRoute
   ApiPublicV1AudioSpeechRoute: typeof ApiPublicV1AudioSpeechRoute
   ApiPublicV1ChatCompletionsRoute: typeof ApiPublicV1ChatCompletionsRoute
+  ApiPublicV1DesignJobsRoute: typeof ApiPublicV1DesignJobsRoute
+  ApiPublicV1DesignProcessRoute: typeof ApiPublicV1DesignProcessRoute
   ApiPublicV1ImagesGenerationsRoute: typeof ApiPublicV1ImagesGenerationsRoute
   ApiPublicV1MediaGenerationsRoute: typeof ApiPublicV1MediaGenerationsRoute
   ApiPublicV1MediaModelsRoute: typeof ApiPublicV1MediaModelsRoute
@@ -361,6 +388,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicV1ImagesGenerationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/v1/design/process': {
+      id: '/api/public/v1/design/process'
+      path: '/api/public/v1/design/process'
+      fullPath: '/api/public/v1/design/process'
+      preLoaderRoute: typeof ApiPublicV1DesignProcessRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/design/jobs': {
+      id: '/api/public/v1/design/jobs'
+      path: '/api/public/v1/design/jobs'
+      fullPath: '/api/public/v1/design/jobs'
+      preLoaderRoute: typeof ApiPublicV1DesignJobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/v1/chat/completions': {
       id: '/api/public/v1/chat/completions'
       path: '/api/public/v1/chat/completions'
@@ -427,6 +468,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicV1ModelsRoute: ApiPublicV1ModelsRoute,
   ApiPublicV1AudioSpeechRoute: ApiPublicV1AudioSpeechRoute,
   ApiPublicV1ChatCompletionsRoute: ApiPublicV1ChatCompletionsRoute,
+  ApiPublicV1DesignJobsRoute: ApiPublicV1DesignJobsRoute,
+  ApiPublicV1DesignProcessRoute: ApiPublicV1DesignProcessRoute,
   ApiPublicV1ImagesGenerationsRoute: ApiPublicV1ImagesGenerationsRoute,
   ApiPublicV1MediaGenerationsRoute: ApiPublicV1MediaGenerationsRoute,
   ApiPublicV1MediaModelsRoute: ApiPublicV1MediaModelsRoute,
