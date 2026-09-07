@@ -316,6 +316,133 @@ export type Database = {
         }
         Relationships: []
       }
+      design_assets: {
+        Row: {
+          created_at: string
+          id: string
+          job_id: string
+          kind: string
+          label: string | null
+          mime: string | null
+          model: string | null
+          page: number
+          prompt: string | null
+          provider_slug: string | null
+          url: string | null
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          job_id: string
+          kind?: string
+          label?: string | null
+          mime?: string | null
+          model?: string | null
+          page?: number
+          prompt?: string | null
+          provider_slug?: string | null
+          url?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          job_id?: string
+          kind?: string
+          label?: string | null
+          mime?: string | null
+          model?: string | null
+          page?: number
+          prompt?: string | null
+          provider_slug?: string | null
+          url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "design_assets_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "design_jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      design_jobs: {
+        Row: {
+          art_direction: Json | null
+          attempts: number
+          brief: string
+          callback_url: string | null
+          client_ref: string | null
+          company_id: string | null
+          conversation_id: string | null
+          created_at: string
+          created_by: string | null
+          error: string | null
+          finished_at: string | null
+          id: string
+          kind: string
+          niche: string | null
+          priority: number
+          refs: Json
+          source: string
+          spec: Json
+          started_at: string | null
+          status: string
+        }
+        Insert: {
+          art_direction?: Json | null
+          attempts?: number
+          brief: string
+          callback_url?: string | null
+          client_ref?: string | null
+          company_id?: string | null
+          conversation_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          kind?: string
+          niche?: string | null
+          priority?: number
+          refs?: Json
+          source?: string
+          spec?: Json
+          started_at?: string | null
+          status?: string
+        }
+        Update: {
+          art_direction?: Json | null
+          attempts?: number
+          brief?: string
+          callback_url?: string | null
+          client_ref?: string | null
+          company_id?: string | null
+          conversation_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          kind?: string
+          niche?: string | null
+          priority?: number
+          refs?: Json
+          source?: string
+          spec?: Json
+          started_at?: string | null
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "design_jobs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "executor_companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       executor_companies: {
         Row: {
           callback_secret_name: string | null
