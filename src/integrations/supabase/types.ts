@@ -325,10 +325,12 @@ export type Database = {
           label: string | null
           mime: string | null
           model: string | null
+          notes: string | null
           page: number
           prompt: string | null
           provider_slug: string | null
           url: string | null
+          version: number
         }
         Insert: {
           created_at?: string
@@ -338,10 +340,12 @@ export type Database = {
           label?: string | null
           mime?: string | null
           model?: string | null
+          notes?: string | null
           page?: number
           prompt?: string | null
           provider_slug?: string | null
           url?: string | null
+          version?: number
         }
         Update: {
           created_at?: string
@@ -351,10 +355,12 @@ export type Database = {
           label?: string | null
           mime?: string | null
           model?: string | null
+          notes?: string | null
           page?: number
           prompt?: string | null
           provider_slug?: string | null
           url?: string | null
+          version?: number
         }
         Relationships: [
           {
@@ -380,14 +386,19 @@ export type Database = {
           error: string | null
           finished_at: string | null
           id: string
+          intercept: boolean
           kind: string
           niche: string | null
           priority: number
+          progress: Json
           refs: Json
+          review_notes: string | null
           source: string
           spec: Json
+          stage: string
           started_at: string | null
           status: string
+          template_id: string | null
         }
         Insert: {
           art_direction?: Json | null
@@ -402,14 +413,19 @@ export type Database = {
           error?: string | null
           finished_at?: string | null
           id?: string
+          intercept?: boolean
           kind?: string
           niche?: string | null
           priority?: number
+          progress?: Json
           refs?: Json
+          review_notes?: string | null
           source?: string
           spec?: Json
+          stage?: string
           started_at?: string | null
           status?: string
+          template_id?: string | null
         }
         Update: {
           art_direction?: Json | null
@@ -424,14 +440,19 @@ export type Database = {
           error?: string | null
           finished_at?: string | null
           id?: string
+          intercept?: boolean
           kind?: string
           niche?: string | null
           priority?: number
+          progress?: Json
           refs?: Json
+          review_notes?: string | null
           source?: string
           spec?: Json
+          stage?: string
           started_at?: string | null
           status?: string
+          template_id?: string | null
         }
         Relationships: [
           {
@@ -442,6 +463,69 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      design_templates: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          description: string
+          id: string
+          is_active: boolean
+          kind: string
+          layout: string
+          name: string
+          niche: string
+          palette: string[]
+          recipe: string
+          source: string
+          source_url: string | null
+          style: string
+          tags: string[]
+          thumbnail_url: string | null
+          typography: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          id?: string
+          is_active?: boolean
+          kind: string
+          layout?: string
+          name: string
+          niche?: string
+          palette?: string[]
+          recipe: string
+          source?: string
+          source_url?: string | null
+          style?: string
+          tags?: string[]
+          thumbnail_url?: string | null
+          typography?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          id?: string
+          is_active?: boolean
+          kind?: string
+          layout?: string
+          name?: string
+          niche?: string
+          palette?: string[]
+          recipe?: string
+          source?: string
+          source_url?: string | null
+          style?: string
+          tags?: string[]
+          thumbnail_url?: string | null
+          typography?: string
+          updated_at?: string
+        }
+        Relationships: []
       }
       executor_companies: {
         Row: {
