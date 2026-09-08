@@ -12,7 +12,7 @@ import {
   CircleCheck, TriangleAlert, CircleX, Gauge, Brain, Plus, Pencil, Save,
   Trash2, BadgeCheck, ArrowUp, ArrowDown, Download, ClipboardCopy, Package,
   Lock, Unlock, FlaskConical, X, Tag, CircleDot, Circle, MonitorPlay,
-  Rocket, Target, Sparkles, Zap, Image as ImageIcon, Mic,
+  Rocket, Target, Sparkles, Zap, Image as ImageIcon, Mic, Palette, Workflow,
 } from "lucide-react";
 import { ExecutorPanel } from "@/components/nexus/ExecutorPanel";
 import { NexusChatPanel } from "@/components/nexus/NexusChatPanel";
@@ -20,6 +20,8 @@ import { NexusBoltPanel } from "@/components/nexus/NexusBoltPanel";
 import { SmartRoutingPanel } from "@/components/nexus/SmartRoutingPanel";
 import { MediaQueuePanel } from "@/components/nexus/MediaQueuePanel";
 import { VoicePanel } from "@/components/nexus/VoicePanel";
+import { DesignStudioPanel } from "@/components/nexus/DesignStudioPanel";
+import { FlowsGuidePanel } from "@/components/nexus/FlowsGuidePanel";
 import {
   adminGetStats, adminListProviders, adminListLogs,
   adminToggleProvider, adminTestProvider, adminTestAllProviders,
@@ -37,7 +39,7 @@ export const Route = createFileRoute("/_authenticated/admin/")({
 
 type SectionId =
   | "dashboard" | "credentials" | "providers" | "queue"
-  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "nexus_ia" | "nexus_bolt" | "smart_routing" | "media_queue" | "voice_queue" | "system";
+  | "logs" | "monitoring" | "n8n" | "executor" | "missions" | "nexus_ia" | "nexus_bolt" | "smart_routing" | "media_queue" | "voice_queue" | "design_studio" | "flows_guide" | "system";
 
 type IconCmp = ComponentType<{ className?: string; strokeWidth?: number | string }>;
 
@@ -63,6 +65,8 @@ const SECTIONS: { id: SectionId; label: string; icon: IconCmp }[] = [
   { id: "smart_routing", label: "Smart Routing",  icon: Target },
   { id: "media_queue", label: "Imagem & Vídeo",   icon: ImageIcon },
   { id: "voice_queue", label: "Voz & TTS",        icon: Mic },
+  { id: "design_studio", label: "Design Studio",  icon: Palette },
+  { id: "flows_guide", label: "Fluxos n8n",      icon: Workflow },
   { id: "system",      label: "Sistema",          icon: Settings },
 ];
 
@@ -139,6 +143,8 @@ function AdminApp() {
         {section === "smart_routing" && <SmartRoutingPanel />}
         {section === "media_queue" && <MediaQueuePanel />}
         {section === "voice_queue" && <VoicePanel />}
+        {section === "design_studio" && <DesignStudioPanel />}
+        {section === "flows_guide" && <FlowsGuidePanel />}
         {section === "system"      && <SystemSection />}
       </main>
 
