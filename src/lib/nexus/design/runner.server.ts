@@ -23,7 +23,7 @@ export interface DesignRunResult {
   clientRef: string | null;
   companyId: string | null;
   assets: { page: number; label: string; url: string | null; model?: string; provider?: string }[];
-  artDirection: unknown;
+  artDirection: Record<string, any> | null;
   references: { source: string; url: string; title: string }[];
   checklist: string[];
   error?: string;
