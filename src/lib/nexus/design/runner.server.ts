@@ -105,14 +105,30 @@ export async function runDesignJob(admin: any, jobId: string): Promise<DesignRun
         .filter(Boolean)
         .join(". ");
 
-      const media = await runMedia(admin, {
-        kind: kind as any,
-        prompt,
-        width: size.width,
-        height: size.height,
-        source: `design:${job.source ?? "panel"}`,
-        createdBy: job.created_by ?? null,
-      });
+      let media: { url?: string | null; mime?: string | null; model?: string; provider?: string } | null = null;
+
+      // Peças gráficas exigem tipografia e layout: primeiro o modelo de alta
+      // fidelidade; se ele falhar, volta para a fila gratuita de mídia.
+      if (kind === "image") {
+        const { generateDesignImage } = await import("./image.server");
+        const hq = await generateDesignImage(admin, {
+          prompt: `${prompt}. Editorial print layout with real readable typography, balanced margins and hierarchy`,
+          width: size.width,
+          height: size.height,
+        });
+        if (hq.url) media = hq;
+      }
+
+      if (!media) {
+        media = await runMedia(admin, {
+          kind: kind as any,
+          prompt,
+          width: size.width,
+          height: size.height,
+          source: `design:${job.source ?? "panel"}`,
+          createdBy: job.created_by ?? null,
+        });
+      }
 
       await admin.from("design_assets").insert({
         job_id: jobId,
