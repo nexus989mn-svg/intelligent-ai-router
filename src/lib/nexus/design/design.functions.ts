@@ -45,7 +45,7 @@ export const designCreateJob = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: {
     brief: string; kind?: string; niche?: string; companyId?: string | null;
-    clientRef?: string; spec?: Record<string, unknown>; priority?: number;
+    clientRef?: string; spec?: Record<string, unknown>; priority?: number; intercept?: boolean;
   }) => {
     const brief = String(d?.brief ?? "").trim();
     if (!brief) throw new Error("Descreva o pedido do cliente");
@@ -58,6 +58,7 @@ export const designCreateJob = createServerFn({ method: "POST" })
       clientRef: d.clientRef ?? null,
       spec: d.spec ?? {},
       priority: Math.min(9, Math.max(1, Number(d.priority ?? 5))),
+      intercept: Boolean(d.intercept),
     };
   })
   .handler(async ({ context, data }) => {
@@ -72,6 +73,7 @@ export const designCreateJob = createServerFn({ method: "POST" })
         client_ref: data.clientRef,
         spec: data.spec as any,
         priority: data.priority,
+        intercept: data.intercept,
         source: "panel",
         created_by: context.userId,
       })
@@ -83,12 +85,47 @@ export const designCreateJob = createServerFn({ method: "POST" })
 
 export const designRunJob = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { id: string }) => ({ id: String(d.id) }))
+  .inputValidator((d: { id: string; resume?: boolean }) => ({
+    id: String(d.id),
+    resume: Boolean(d?.resume),
+  }))
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { runDesignJob } = await import("./runner.server");
-    return await runDesignJob(supabaseAdmin, data.id);
+    return await runDesignJob(supabaseAdmin, data.id, { resume: data.resume });
+  });
+
+/** Salva a direção de arte corrigida na interceptação. */
+export const designSaveDirection = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string; direction: Record<string, unknown>; notes?: string }) => {
+    if (!d?.direction || typeof d.direction !== "object") throw new Error("Direção inválida");
+    return { id: String(d.id), direction: d.direction, notes: d.notes ? String(d.notes) : null };
+  })
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { error } = await context.supabase
+      .from("design_jobs")
+      .update({ art_direction: data.direction as any, review_notes: data.notes })
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+/** Recria uma peça específica, com prompt editado pelo operador. */
+export const designRegeneratePage = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string; page: number; prompt?: string }) => ({
+    id: String(d.id),
+    page: Number(d.page),
+    prompt: d.prompt ? String(d.prompt) : undefined,
+  }))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { regenerateDesignPage } = await import("./runner.server");
+    return await regenerateDesignPage(supabaseAdmin, data.id, data.page, data.prompt);
   });
 
 export const designProcessQueue = createServerFn({ method: "POST" })
