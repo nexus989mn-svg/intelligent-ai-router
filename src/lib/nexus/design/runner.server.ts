@@ -2,9 +2,11 @@
 // Regras: FIFO por prioridade + ordem de chegada, no máximo 2 pedidos em
 // execução, cada entrega volta amarrada ao id do pedido, company_id e
 // client_ref para nunca entregar em rota errada.
+// Extras: linha do tempo ao vivo (stage/progress) e modo de interceptação,
+// onde o pedido para na direção de arte para revisão manual.
 
 import { checklist, parseBrief, type DesignSpec } from "./brief";
-import { buildArtDirection } from "./director.server";
+import { buildArtDirection, type ArtDirection } from "./director.server";
 import { gatherReferences } from "./references.server";
 
 export const MAX_CONCURRENT = 2;
@@ -18,7 +20,7 @@ const SIZE: Record<DesignSpec["format"], { width: number; height: number }> = {
 
 export interface DesignRunResult {
   jobId: string;
-  status: "completed" | "partial" | "failed";
+  status: "completed" | "partial" | "failed" | "review";
   kind: string;
   clientRef: string | null;
   companyId: string | null;
@@ -42,8 +44,99 @@ async function notify(url: string | null, payload: DesignRunResult) {
   }
 }
 
-/** Executa um pedido já registrado na fila. */
-export async function runDesignJob(admin: any, jobId: string): Promise<DesignRunResult> {
+/** Registra uma etapa na linha do tempo ao vivo do pedido. */
+async function step(admin: any, jobId: string, stage: string, message: string, extra: Record<string, any> = {}) {
+  const { data } = await admin.from("design_jobs").select("progress").eq("id", jobId).maybeSingle();
+  const progress = Array.isArray(data?.progress) ? data.progress : [];
+  progress.push({ at: new Date().toISOString(), stage, message });
+  await admin
+    .from("design_jobs")
+    .update({ stage, progress: progress.slice(-40) as any, ...extra })
+    .eq("id", jobId);
+}
+
+function buildPrompt(spec: DesignSpec, direction: ArtDirection, page: { prompt: string }) {
+  return [
+    page.prompt,
+    spec.brand ? `brand name "${spec.brand}" rendered cleanly` : "",
+    spec.items.length ? `featured items: ${spec.items.join(", ")}` : "",
+    spec.copy.length ? `headline: ${spec.copy.join(" | ")}` : "",
+    spec.contacts.length ? `contact line: ${spec.contacts.join(" · ")}` : "",
+    `color palette ${direction.palette.join(" ")}`,
+    `typography ${direction.typography}`,
+    `layout ${direction.layout}`,
+    (direction.recipe ?? []).length ? `art direction decisions: ${direction.recipe.join("; ")}` : "",
+    `award-winning ${direction.styleWords.join(" ")} graphic design, print-ready, made from real design references, never a stock template`,
+    `avoid: ${direction.negative}`,
+  ]
+    .filter(Boolean)
+    .join(". ");
+}
+
+async function produce(
+  admin: any,
+  job: any,
+  spec: DesignSpec,
+  direction: ArtDirection,
+  page: { page: number; label: string; prompt: string },
+  promptOverride?: string,
+) {
+  const size = SIZE[spec.format];
+  const kind = spec.kind === "video" ? "video" : "image";
+  const prompt = promptOverride?.trim() || buildPrompt(spec, direction, page);
+  let media: { url?: string | null; mime?: string | null; model?: string; provider?: string } | null = null;
+
+  if (kind === "image") {
+    const { generateDesignImage } = await import("./image.server");
+    const hq = await generateDesignImage(admin, {
+      prompt: `${prompt}. Editorial print layout with real readable typography, balanced margins and hierarchy`,
+      width: size.width,
+      height: size.height,
+    });
+    if (hq.url) media = hq;
+  }
+
+  if (!media) {
+    const { runMedia } = await import("../media/router");
+    media = await runMedia(admin, {
+      kind: kind as any,
+      prompt,
+      width: size.width,
+      height: size.height,
+      source: `design:${job.source ?? "panel"}`,
+      createdBy: job.created_by ?? null,
+    });
+  }
+
+  await admin.from("design_assets").insert({
+    job_id: job.id,
+    label: page.label,
+    page: page.page,
+    kind,
+    url: media.url ?? null,
+    mime: media.mime ?? null,
+    model: media.model ?? null,
+    provider_slug: media.provider ?? null,
+    prompt,
+  });
+
+  return { media, prompt, kind };
+}
+
+function specOf(job: any) {
+  return parseBrief(String(job.brief ?? ""), {
+    ...(job.spec ?? {}),
+    kind: job.kind,
+    niche: job.niche ?? undefined,
+  });
+}
+
+/** Executa um pedido já registrado na fila. resume = seguir após revisão. */
+export async function runDesignJob(
+  admin: any,
+  jobId: string,
+  opts: { resume?: boolean } = {},
+): Promise<DesignRunResult> {
   const { data: job } = await admin.from("design_jobs").select("*").eq("id", jobId).maybeSingle();
   if (!job) throw new Error("Pedido não encontrado");
 
@@ -52,11 +145,7 @@ export async function runDesignJob(admin: any, jobId: string): Promise<DesignRun
     .update({ status: "running", started_at: new Date().toISOString(), attempts: (job.attempts ?? 0) + 1 })
     .eq("id", jobId);
 
-  const spec = parseBrief(String(job.brief ?? ""), {
-    ...(job.spec ?? {}),
-    kind: job.kind,
-    niche: job.niche ?? undefined,
-  });
+  const spec = specOf(job);
 
   const result: DesignRunResult = {
     jobId,
@@ -71,77 +160,55 @@ export async function runDesignJob(admin: any, jobId: string): Promise<DesignRun
   };
 
   try {
-    // 1) Referências antes de criar qualquer coisa.
-    const { refs, styleWords } = await gatherReferences(spec);
-    // 2) Direção de arte detalhada.
-    const direction = await buildArtDirection(spec, refs, styleWords);
-    direction.checklist = checklist(spec);
-    result.artDirection = direction;
-    result.references = refs.map((r) => ({ source: r.source, url: r.url, title: r.title }));
+    let direction: ArtDirection;
 
-    await admin
-      .from("design_jobs")
-      .update({ refs: result.references as any, art_direction: direction as any })
-      .eq("id", jobId);
+    if (opts.resume && job.art_direction) {
+      direction = job.art_direction as ArtDirection;
+      result.references = Array.isArray(job.refs) ? (job.refs as any) : [];
+      await step(admin, jobId, "resumed", "Direção aprovada pelo operador — produzindo peças");
+    } else {
+      await step(admin, jobId, "researching", "Pesquisando referências reais nas fontes de design");
+      const harvest = await gatherReferences(spec);
+      await step(
+        admin,
+        jobId,
+        "references",
+        `${harvest.refs.length} referências lidas · estilos: ${harvest.styleWords.join(", ")}`,
+      );
 
-    // 3) Produção peça por peça, na ordem do pedido.
-    const { runMedia } = await import("../media/router");
-    const size = SIZE[spec.format];
-    const kind = spec.kind === "video" ? "video" : "image";
+      await step(admin, jobId, "art_direction", "Montando direção de arte a partir das referências");
+      direction = await buildArtDirection(
+        spec,
+        harvest.refs,
+        harvest.styleWords,
+        harvest.moodboard,
+        harvest.paletteHints,
+      );
+      direction.checklist = checklist(spec);
+      result.references = harvest.refs.map((r) => ({ source: r.source, url: r.url, title: r.title }));
+
+      await admin
+        .from("design_jobs")
+        .update({ refs: result.references as any, art_direction: direction as any })
+        .eq("id", jobId);
+
+      if (job.intercept) {
+        result.artDirection = direction as any;
+        result.status = "review";
+        await admin.from("design_jobs").update({ status: "review" }).eq("id", jobId);
+        await step(admin, jobId, "awaiting_review", "Aguardando revisão manual da direção de arte");
+        return result;
+      }
+    }
+
+    result.artDirection = direction as any;
+
+    // Limpa peças anteriores para uma nova rodada completa.
+    await admin.from("design_assets").delete().eq("job_id", jobId);
 
     for (const page of direction.pages) {
-      const prompt = [
-        page.prompt,
-        spec.brand ? `brand name "${spec.brand}" rendered cleanly` : "",
-        spec.items.length ? `featured items: ${spec.items.join(", ")}` : "",
-        spec.copy.length ? `headline: ${spec.copy.join(" | ")}` : "",
-        spec.contacts.length ? `contact line: ${spec.contacts.join(" · ")}` : "",
-        `color palette ${direction.palette.join(" ")}`,
-        `typography ${direction.typography}`,
-        `layout ${direction.layout}`,
-        `award-winning ${direction.styleWords.join(" ")} graphic design, print-ready`,
-        `avoid: ${direction.negative}`,
-      ]
-        .filter(Boolean)
-        .join(". ");
-
-      let media: { url?: string | null; mime?: string | null; model?: string; provider?: string } | null = null;
-
-      // Peças gráficas exigem tipografia e layout: primeiro o modelo de alta
-      // fidelidade; se ele falhar, volta para a fila gratuita de mídia.
-      if (kind === "image") {
-        const { generateDesignImage } = await import("./image.server");
-        const hq = await generateDesignImage(admin, {
-          prompt: `${prompt}. Editorial print layout with real readable typography, balanced margins and hierarchy`,
-          width: size.width,
-          height: size.height,
-        });
-        if (hq.url) media = hq;
-      }
-
-      if (!media) {
-        media = await runMedia(admin, {
-          kind: kind as any,
-          prompt,
-          width: size.width,
-          height: size.height,
-          source: `design:${job.source ?? "panel"}`,
-          createdBy: job.created_by ?? null,
-        });
-      }
-
-      await admin.from("design_assets").insert({
-        job_id: jobId,
-        label: page.label,
-        page: page.page,
-        kind,
-        url: media.url ?? null,
-        mime: media.mime ?? null,
-        model: media.model ?? null,
-        provider_slug: media.provider ?? null,
-        prompt,
-      });
-
+      await step(admin, jobId, "producing", `Criando ${page.label} (${page.page}/${direction.pages.length})`);
+      const { media } = await produce(admin, job, spec, direction, page);
       result.assets.push({
         page: page.page,
         label: page.label,
@@ -149,6 +216,12 @@ export async function runDesignJob(admin: any, jobId: string): Promise<DesignRun
         model: media.model,
         provider: media.provider,
       });
+      await step(
+        admin,
+        jobId,
+        "produced",
+        `${page.label} ${media.url ? "pronta" : "falhou"}${media.model ? ` · ${media.model}` : ""}`,
+      );
     }
 
     const ok = result.assets.filter((a) => a.url).length;
@@ -159,20 +232,45 @@ export async function runDesignJob(admin: any, jobId: string): Promise<DesignRun
       .from("design_jobs")
       .update({
         status: result.status,
+        stage: result.status,
         error: result.error ?? null,
         finished_at: new Date().toISOString(),
       })
       .eq("id", jobId);
+    await step(admin, jobId, result.status, `Entrega ${result.status} · ${ok} peça(s)`);
   } catch (e) {
     result.error = e instanceof Error ? e.message : String(e);
     await admin
       .from("design_jobs")
-      .update({ status: "failed", error: result.error, finished_at: new Date().toISOString() })
+      .update({ status: "failed", stage: "failed", error: result.error, finished_at: new Date().toISOString() })
       .eq("id", jobId);
   }
 
-  await notify(job.callback_url ?? null, result);
+  if (result.status !== "review") await notify(job.callback_url ?? null, result);
   return result;
+}
+
+/** Recria uma única peça (correção manual), opcionalmente com prompt editado. */
+export async function regenerateDesignPage(
+  admin: any,
+  jobId: string,
+  page: number,
+  promptOverride?: string,
+) {
+  const { data: job } = await admin.from("design_jobs").select("*").eq("id", jobId).maybeSingle();
+  if (!job) throw new Error("Pedido não encontrado");
+  const direction = (job.art_direction ?? null) as ArtDirection | null;
+  if (!direction) throw new Error("Direção de arte ainda não existe");
+  const spec = specOf(job);
+  const target =
+    direction.pages.find((p) => Number(p.page) === Number(page)) ??
+    ({ page, label: `peça ${page}`, prompt: "" } as any);
+
+  await step(admin, jobId, "producing", `Recriando ${target.label}`);
+  await admin.from("design_assets").delete().eq("job_id", jobId).eq("page", page);
+  const { media } = await produce(admin, job, spec, direction, target, promptOverride);
+  await step(admin, jobId, job.status ?? "running", `${target.label} ${media.url ? "recriada" : "falhou"}`);
+  return { page, url: media.url ?? null, model: media.model ?? null, provider: media.provider ?? null };
 }
 
 /** Processa a fila respeitando prioridade, ordem de chegada e concorrência. */
