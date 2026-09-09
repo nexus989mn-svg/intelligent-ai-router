@@ -1,6 +1,7 @@
-// Nexus Design — Direção de arte. Transforma pedido + referências em um
-// briefing visual detalhado (conceito, paleta, tipografia e prompt por peça).
-// Server-only. Usa Lovable AI (sem chave do usuário) e cai em heurística se falhar.
+// Nexus Design — Direção de arte. Transforma pedido + referências pesquisadas
+// em um briefing visual detalhado (conceito, paleta, tipografia, receita
+// anti-genérico e prompt por peça). Sem template fixo: tudo deriva das
+// referências lidas na hora. Server-only.
 
 import type { DesignSpec } from "./brief";
 import type { DesignReference } from "./references.server";
@@ -11,6 +12,8 @@ export interface ArtDirection {
   typography: string;
   layout: string;
   styleWords: string[];
+  /** decisões concretas tiradas das referências (o "como fazer") */
+  recipe: string[];
   pages: { page: number; label: string; prompt: string }[];
   negative: string;
   checklist: string[];
@@ -22,12 +25,19 @@ function fallbackDirection(
   spec: DesignSpec,
   styleWords: string[],
   refs: DesignReference[],
+  moodboard: string[],
 ): ArtDirection {
   const palette = spec.palette.length ? spec.palette : ["#111111", "#FFD700", "#FFFFFF"];
   const brand = spec.brand ?? spec.niche;
+  const recipe = [
+    `composição derivada das referências: ${moodboard.slice(0, 3).join(" / ") || refs.slice(0, 3).map((r) => r.source).join(", ")}`,
+    "grid assimétrico com margem generosa e um único ponto focal",
+    "fotografia real do produto com luz lateral de estúdio",
+    "hierarquia tipográfica em 3 níveis: título display, subtítulo, preço/detalhe",
+  ];
   const base = `${styleWords.join(", ")} ${spec.niche} ${spec.kind} design, paleta ${palette.join(
     " ",
-  )}, composição de designer profissional, grid tipográfico, hierarquia clara, fotografia de produto realista, iluminação de estúdio, sem texto ilegível`;
+  )}, ${recipe.join(", ")}`;
   const pages = Array.from({ length: spec.pages }, (_, i) => ({
     page: i + 1,
     label: `peça ${i + 1}`,
@@ -36,33 +46,37 @@ function fallbackDirection(
     } ${spec.copy[0] ?? ""}`.trim(),
   }));
   return {
-    concept: `${brand} — direção ${styleWords.slice(0, 3).join(" + ")} inspirada em ${refs
-      .slice(0, 3)
-      .map((r) => r.source)
-      .join(", ")}`,
+    concept: `${brand} — direção ${styleWords.slice(0, 3).join(" + ")} construída a partir de ${refs.length} referências reais`,
     palette,
-    typography: "sans-serif geométrica para títulos + humanista para textos",
-    layout: spec.kind === "menu" ? "grid de duas colunas com blocos de preço" : "grid modular 12 col",
+    typography: "display grotesk para títulos + humanista para textos",
+    layout: spec.kind === "menu" ? "grid de duas colunas com blocos de preço" : "grid modular assimétrico",
     styleWords,
+    recipe,
     pages,
-    negative: "arte genérica de IA, texto embaralhado, marca d'água, deformações, clipart",
+    negative:
+      "arte genérica de IA, template pronto, texto embaralhado, marca d'água, deformações, clipart, gradiente roxo padrão",
     checklist: [],
   };
 }
 
-/** Gera a direção de arte detalhada para o pedido. */
+/** Gera a direção de arte detalhada para o pedido, a partir das referências. */
 export async function buildArtDirection(
   spec: DesignSpec,
   refs: DesignReference[],
   styleWords: string[],
+  moodboard: string[] = [],
+  paletteHints: string[] = [],
 ): Promise<ArtDirection> {
   const key = process.env["LOVABLE_API_KEY"];
-  const fallback = fallbackDirection(spec, styleWords, refs);
+  const fallback = fallbackDirection(spec, styleWords, refs, moodboard);
   if (!key) return fallback;
 
-  const system = `Você é diretor de arte sênior. Recebe um pedido de cliente e referências reais de Behance/Dribbble/Pinterest.
-Devolva SOMENTE JSON válido com as chaves: concept, palette (array de hex), typography, layout, styleWords (array), negative, pages (array de { page, label, prompt }).
-Cada prompt deve ser em inglês, altamente específico do nicho, citando composição, enquadramento, luz, materiais, estilo tipográfico e o que aparece na peça. Nunca genérico. Nunca mencione "AI".`;
+  const system = `Você é diretor de arte sênior premiado. Recebe o pedido de um cliente e referências reais pesquisadas agora em Behance, Dribbble, Pinterest, Canva, Freepik, Awwwards e Designspiration.
+Regras:
+- NUNCA use template pronto nem solução genérica de IA. Cada decisão deve nascer das referências recebidas.
+- Cite decisões concretas em "recipe" (grid, enquadramento, luz, textura, tratamento tipográfico, uso de espaço negativo).
+- Devolva SOMENTE JSON válido com as chaves: concept, palette (array de hex), typography, layout, styleWords (array), recipe (array de 4 a 7 decisões), negative, pages (array de { page, label, prompt }).
+- Cada prompt em inglês, longo e específico do nicho, descrevendo composição, enquadramento, luz, materiais, tipografia e o conteúdo exato da peça. Nunca mencione "AI".`;
 
   const user = JSON.stringify({
     tipo: spec.kind,
@@ -71,20 +85,22 @@ Cada prompt deve ser em inglês, altamente específico do nicho, citando composi
     itens: spec.items,
     textos: spec.copy,
     contatos: spec.contacts,
-    paleta: spec.palette,
+    paleta_pedida: spec.palette,
+    paleta_das_referencias: paletteHints,
     formato: spec.format,
     pecas: spec.pages,
     observacoes: spec.notes,
-    referencias: refs.map((r) => ({ fonte: r.source, titulo: r.title, palavras: r.keywords })),
+    referencias: refs.map((r) => ({ fonte: r.source, titulo: r.title, palavras: r.keywords, notas: r.notes })),
+    moodboard,
     estilos_dominantes: styleWords,
   });
 
   try {
     const res = await fetch(GATEWAY, {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Lovable-API-Key": key },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({
-        model: "google/gemini-3.7-flash",
+        model: "google/gemini-3-flash",
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
@@ -113,6 +129,7 @@ Cada prompt deve ser em inglês, altamente específico do nicho, citando composi
       typography: String(parsed.typography ?? fallback.typography),
       layout: String(parsed.layout ?? fallback.layout),
       styleWords: Array.isArray(parsed.styleWords) ? parsed.styleWords.map(String) : styleWords,
+      recipe: Array.isArray(parsed.recipe) && parsed.recipe.length ? parsed.recipe.map(String) : fallback.recipe,
       pages,
       negative: String(parsed.negative ?? fallback.negative),
       checklist: [],
