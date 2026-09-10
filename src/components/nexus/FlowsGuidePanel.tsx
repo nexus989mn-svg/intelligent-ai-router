@@ -64,7 +64,8 @@ Content-Type: application/json
   "contacts": ["@suapizzaria", "(11) 99999-8888"],
   "brief": "{{ $json.pedido_do_cliente }}",
   "callback_url": "https://SEU-N8N/webhook/designer",
-  "sync": false                 // true = espera e devolve as artes na resposta
+  "sync": false,                // true = espera e devolve as artes na resposta
+  "intercept": false            // true = pausa em "review" para revisão manual no painel
 }`;
 
   const designCallback = `// Retorno (callback ou GET) — sempre amarrado ao pedido

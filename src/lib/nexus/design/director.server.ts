@@ -126,8 +126,12 @@ Regras:
     return {
       concept: String(parsed.concept ?? fallback.concept),
       palette: Array.isArray(parsed.palette) && parsed.palette.length ? parsed.palette.map(String) : fallback.palette,
-      typography: String(parsed.typography ?? fallback.typography),
-      layout: String(parsed.layout ?? fallback.layout),
+      typography: typeof parsed.typography === "object" && parsed.typography
+        ? Object.entries(parsed.typography).map(([k, v]) => `${k}: ${v}`).join(" · ")
+        : String(parsed.typography ?? fallback.typography),
+      layout: typeof parsed.layout === "object" && parsed.layout
+        ? Object.entries(parsed.layout).map(([k, v]) => `${k}: ${v}`).join(" · ")
+        : String(parsed.layout ?? fallback.layout),
       styleWords: Array.isArray(parsed.styleWords) ? parsed.styleWords.map(String) : styleWords,
       recipe: Array.isArray(parsed.recipe) && parsed.recipe.length ? parsed.recipe.map(String) : fallback.recipe,
       pages,
