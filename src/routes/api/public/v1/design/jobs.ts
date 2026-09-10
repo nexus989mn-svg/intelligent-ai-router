@@ -68,6 +68,7 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
             spec: { ...spec, ...(body.spec ?? {}) } as any,
             priority: Math.min(9, Math.max(1, Number(body.priority ?? 5))),
             callback_url: body.callback_url ?? null,
+            intercept: body.intercept === true,
             source: "n8n",
           })
           .select("id, status, kind, client_ref, company_id, created_at")
