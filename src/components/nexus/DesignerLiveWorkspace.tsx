@@ -176,7 +176,7 @@ export function DesignerLiveWorkspace({ job, assets, progress }: DesignerLiveWor
         >
           <div className="grid h-full min-h-0 grid-rows-[28px_34px_minmax(0,1fr)_34px]">
             <div className="grid grid-cols-[1fr_auto_1fr] items-center bg-card px-3 text-[9px] text-muted-foreground">
-              <span>{new Date().toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>
+              <span>NEXUS</span>
               <span className="h-3 w-16 rounded-full bg-foreground/80" />
               <span className="text-right">5G · 100%</span>
             </div>

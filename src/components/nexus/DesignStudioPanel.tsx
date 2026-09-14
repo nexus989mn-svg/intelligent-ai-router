@@ -372,8 +372,9 @@ export function DesignStudioPanel() {
       {tab === "delivery" && (
         <div className="space-y-3 text-xs">
           {!selected ? (
-            <div className="nx-card p-3">
-              <p className="text-muted-foreground">Escolha um pedido na fila para acompanhar ao vivo.</p>
+            <div className="nx-card space-y-3 p-3">
+              <DesignerLiveWorkspace job={null} assets={[]} progress={[]} />
+              <p className="text-center text-muted-foreground">Escolha um pedido na fila para abrir o trabalho neste ambiente.</p>
             </div>
           ) : (
             <>
