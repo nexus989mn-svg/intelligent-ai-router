@@ -14,6 +14,7 @@ import {
   designListJobs, designProcessQueue, designRegeneratePage, designRunJob, designSaveDirection,
 } from "@/lib/nexus/design/design.functions";
 import { DESIGN_KINDS } from "@/lib/nexus/design/brief";
+import { DesignerLiveWorkspace } from "./DesignerLiveWorkspace";
 
 type Tab = "new" | "queue" | "delivery";
 
@@ -376,9 +377,10 @@ export function DesignStudioPanel() {
             </div>
           ) : (
             <>
-              {/* Tela ao vivo */}
-              <div className="nx-card space-y-2 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Ambiente visual contínuo do executor Designer */}
+              <div className="nx-card space-y-3 p-3">
+                <DesignerLiveWorkspace job={job} assets={assets} progress={progress} />
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
                   <span className={`rounded px-1.5 py-0.5 ${STATUS_STYLE[job?.status] ?? "bg-muted"}`}>{job?.status}</span>
                   <span className="truncate text-muted-foreground">{job?.kind} · {job?.client_ref ?? "sem ref"}</span>
                 </div>
