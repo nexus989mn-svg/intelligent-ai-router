@@ -372,33 +372,35 @@ export function DesignStudioPanel() {
       {tab === "delivery" && (
         <div className="space-y-3 text-xs">
           {!selected ? (
-            <div className="nx-card space-y-3 p-3">
+            <div className="space-y-3">
               <DesignerLiveWorkspace job={null} assets={[]} progress={[]} />
               <p className="text-center text-muted-foreground">Escolha um pedido na fila para abrir o trabalho neste ambiente.</p>
             </div>
           ) : (
             <>
-              {/* Ambiente visual contínuo do executor Designer */}
-              <div className="nx-card space-y-3 p-3">
+              {/* Executor Designer aberto durante toda a criação */}
+              <div className="space-y-3">
                 <DesignerLiveWorkspace job={job} assets={assets} progress={progress} />
-                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                  <span className={`rounded px-1.5 py-0.5 ${STATUS_STYLE[job?.status] ?? "bg-muted"}`}>{job?.status}</span>
-                  <span className="truncate text-muted-foreground">{job?.kind} · {job?.client_ref ?? "sem ref"}</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Activity className={`size-3 ${job?.status === "running" ? "animate-pulse text-primary" : "text-muted-foreground"}`} />
-                  <span className="font-medium">{STAGE_LABEL[job?.stage] ?? job?.stage ?? "—"}</span>
-                </div>
-                <div className="max-h-40 space-y-1 overflow-y-auto rounded border border-border p-2">
-                  {progress.length === 0 ? (
-                    <p className="text-muted-foreground">Sem eventos ainda.</p>
-                  ) : (
-                    progress.slice().reverse().map((p, i) => (
-                      <p key={i} className="text-[11px] text-muted-foreground">
-                        <span className="text-primary">{new Date(p.at).toLocaleTimeString("pt-BR")}</span> · {p.message}
-                      </p>
-                    ))
-                  )}
+                <div className="nx-card space-y-2 p-3">
+                  <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
+                    <span className={`rounded px-1.5 py-0.5 ${STATUS_STYLE[job?.status] ?? "bg-muted"}`}>{job?.status}</span>
+                    <span className="truncate text-right text-muted-foreground">{job?.kind} · {job?.client_ref ?? "sem ref"}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Activity className={`size-3 ${job?.status === "running" ? "animate-pulse text-primary" : "text-muted-foreground"}`} />
+                    <span className="font-medium">{STAGE_LABEL[job?.stage] ?? job?.stage ?? "—"}</span>
+                  </div>
+                  <div className="max-h-40 space-y-1 overflow-y-auto border-t border-border pt-2">
+                    {progress.length === 0 ? (
+                      <p className="text-muted-foreground">Sem eventos ainda.</p>
+                    ) : (
+                      progress.slice().reverse().map((p, i) => (
+                        <p key={i} className="text-[11px] text-muted-foreground">
+                          <span className="text-primary">{new Date(p.at).toLocaleTimeString("pt-BR")}</span> · {p.message}
+                        </p>
+                      ))
+                    )}
+                  </div>
                 </div>
                 {job?.status === "review" && (
                   <button type="button" onClick={() => run.mutate({ id: selected, resume: true })} disabled={run.isPending}
