@@ -18,6 +18,131 @@ import { DesignerLiveWorkspace } from "./DesignerLiveWorkspace";
 
 type Tab = "new" | "queue" | "delivery";
 
+type NichePreset = {
+  label: string;
+  niche: string;
+  kind: string;
+  format: string;
+  pages: number;
+  palette: string;
+  items: string;
+  copy: string;
+  brief: string;
+};
+
+const NICHE_PRESETS: Record<string, NichePreset> = {
+  barbershop: {
+    label: "Barbearia",
+    niche: "barbearia",
+    kind: "brand_identity",
+    format: "square",
+    pages: 3,
+    palette: "#111111, #F4EBDD, #FFD700",
+    items: "Corte masculino\nBarba completa\nCorte + barba",
+    copy: "Precisão em cada corte",
+    brief: "Criar uma identidade visual profissional para barbearia, com presença premium e masculina. Pesquisar referências atuais do segmento antes de definir a direção de arte. Criar peças autorais, com hierarquia clara, fotografia realista e acabamento editorial, sem aparência de template pronto.",
+  },
+  pizzeria: {
+    label: "Pizzaria",
+    niche: "pizzaria",
+    kind: "menu",
+    format: "a4",
+    pages: 2,
+    palette: "#16120F, #F5E7CF, #B3261E",
+    items: "Pizzas tradicionais\nPizzas especiais\nBebidas",
+    copy: "Sabor artesanal em cada fatia",
+    brief: "Criar um cardápio profissional para pizzaria artesanal. Pesquisar referências atuais antes da criação, valorizar os produtos com fotografia apetitosa e organizar sabores, descrições e preços com leitura fácil. Evitar aparência genérica ou de banco de imagens.",
+  },
+  burger: {
+    label: "Hamburgueria",
+    niche: "hamburgueria",
+    kind: "menu",
+    format: "a4",
+    pages: 2,
+    palette: "#141414, #F2C94C, #D94A2B",
+    items: "Hambúrgueres\nCombos\nPorções e bebidas",
+    copy: "Feito na chapa. Feito de verdade.",
+    brief: "Criar um cardápio marcante para hamburgueria. Pesquisar referências contemporâneas, destacar textura e ingredientes reais dos produtos e construir uma composição urbana, legível e autoral.",
+  },
+  cafe: {
+    label: "Cafeteria",
+    niche: "cafeteria",
+    kind: "menu",
+    format: "a4",
+    pages: 2,
+    palette: "#24211E, #F5F1E8, #3F7D6B",
+    items: "Cafés quentes\nBebidas geladas\nDoces e salgados",
+    copy: "Uma pausa feita com cuidado",
+    brief: "Criar um cardápio editorial para cafeteria, pesquisando referências atuais de marcas artesanais. Usar fotografia realista, organização elegante e personalidade própria, sem copiar templates.",
+  },
+  beauty: {
+    label: "Salão de beleza",
+    niche: "salão de beleza",
+    kind: "brand_identity",
+    format: "square",
+    pages: 4,
+    palette: "#202020, #F7F3EF, #C76D7E",
+    items: "Cabelo\nManicure\nTratamentos",
+    copy: "Beleza que revela você",
+    brief: "Criar uma identidade visual sofisticada para salão de beleza. Pesquisar referências atuais, equilibrar elegância e proximidade e produzir peças autorais adequadas ao público da marca.",
+  },
+  clinic: {
+    label: "Clínica / estética",
+    niche: "clínica de estética",
+    kind: "brand_identity",
+    format: "square",
+    pages: 4,
+    palette: "#173B3F, #F7F8F4, #C9A86A",
+    items: "Consulta\nTratamentos\nAcompanhamento",
+    copy: "Cuidado com ciência e confiança",
+    brief: "Criar uma identidade visual profissional para clínica de estética. Pesquisar referências do setor, comunicar confiança e precisão, usar imagens realistas e evitar clichês visuais genéricos.",
+  },
+  fashion: {
+    label: "Moda / loja",
+    niche: "moda",
+    kind: "catalog",
+    format: "square",
+    pages: 4,
+    palette: "#151515, #FAFAF7, #CF334F",
+    items: "Lançamentos\nDestaques da coleção\nCondições de compra",
+    copy: "Nova coleção",
+    brief: "Criar um catálogo de moda com linguagem editorial. Pesquisar campanhas e catálogos atuais, construir direção fotográfica coerente e destacar cada produto com composição autoral e informações legíveis.",
+  },
+  bakery: {
+    label: "Confeitaria / padaria",
+    niche: "confeitaria",
+    kind: "catalog",
+    format: "square",
+    pages: 3,
+    palette: "#2B2523, #FFF7F0, #D85B72",
+    items: "Bolos\nDoces\nEncomendas",
+    copy: "Feito à mão para celebrar",
+    brief: "Criar um catálogo profissional para confeitaria. Pesquisar referências contemporâneas, apresentar produtos reais com luz de estúdio e organizar sabores, tamanhos e pedidos com leitura clara.",
+  },
+  gym: {
+    label: "Academia",
+    niche: "academia",
+    kind: "social_post",
+    format: "square",
+    pages: 3,
+    palette: "#111111, #F4F4F4, #D7FF2F",
+    items: "Musculação\nAulas coletivas\nPlanos",
+    copy: "Supere o seu próximo limite",
+    brief: "Criar campanha visual de alto impacto para academia. Pesquisar referências esportivas atuais, usar movimento, contraste e fotografia realista, mantendo ofertas e chamadas claramente legíveis.",
+  },
+  pet: {
+    label: "Pet shop",
+    niche: "pet shop",
+    kind: "catalog",
+    format: "square",
+    pages: 3,
+    palette: "#183D3D, #FFF9EE, #F2B84B",
+    items: "Banho e tosa\nProdutos\nCuidados",
+    copy: "Cuidado que eles sentem",
+    brief: "Criar um catálogo acolhedor e profissional para pet shop. Pesquisar referências atuais, usar animais e ambientes realistas e apresentar serviços com clareza e personalidade própria.",
+  },
+};
+
 const STATUS_STYLE: Record<string, string> = {
   queued: "bg-muted text-muted-foreground",
   running: "bg-primary/15 text-primary",
@@ -58,12 +183,13 @@ export function DesignStudioPanel() {
   const companies = useQuery({ queryKey: ["design-companies"], queryFn: () => companiesFn() });
   const detail = useQuery({
     queryKey: ["design-job", selected],
-    queryFn: () => getJob({ data: { id: selected! } }),
+    queryFn: () => getJob({ data: { id: String(selected) } }),
     enabled: !!selected,
     refetchInterval: selected ? 3000 : false,
   });
 
   const [form, setForm] = useState({
+    nichePreset: "",
     kind: "catalog",
     brand: "",
     niche: "",
@@ -108,10 +234,11 @@ export function DesignStudioPanel() {
       return res.id;
     },
     onSuccess: (id) => {
-      toast.success("Pedido na fila");
+      toast.success("Pedido recebido. Iniciando criação...");
       setSelected(id);
       setTab("delivery");
       invalidate();
+      run.mutate({ id });
     },
     onError: (e: any) => toast.error(e?.message ?? "Falha ao criar pedido"),
   });
@@ -119,7 +246,10 @@ export function DesignStudioPanel() {
   const run = useMutation({
     mutationFn: (v: { id: string; resume?: boolean }) => runJob({ data: v }),
     onSuccess: (r: any) => {
-      toast.success(r.status === "review" ? "Direção pronta para revisão" : `Pedido ${r.status}`);
+      if (r.status === "review") toast.success("Direção pronta para revisão");
+      else if (r.status === "completed") toast.success("Criação concluída");
+      else if (r.status === "partial") toast.warning("Criação parcial: revise as peças entregues");
+      else toast.error(r.error ?? "Não foi possível gerar nenhuma peça");
       setSelected(r.jobId);
       setTab("delivery");
       invalidate();
@@ -159,11 +289,12 @@ export function DesignStudioPanel() {
 
   const save = useMutation({
     mutationFn: async () => {
+      if (!selected) throw new Error("Selecione um pedido");
       let pages: any = [];
       try { pages = JSON.parse(dir.pages || "[]"); } catch { throw new Error("JSON das peças inválido"); }
       return saveDirection({
         data: {
-          id: selected!,
+          id: selected,
           direction: {
             ...(job?.art_direction ?? {}),
             concept: dir.concept,
@@ -182,12 +313,35 @@ export function DesignStudioPanel() {
 
   const [redoPage, setRedoPage] = useState<{ page: number; prompt: string } | null>(null);
   const redo = useMutation({
-    mutationFn: () => regenerate({ data: { id: selected!, page: redoPage!.page, prompt: redoPage!.prompt || undefined } }),
+    mutationFn: () => {
+      if (!selected || !redoPage) throw new Error("Selecione uma peça");
+      return regenerate({ data: { id: selected, page: redoPage.page, prompt: redoPage.prompt || undefined } });
+    },
     onSuccess: () => { toast.success("Peça recriada"); setRedoPage(null); invalidate(); },
     onError: (e: any) => toast.error(e?.message ?? "Falha ao recriar"),
   });
 
   const inputCls = "w-full rounded border border-border bg-background p-2 text-xs";
+
+  const applyNichePreset = (presetId: string) => {
+    const preset = NICHE_PRESETS[presetId];
+    if (!preset) {
+      setForm((current) => ({ ...current, nichePreset: presetId, niche: presetId === "custom" ? "" : current.niche }));
+      return;
+    }
+    setForm((current) => ({
+      ...current,
+      nichePreset: presetId,
+      niche: preset.niche,
+      kind: preset.kind,
+      format: preset.format,
+      pages: preset.pages,
+      palette: preset.palette,
+      items: preset.items,
+      copy: preset.copy,
+      brief: preset.brief,
+    }));
+  };
 
   return (
     <div className="space-y-3">
@@ -227,6 +381,15 @@ export function DesignStudioPanel() {
       {tab === "new" && (
         <div className="nx-card space-y-2 p-3 text-xs">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <label className="space-y-1 sm:col-span-2">
+              <span className="text-muted-foreground">Escolha o nicho para preencher automaticamente</span>
+              <select value={form.nichePreset} onChange={(e) => applyNichePreset(e.target.value)} className={inputCls}>
+                <option value="">— selecione —</option>
+                {Object.entries(NICHE_PRESETS).map(([id, preset]) => <option key={id} value={id}>{preset.label}</option>)}
+                <option value="custom">Outro / personalizado</option>
+              </select>
+              {form.nichePreset ? <span className="block text-[10px] text-primary">Campos preenchidos. Você pode alterar qualquer informação abaixo.</span> : null}
+            </label>
             <label className="space-y-1">
               <span className="text-muted-foreground">Tipo</span>
               <select
@@ -263,7 +426,7 @@ export function DesignStudioPanel() {
               <input value={form.brand} onChange={(e) => setForm({ ...form, brand: e.target.value })} className={inputCls} />
             </label>
             <label className="space-y-1">
-              <span className="text-muted-foreground">Nicho</span>
+              <span className="text-muted-foreground">Nicho (editável)</span>
               <input value={form.niche} onChange={(e) => setForm({ ...form, niche: e.target.value })}
                 placeholder="pizzaria" className={inputCls} />
             </label>
