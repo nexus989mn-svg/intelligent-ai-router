@@ -64,7 +64,7 @@ Content-Type: application/json
   "contacts": ["@suapizzaria", "(11) 99999-8888"],
   "brief": "{{ $json.pedido_do_cliente }}",
   "callback_url": "https://SEU-N8N/webhook/designer",
-  "sync": false,                // true = espera e devolve as artes na resposta
+  "sync": false,                // false = recebe job_id e depois callback/GET
   "intercept": false            // true = pausa em "review" para revisão manual no painel
 }`;
 
@@ -76,7 +76,8 @@ Content-Type: application/json
   "status": "completed | partial | failed",
   "artDirection": { "concept": "...", "palette": ["#..."] },
   "references": [{ "source": "behance", "url": "..." }],
-  "assets": [{ "page": 1, "label": "capa", "url": "https://..." }],
+  "assets": [{ "page": 1, "label": "capa", "url": "https://...", "mime": "image/png" }],
+  "callback": { "delivered": true, "status": 200 },
   "checklist": ["marca visível", "2 item(ns) do pedido"]
 }`;
 
@@ -128,7 +129,7 @@ POST ${base}/api/public/v1/design/process`;
           <p className="text-sm font-medium">Fluxo do designer</p>
           <p className="text-muted-foreground">
             A IA do fluxo manda o pedido detalhado. O Nexus pesquisa referências (Behance, Dribbble,
-            Pinterest, Unsplash), monta a direção de arte e só então cria as peças — na ordem da fila,
+             Pinterest, Canva e Unsplash), monta a direção de arte e só então cria as peças — na ordem da fila,
             duas por vez, cada entrega amarrada a <code>company_id</code> + <code>client_ref</code>.
           </p>
           <p className="font-medium">1. Nó HTTP Request — criar pedido de arte</p>
@@ -138,8 +139,9 @@ POST ${base}/api/public/v1/design/process`;
           <p className="font-medium">3. Consultar / empurrar a fila</p>
           <Code>{designPoll}</Code>
           <p className="text-muted-foreground">
-            Dica: com <code>"sync": true</code> o n8n recebe as artes na própria resposta (sem webhook),
-            útil para pedidos de 1 a 2 peças.
+             A resposta inicial confirma em <code>received</code> tudo que foi interpretado. O callback entrega as URLs
+             das imagens; se ele falhar, consulte o <code>result_url</code> retornado na criação. Use <code>sync: true</code>
+             somente para pedidos pequenos que precisam voltar na mesma resposta.
           </p>
         </div>
       )}

@@ -38,6 +38,16 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
 
         const brief = String(body.brief ?? body.prompt ?? body.request ?? "").trim();
         if (!brief) return json({ error: { message: "brief obrigatório" } }, { status: 400 });
+        if (brief.length > 8000)
+          return json({ error: { message: "brief excede 8000 caracteres" } }, { status: 400 });
+        if (body.callback_url) {
+          try {
+            const callback = new URL(String(body.callback_url));
+            if (callback.protocol !== "https:") throw new Error("protocol");
+          } catch {
+            return json({ error: { message: "callback_url deve ser uma URL HTTPS válida" } }, { status: 400 });
+          }
+        }
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { parseBrief } = await import("@/lib/nexus/design/brief");
@@ -80,7 +90,15 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
           const { processDesignQueue } = await import("@/lib/nexus/design/runner.server");
           // dispara a fila; se já estiver cheia, o pedido aguarda a vez
           void processDesignQueue(supabaseAdmin).catch(() => {});
-          return json({ job_id: job.id, status: "queued", kind: job.kind, client_ref: job.client_ref }, { status: 201 });
+          return json({
+            job_id: job.id,
+            status: "queued",
+            kind: job.kind,
+            client_ref: job.client_ref,
+            company_id: job.company_id,
+            received: spec,
+            result_url: `${new URL(request.url).origin}/api/public/v1/design/jobs?id=${job.id}`,
+          }, { status: 201 });
         }
 
         const { runDesignJob } = await import("@/lib/nexus/design/runner.server");

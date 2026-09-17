@@ -12,6 +12,18 @@ export interface DesignImageResult {
   error?: string;
 }
 
+function exactRequirements(opts: { prompt: string; width: number; height: number }) {
+  return [
+    opts.prompt,
+    `Final canvas ${opts.width} by ${opts.height} pixels`,
+    "Create the final original artwork directly; do not imitate a screenshot, editor, mockup, template marketplace, social network post, or another AI tool",
+    "No watermark, no signature, no stock-photo logo, no generator logo, no UI chrome, no browser frame, no Canva or Pinterest marks",
+    "Use every requested brand name, item, price, contact and headline exactly as supplied; do not invent, translate, omit, replace or misspell any content",
+    "If a requested detail is absent, leave that area clean instead of inventing filler content",
+    "Professional human art direction, deliberate hierarchy, production-ready composition, original visual system",
+  ].join(". ");
+}
+
 function sizeFor(width: number, height: number) {
   const r = width / height;
   if (r > 1.2) return "1536x1024";
@@ -26,7 +38,7 @@ export async function generateDesignImage(
   const key = process.env["LOVABLE_API_KEY"];
   if (!key) return { url: null, error: "LOVABLE_API_KEY ausente" };
 
-  const model = "google/gemini-3-pro-image";
+  const model = "openai/gpt-image-2.5-sunburst";
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 180_000);
   try {
@@ -35,7 +47,7 @@ export async function generateDesignImage(
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model,
-        prompt: opts.prompt,
+        prompt: exactRequirements(opts),
         size: sizeFor(opts.width, opts.height),
         n: 1,
       }),

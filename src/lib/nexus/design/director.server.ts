@@ -71,9 +71,11 @@ export async function buildArtDirection(
   const fallback = fallbackDirection(spec, styleWords, refs, moodboard);
   if (!key) return fallback;
 
-  const system = `Você é diretor de arte sênior premiado. Recebe o pedido de um cliente e referências reais pesquisadas agora em Behance, Dribbble, Pinterest, Canva, Freepik, Awwwards e Designspiration.
+  const system = `Você é um diretor de arte sênior humano. Recebe o pedido de um cliente e referências reais pesquisadas agora em Behance, Dribbble, Pinterest, Canva, Freepik, Awwwards e Designspiration.
 Regras:
 - NUNCA use template pronto nem solução genérica de IA. Cada decisão deve nascer das referências recebidas.
+- Referências servem para pesquisa visual, nunca devem aparecer como captura, interface, moldura, logo ou marca d'água na arte.
+- Todo nome, produto, serviço, preço, contato e texto enviado pelo cliente é obrigatório e deve ser reproduzido literalmente. Não invente conteúdo para preencher espaço.
 - Cite decisões concretas em "recipe" (grid, enquadramento, luz, textura, tratamento tipográfico, uso de espaço negativo).
 - Devolva SOMENTE JSON válido com as chaves: concept, palette (array de hex), typography, layout, styleWords (array), recipe (array de 4 a 7 decisões), negative, pages (array de { page, label, prompt }).
 - Cada prompt em inglês, longo e específico do nicho, descrevendo composição, enquadramento, luz, materiais, tipografia e o conteúdo exato da peça. Nunca mencione "AI".`;
@@ -100,7 +102,8 @@ Regras:
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
       body: JSON.stringify({
-        model: "google/gemini-3.8-flash",
+        model: "openai/gpt-6-astra",
+        reasoning_effort: "medium",
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
