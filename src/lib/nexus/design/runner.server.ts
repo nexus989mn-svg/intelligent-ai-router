@@ -28,19 +28,24 @@ export interface DesignRunResult {
   artDirection: Record<string, any> | null;
   references: { source: string; url: string; title: string }[];
   checklist: string[];
+  callback?: { delivered: boolean; status?: number; error?: string };
   error?: string;
 }
 
 async function notify(url: string | null, payload: DesignRunResult) {
-  if (!url) return;
+  if (!url) return { delivered: false, error: "callback_url não informado" };
   try {
-    await fetch(url, {
+    const response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-  } catch {
-    /* callback do n8n indisponível — resultado permanece consultável pela API */
+    if (!response.ok) {
+      return { delivered: false, status: response.status, error: `callback HTTP ${response.status}` };
+    }
+    return { delivered: true, status: response.status };
+  } catch (error) {
+    return { delivered: false, error: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -56,6 +61,12 @@ async function step(admin: any, jobId: string, stage: string, message: string, e
 }
 
 function buildPrompt(spec: DesignSpec, direction: ArtDirection, page: { prompt: string }) {
+  const exactContent = [
+    spec.brand ? `BRAND EXACTLY: ${spec.brand}` : "",
+    ...spec.items.map((item, index) => `ITEM ${index + 1} EXACTLY: ${item}`),
+    ...spec.copy.map((copy, index) => `COPY ${index + 1} EXACTLY: ${copy}`),
+    ...spec.contacts.map((contact, index) => `CONTACT ${index + 1} EXACTLY: ${contact}`),
+  ].filter(Boolean);
   return [
     page.prompt,
     spec.brand ? `brand name "${spec.brand}" rendered cleanly` : "",
@@ -66,7 +77,10 @@ function buildPrompt(spec: DesignSpec, direction: ArtDirection, page: { prompt: 
     `typography ${direction.typography}`,
     `layout ${direction.layout}`,
     (direction.recipe ?? []).length ? `art direction decisions: ${direction.recipe.join("; ")}` : "",
-    `award-winning ${direction.styleWords.join(" ")} graphic design, print-ready, made from real design references, never a stock template`,
+    exactContent.length ? `MANDATORY CONTENT — reproduce verbatim: ${exactContent.join(" | ")}` : "",
+    `award-winning ${direction.styleWords.join(" ")} graphic design, print-ready, original composition informed by references but never copied from a template`,
+    "No watermark, signature, stock logo, template badge, application interface, device frame, browser frame, Canva mark, Pinterest mark, or AI-generator mark",
+    "Do not invent products, prices, contacts, slogans, dates, addresses, promotions, or filler copy",
     `avoid: ${direction.negative}`,
   ]
     .filter(Boolean)
@@ -96,10 +110,10 @@ async function produce(
     if (hq.url) media = hq;
   }
 
-  if (!media) {
+  if (!media && kind === "video") {
     const { runMedia } = await import("../media/router");
     media = await runMedia(admin, {
-      kind: kind as any,
+      kind: "video",
       prompt,
       width: size.width,
       height: size.height,
@@ -107,6 +121,8 @@ async function produce(
       createdBy: job.created_by ?? null,
     });
   }
+
+  if (!media) throw new Error("A geração profissional não produziu a peça; o fallback gratuito foi bloqueado para evitar marca d'água e arte genérica");
 
   await admin.from("design_assets").insert({
     job_id: job.id,
@@ -246,7 +262,24 @@ export async function runDesignJob(
       .eq("id", jobId);
   }
 
-  if (result.status !== "review") await notify(job.callback_url ?? null, result);
+  if (result.status !== "review") {
+    result.callback = await notify(job.callback_url ?? null, result);
+    await admin
+      .from("design_jobs")
+      .update({
+        progress: [
+          ...((Array.isArray(job.progress) ? job.progress : []) as any[]),
+          {
+            at: new Date().toISOString(),
+            stage: "callback",
+            message: result.callback.delivered
+              ? "Entrega enviada ao n8n"
+              : `Entrega disponível pela API; callback não confirmado: ${result.callback.error}`,
+          },
+        ].slice(-40) as any,
+      })
+      .eq("id", jobId);
+  }
   return result;
 }
 
