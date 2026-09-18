@@ -73,6 +73,7 @@ Content-Type: application/json
   "jobId": "...",
   "companyId": "...",
   "clientRef": "wa-5511999998888",
+  "conversationId": "wa-5511999998888",
   "status": "completed | partial | failed",
   "artDirection": { "concept": "...", "palette": ["#..."] },
   "references": [{ "source": "behance", "url": "..." }],

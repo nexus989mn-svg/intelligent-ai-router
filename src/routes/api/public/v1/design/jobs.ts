@@ -128,8 +128,10 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
             kind: job.kind,
             client_ref: job.client_ref,
             company_id: job.company_id,
+            conversation_id: job.conversation_id,
             art_direction: job.art_direction,
             references: job.refs,
+            progress: job.progress,
             error: job.error,
             assets: assets ?? [],
           });

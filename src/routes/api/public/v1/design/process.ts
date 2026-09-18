@@ -21,11 +21,10 @@ export const Route = createFileRoute("/api/public/v1/design/process")({
       OPTIONS: () => new Response(null, { status: 204, headers: CORS }),
       POST: async ({ request }) => {
         const token = process.env["NEXUS_GATEWAY_TOKEN"];
-        if (token) {
-          const h = request.headers.get("authorization") || "";
-          if (h !== `Bearer ${token}` && request.headers.get("x-api-key") !== token)
-            return json({ error: { message: "Unauthorized" } }, { status: 401 });
-        }
+        if (!token) return json({ error: { message: "NEXUS_GATEWAY_TOKEN não configurado" } }, { status: 503 });
+        const h = request.headers.get("authorization") || "";
+        if (h !== `Bearer ${token}` && request.headers.get("x-api-key") !== token)
+          return json({ error: { message: "Unauthorized" } }, { status: 401 });
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const { processDesignQueue } = await import("@/lib/nexus/design/runner.server");
         const out = await processDesignQueue(supabaseAdmin);

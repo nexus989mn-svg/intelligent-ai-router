@@ -24,7 +24,8 @@ export interface DesignRunResult {
   kind: string;
   clientRef: string | null;
   companyId: string | null;
-  assets: { page: number; label: string; url: string | null; model?: string; provider?: string }[];
+  conversationId: string | null;
+  assets: { page: number; label: string; url: string | null; mime?: string | null; model?: string; provider?: string }[];
   artDirection: Record<string, any> | null;
   references: { source: string; url: string; title: string }[];
   checklist: string[];
@@ -34,19 +35,29 @@ export interface DesignRunResult {
 
 async function notify(url: string | null, payload: DesignRunResult) {
   if (!url) return { delivered: false, error: "callback_url não informado" };
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) {
-      return { delivered: false, status: response.status, error: `callback HTTP ${response.status}` };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.ok) return { delivered: true, status: response.status };
+      if (response.status !== 429 && response.status < 500) {
+        return { delivered: false, status: response.status, error: `callback HTTP ${response.status}` };
+      }
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1_000 * 2 ** attempt));
+      else return { delivered: false, status: response.status, error: `callback HTTP ${response.status}` };
+    } catch (error) {
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 1_000 * 2 ** attempt));
+        continue;
+      }
+      return { delivered: false, error: error instanceof Error ? error.message : String(error) };
     }
-    return { delivered: true, status: response.status };
-  } catch (error) {
-    return { delivered: false, error: error instanceof Error ? error.message : String(error) };
   }
+  return { delivered: false, error: "callback não confirmado" };
 }
 
 /** Registra uma etapa na linha do tempo ao vivo do pedido. */
@@ -108,6 +119,7 @@ async function produce(
       height: size.height,
     });
     if (hq.url) media = hq;
+    else throw new Error(`Geração profissional recusada: ${hq.error || "nenhuma imagem retornada"}`);
   }
 
   if (!media && kind === "video") {
@@ -122,7 +134,7 @@ async function produce(
     });
   }
 
-  if (!media) throw new Error("A geração profissional não produziu a peça; o fallback gratuito foi bloqueado para evitar marca d'água e arte genérica");
+  if (!media) throw new Error("A geração profissional não produziu a peça; nenhuma alternativa com marca d'água foi utilizada");
 
   await admin.from("design_assets").insert({
     job_id: job.id,
@@ -169,6 +181,7 @@ export async function runDesignJob(
     kind: spec.kind,
     clientRef: job.client_ref ?? null,
     companyId: job.company_id ?? null,
+    conversationId: job.conversation_id ?? null,
     assets: [],
     artDirection: null,
     references: [],
@@ -229,6 +242,7 @@ export async function runDesignJob(
         page: page.page,
         label: page.label,
         url: media.url ?? null,
+        mime: media.mime ?? null,
         model: media.model,
         provider: media.provider,
       });
@@ -256,30 +270,29 @@ export async function runDesignJob(
     await step(admin, jobId, result.status, `Entrega ${result.status} · ${ok} peça(s)`);
   } catch (e) {
     result.error = e instanceof Error ? e.message : String(e);
+    const completedAssets = result.assets.filter((asset) => asset.url);
+    result.status = completedAssets.length > 0 ? "partial" : "failed";
     await admin
       .from("design_jobs")
-      .update({ status: "failed", stage: "failed", error: result.error, finished_at: new Date().toISOString() })
+      .update({ status: result.status, stage: result.status, error: result.error, finished_at: new Date().toISOString() })
       .eq("id", jobId);
   }
 
-  if (result.status !== "review") {
-    result.callback = await notify(job.callback_url ?? null, result);
-    await admin
-      .from("design_jobs")
-      .update({
-        progress: [
-          ...((Array.isArray(job.progress) ? job.progress : []) as any[]),
-          {
-            at: new Date().toISOString(),
-            stage: "callback",
-            message: result.callback.delivered
-              ? "Entrega enviada ao n8n"
-              : `Entrega disponível pela API; callback não confirmado: ${result.callback.error}`,
-          },
-        ].slice(-40) as any,
-      })
-      .eq("id", jobId);
-  }
+  result.callback = await notify(job.callback_url ?? null, {
+    ...result,
+    job_id: result.jobId,
+    client_ref: result.clientRef,
+    company_id: result.companyId,
+    conversation_id: result.conversationId,
+  } as DesignRunResult);
+  await step(
+    admin,
+    jobId,
+    "callback",
+    result.callback.delivered
+      ? "Entrega enviada ao n8n"
+      : `Entrega disponível pela API; callback não confirmado: ${result.callback.error}`,
+  );
   return result;
 }
 
@@ -323,9 +336,9 @@ export async function processDesignQueue(admin: any, max = MAX_CONCURRENT) {
     .order("created_at", { ascending: true })
     .limit(free);
 
-  const results: DesignRunResult[] = [];
-  for (const row of queued ?? []) {
-    results.push(await runDesignJob(admin, row.id));
-  }
+  const settled = await Promise.allSettled((queued ?? []).map((row) => runDesignJob(admin, row.id)));
+  const results = settled
+    .filter((entry): entry is PromiseFulfilledResult<DesignRunResult> => entry.status === "fulfilled")
+    .map((entry) => entry.value);
   return { started: results.length, results };
 }
