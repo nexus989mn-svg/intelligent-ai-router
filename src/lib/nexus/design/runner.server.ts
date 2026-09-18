@@ -24,7 +24,8 @@ export interface DesignRunResult {
   kind: string;
   clientRef: string | null;
   companyId: string | null;
-  assets: { page: number; label: string; url: string | null; model?: string; provider?: string }[];
+  conversationId: string | null;
+  assets: { page: number; label: string; url: string | null; mime?: string | null; model?: string; provider?: string }[];
   artDirection: Record<string, any> | null;
   references: { source: string; url: string; title: string }[];
   checklist: string[];
@@ -170,6 +171,7 @@ export async function runDesignJob(
     kind: spec.kind,
     clientRef: job.client_ref ?? null,
     companyId: job.company_id ?? null,
+    conversationId: job.conversation_id ?? null,
     assets: [],
     artDirection: null,
     references: [],
@@ -230,6 +232,7 @@ export async function runDesignJob(
         page: page.page,
         label: page.label,
         url: media.url ?? null,
+        mime: media.mime ?? null,
         model: media.model,
         provider: media.provider,
       });
@@ -257,9 +260,11 @@ export async function runDesignJob(
     await step(admin, jobId, result.status, `Entrega ${result.status} · ${ok} peça(s)`);
   } catch (e) {
     result.error = e instanceof Error ? e.message : String(e);
+    const completedAssets = result.assets.filter((asset) => asset.url);
+    result.status = completedAssets.length > 0 ? "partial" : "failed";
     await admin
       .from("design_jobs")
-      .update({ status: "failed", stage: "failed", error: result.error, finished_at: new Date().toISOString() })
+      .update({ status: result.status, stage: result.status, error: result.error, finished_at: new Date().toISOString() })
       .eq("id", jobId);
   }
 
@@ -269,22 +274,16 @@ export async function runDesignJob(
       job_id: result.jobId,
       client_ref: result.clientRef,
       company_id: result.companyId,
+      conversation_id: result.conversationId,
     } as DesignRunResult);
-    await admin
-      .from("design_jobs")
-      .update({
-        progress: [
-          ...((Array.isArray(job.progress) ? job.progress : []) as any[]),
-          {
-            at: new Date().toISOString(),
-            stage: "callback",
-            message: result.callback.delivered
-              ? "Entrega enviada ao n8n"
-              : `Entrega disponível pela API; callback não confirmado: ${result.callback.error}`,
-          },
-        ].slice(-40) as any,
-      })
-      .eq("id", jobId);
+    await step(
+      admin,
+      jobId,
+      "callback",
+      result.callback.delivered
+        ? "Entrega enviada ao n8n"
+        : `Entrega disponível pela API; callback não confirmado: ${result.callback.error}`,
+    );
   }
   return result;
 }
