@@ -268,23 +268,21 @@ export async function runDesignJob(
       .eq("id", jobId);
   }
 
-  if (result.status !== "review") {
-    result.callback = await notify(job.callback_url ?? null, {
-      ...result,
-      job_id: result.jobId,
-      client_ref: result.clientRef,
-      company_id: result.companyId,
-      conversation_id: result.conversationId,
-    } as DesignRunResult);
-    await step(
-      admin,
-      jobId,
-      "callback",
-      result.callback.delivered
-        ? "Entrega enviada ao n8n"
-        : `Entrega disponível pela API; callback não confirmado: ${result.callback.error}`,
-    );
-  }
+  result.callback = await notify(job.callback_url ?? null, {
+    ...result,
+    job_id: result.jobId,
+    client_ref: result.clientRef,
+    company_id: result.companyId,
+    conversation_id: result.conversationId,
+  } as DesignRunResult);
+  await step(
+    admin,
+    jobId,
+    "callback",
+    result.callback.delivered
+      ? "Entrega enviada ao n8n"
+      : `Entrega disponível pela API; callback não confirmado: ${result.callback.error}`,
+  );
   return result;
 }
 
