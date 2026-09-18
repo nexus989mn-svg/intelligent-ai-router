@@ -130,6 +130,7 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
             company_id: job.company_id,
             art_direction: job.art_direction,
             references: job.refs,
+            progress: job.progress,
             error: job.error,
             assets: assets ?? [],
           });

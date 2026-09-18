@@ -108,6 +108,7 @@ async function produce(
       height: size.height,
     });
     if (hq.url) media = hq;
+    else throw new Error(`Geração profissional recusada: ${hq.error || "nenhuma imagem retornada"}`);
   }
 
   if (!media && kind === "video") {
@@ -122,7 +123,7 @@ async function produce(
     });
   }
 
-  if (!media) throw new Error("A geração profissional não produziu a peça; o fallback gratuito foi bloqueado para evitar marca d'água e arte genérica");
+  if (!media) throw new Error("A geração profissional não produziu a peça; nenhuma alternativa com marca d'água foi utilizada");
 
   await admin.from("design_assets").insert({
     job_id: job.id,
@@ -263,7 +264,12 @@ export async function runDesignJob(
   }
 
   if (result.status !== "review") {
-    result.callback = await notify(job.callback_url ?? null, result);
+    result.callback = await notify(job.callback_url ?? null, {
+      ...result,
+      job_id: result.jobId,
+      client_ref: result.clientRef,
+      company_id: result.companyId,
+    } as DesignRunResult);
     await admin
       .from("design_jobs")
       .update({
