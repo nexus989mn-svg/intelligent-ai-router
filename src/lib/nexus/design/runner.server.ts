@@ -35,19 +35,29 @@ export interface DesignRunResult {
 
 async function notify(url: string | null, payload: DesignRunResult) {
   if (!url) return { delivered: false, error: "callback_url não informado" };
-  try {
-    const response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    if (!response.ok) {
-      return { delivered: false, status: response.status, error: `callback HTTP ${response.status}` };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (response.ok) return { delivered: true, status: response.status };
+      if (response.status !== 429 && response.status < 500) {
+        return { delivered: false, status: response.status, error: `callback HTTP ${response.status}` };
+      }
+      if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1_000 * 2 ** attempt));
+      else return { delivered: false, status: response.status, error: `callback HTTP ${response.status}` };
+    } catch (error) {
+      if (attempt < 2) {
+        await new Promise((resolve) => setTimeout(resolve, 1_000 * 2 ** attempt));
+        continue;
+      }
+      return { delivered: false, error: error instanceof Error ? error.message : String(error) };
     }
-    return { delivered: true, status: response.status };
-  } catch (error) {
-    return { delivered: false, error: error instanceof Error ? error.message : String(error) };
   }
+  return { delivered: false, error: "callback não confirmado" };
 }
 
 /** Registra uma etapa na linha do tempo ao vivo do pedido. */
@@ -326,9 +336,9 @@ export async function processDesignQueue(admin: any, max = MAX_CONCURRENT) {
     .order("created_at", { ascending: true })
     .limit(free);
 
-  const results: DesignRunResult[] = [];
-  for (const row of queued ?? []) {
-    results.push(await runDesignJob(admin, row.id));
-  }
+  const settled = await Promise.allSettled((queued ?? []).map((row) => runDesignJob(admin, row.id)));
+  const results = settled
+    .filter((entry): entry is PromiseFulfilledResult<DesignRunResult> => entry.status === "fulfilled")
+    .map((entry) => entry.value);
   return { started: results.length, results };
 }

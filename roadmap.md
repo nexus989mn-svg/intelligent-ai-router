@@ -5,4 +5,4 @@
 - [x] Validar uma criação real de barbearia e corrigir falhas.
 - [x] Conferir o resultado no tamanho do Moto G84.
 - [x] Impedir fallback com marca d'água e reforçar fidelidade integral ao briefing.
-- [ ] Validar entrada, processamento e entrega de imagem pelo fluxo n8n.
+- [ ] Validar a imagem final pelo fluxo n8n — entrada, pesquisa, estado e callback validados; geração bloqueada por falta de créditos profissionais.
