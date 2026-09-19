@@ -20,6 +20,7 @@ Espelho público (para chamadores externos): `.../api/public/executor`
 | Método | Caminho | Quem chama | Descrição |
 |---|---|---|---|
 | GET | `/health` | ambos | Status do runner |
+| GET | `/companies` | cliente | Lista UUID, nome e slug válidos para configurar o n8n |
 | POST | `/tasks` | cliente | Cria tarefa e entra na fila |
 | GET | `/tasks?company_id=&status=&limit=` | cliente | Lista tarefas |
 | GET | `/tasks/:id` | cliente | Tarefa + logs + screenshots assinados |
@@ -37,7 +38,7 @@ curl -X POST https://intelligent-ai-router.lovable.app/api/public/executor/tasks
   -H "Authorization: Bearer $EXECUTOR_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "company_id": "00000000-0000-0000-0000-000000000000",
+    "company_id": "slug-ou-uuid-da-empresa-cadastrada",
     "action": "book",
     "service": "Corte masculino",
     "date": "2026-09-10",
@@ -49,7 +50,10 @@ curl -X POST https://intelligent-ai-router.lovable.app/api/public/executor/tasks
 ```
 
 A URL do site **nunca** vem do pedido: é lida de `executor_websites` a partir
-de `company_id` (+ `website_id` opcional). Empresa desabilitada ou site
+de `company_id` (+ `website_id` opcional). `company_id` aceita UUID, slug ou
+nome exato cadastrado. Consulte `GET /companies` com o mesmo Bearer antes de
+configurar o nó. Também são aceitos os aliases `companyId`, `company_slug`,
+`tenant_id`, `websiteId`, `callbackUrl` e `conversationId`. Empresa desabilitada ou site
 inexistente retorna `company_disabled` / `website_not_found`.
 
 Resposta: `201 { "task_id": "...", "status": "queued" }`.

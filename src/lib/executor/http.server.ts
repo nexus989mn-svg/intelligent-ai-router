@@ -1,7 +1,7 @@
 // Nexus Executor — handler HTTP compartilhado por /api/executor/* e /api/public/executor/*.
 import {
   apiKeyOk, applyCallback, cancelTask, claimNext, createTask, getTaskDetail,
-  listTasks, log, retryTask, runnerAuthOk, runnerHealth, saveScreenshot,
+  listCompanyDirectory, listTasks, log, retryTask, runnerAuthOk, runnerHealth, saveScreenshot,
 } from "./api.server";
 import { CallbackSchema, CreateTaskSchema, LogSchema, ScreenshotSchema } from "./validation";
 
@@ -22,6 +22,20 @@ async function body(request: Request) {
   return (await request.json().catch(() => ({}))) as Record<string, unknown>;
 }
 
+function normalizeCreateTask(raw: Record<string, unknown>) {
+  const company = raw.company_id ?? raw.companyId ?? raw.company_slug ?? raw.companySlug ?? raw.tenant_id ?? raw.tenantId;
+  const website = raw.website_id ?? raw.websiteId;
+  const callback = raw.callback_url ?? raw.callbackUrl;
+  const conversation = raw.conversation_id ?? raw.conversationId;
+  return {
+    ...raw,
+    company_id: company,
+    website_id: website,
+    callback_url: callback,
+    conversation_id: conversation,
+  };
+}
+
 /** splat: "tasks", "tasks/<id>", "tasks/<id>/cancel", "claim", "health" ... */
 export async function handleExecutorRequest(request: Request, splat: string) {
   const parts = (splat || "").split("/").filter(Boolean);
@@ -39,6 +53,12 @@ export async function handleExecutorRequest(request: Request, splat: string) {
       return json({ ok: true, runner: await runnerHealth() });
     }
 
+    // GET /companies — diretório autenticado para configurar o company_id no n8n.
+    if (parts[0] === "companies" && method === "GET") {
+      if (!client) return json({ error: "client_key_required" }, 403);
+      return json({ companies: await listCompanyDirectory() });
+    }
+
     // POST /claim  (runner pull)
     if (parts[0] === "claim" && method === "POST") {
       if (!runner) return json({ error: "runner_token_required" }, 403);
@@ -51,7 +71,7 @@ export async function handleExecutorRequest(request: Request, splat: string) {
 
     // POST /tasks
     if (parts.length === 1 && method === "POST") {
-      const parsed = CreateTaskSchema.safeParse(await body(request));
+      const parsed = CreateTaskSchema.safeParse(normalizeCreateTask(await body(request)));
       if (!parsed.success) return json({ error: "invalid_input", details: parsed.error.flatten() }, 400);
       const task = await createTask(parsed.data);
       return json({ task_id: task.id, status: task.status, task }, 201);

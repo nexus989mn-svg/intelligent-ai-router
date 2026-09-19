@@ -27,7 +27,7 @@ Authorization: Bearer <EXECUTOR_API_KEY>
 Content-Type: application/json
 
 {
-  "company_id": "{{ $json.company_id }}",
+  "company_id": "{{ $json.company_id || $json.companyId || $json.company_slug }}",
   "action": "book",
   "service": "{{ $json.servico }}",
   "date": "{{ $json.data }}",
@@ -36,6 +36,11 @@ Content-Type: application/json
   "conversation_id": "{{ $json.conversation_id }}",
   "callback_url": "https://SEU-N8N/webhook/executor"
 }`;
+
+  const scheduleCompanies = `GET ${base}/api/public/executor/companies
+Authorization: Bearer <EXECUTOR_API_KEY>
+
+// Use no pedido o id, slug ou nome exato retornado aqui.`;
 
   const scheduleCallback = `// Webhook do n8n recebe quando o Executor termina
 {
@@ -116,6 +121,8 @@ POST ${base}/api/public/v1/design/process`;
             O site nunca vem no pedido: é lido do cadastro pela <code>company_id</code>.
           </p>
           <p className="font-medium">1. Nó HTTP Request — criar tarefa</p>
+          <p className="text-muted-foreground">Antes, consulte as empresas cadastradas para não enviar um identificador inexistente.</p>
+          <Code>{scheduleCompanies}</Code>
           <Code>{scheduleCreate}</Code>
           <p className="font-medium">2. Nó Webhook — receber o resultado</p>
           <Code>{scheduleCallback}</Code>

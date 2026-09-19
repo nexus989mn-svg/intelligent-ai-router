@@ -6,3 +6,4 @@
 - [x] Conferir o resultado no tamanho do Moto G84.
 - [x] Impedir fallback com marca d'água e reforçar fidelidade integral ao briefing.
 - [ ] Validar a imagem final pelo fluxo n8n — entrada, pesquisa, estado e callback validados; geração bloqueada por falta de créditos profissionais.
+- [ ] Validar chamada real do n8n ao Executor após aceitar UUID, slug, nome e aliases de empresa.
