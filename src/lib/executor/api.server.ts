@@ -49,10 +49,17 @@ export async function resolveTarget(input: CreateTaskInput) {
   let companyQuery = supabaseAdmin
     .from("executor_companies")
     .select("id, name, slug, enabled, max_concurrent_browsers, callback_url");
-  companyQuery = isUuid
-    ? companyQuery.eq("id", identifier)
-    : companyQuery.or(`slug.eq.${identifier},name.ilike.${identifier}`);
-  const { data: matches, error: cErr } = await companyQuery.limit(2);
+  companyQuery = isUuid ? companyQuery.eq("id", identifier) : companyQuery.eq("slug", identifier);
+  let { data: matches, error: cErr } = await companyQuery.limit(2);
+  if (!isUuid && !cErr && !matches?.length) {
+    const byName = await supabaseAdmin
+      .from("executor_companies")
+      .select("id, name, slug, enabled, max_concurrent_browsers, callback_url")
+      .ilike("name", identifier)
+      .limit(2);
+    matches = byName.data;
+    cErr = byName.error;
+  }
   if (cErr) throw new Error(cErr.message);
   if (!matches?.length) throw new Error(`company_not_found: use o UUID, slug ou nome exato de uma empresa cadastrada`);
   if (matches.length > 1) throw new Error("company_ambiguous: use o UUID da empresa");
