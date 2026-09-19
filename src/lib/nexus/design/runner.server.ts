@@ -336,7 +336,9 @@ export async function processDesignQueue(admin: any, max = MAX_CONCURRENT) {
     .order("created_at", { ascending: true })
     .limit(free);
 
-  const settled = await Promise.allSettled((queued ?? []).map((row) => runDesignJob(admin, row.id)));
+  const settled = await Promise.allSettled(
+    (queued ?? []).map((row: { id: string }) => runDesignJob(admin, row.id)),
+  );
   const results = settled
     .filter((entry): entry is PromiseFulfilledResult<DesignRunResult> => entry.status === "fulfilled")
     .map((entry) => entry.value);

@@ -7,3 +7,4 @@
 - [x] Impedir fallback com marca d'água e reforçar fidelidade integral ao briefing.
 - [ ] Validar a imagem final pelo fluxo n8n — entrada, pesquisa, estado e callback validados; geração bloqueada por falta de créditos profissionais.
 - [ ] Validar chamada real do n8n ao Executor após aceitar UUID, slug, nome e aliases de empresa.
+- [ ] Garantir roteamento dinâmico multiempresa no Executor, sem empresa fixa e sem cruzar sites ou retornos entre clientes.
