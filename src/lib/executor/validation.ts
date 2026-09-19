@@ -12,7 +12,8 @@ export const CustomerSchema = z
   .passthrough();
 
 export const CreateTaskSchema = z.object({
-  company_id: z.string().uuid(),
+  /** Aceita o UUID interno, o slug ou o nome exato cadastrado da empresa. */
+  company_id: z.string().trim().min(1).max(160),
   website_id: z.string().uuid().optional(),
   action: z.enum(EXECUTOR_ACTIONS).default("book"),
   service: z.string().max(160).nullable().optional(),

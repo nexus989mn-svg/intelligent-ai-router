@@ -44,13 +44,26 @@ export async function log(taskId: string, level: string, message: string, action
 
 /** Empresa habilitada + site cadastrado e habilitado. URL nunca vem do cliente. */
 export async function resolveTarget(input: CreateTaskInput) {
-  const { data: company, error: cErr } = await supabaseAdmin
+  const identifier = input.company_id.trim();
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(identifier);
+  let companyQuery = supabaseAdmin
     .from("executor_companies")
-    .select("id, name, enabled, max_concurrent_browsers, callback_url")
-    .eq("id", input.company_id)
-    .maybeSingle();
+    .select("id, name, slug, enabled, max_concurrent_browsers, callback_url");
+  companyQuery = isUuid ? companyQuery.eq("id", identifier) : companyQuery.eq("slug", identifier);
+  let { data: matches, error: cErr } = await companyQuery.limit(2);
+  if (!isUuid && !cErr && !matches?.length) {
+    const byName = await supabaseAdmin
+      .from("executor_companies")
+      .select("id, name, slug, enabled, max_concurrent_browsers, callback_url")
+      .ilike("name", identifier)
+      .limit(2);
+    matches = byName.data;
+    cErr = byName.error;
+  }
   if (cErr) throw new Error(cErr.message);
-  if (!company) throw new Error("company_not_found");
+  if (!matches?.length) throw new Error(`company_not_found: use o UUID, slug ou nome exato de uma empresa cadastrada`);
+  if (matches.length > 1) throw new Error("company_ambiguous: use o UUID da empresa");
+  const company = matches[0];
   if (!company.enabled) throw new Error("company_disabled");
 
   let q = supabaseAdmin
@@ -65,6 +78,17 @@ export async function resolveTarget(input: CreateTaskInput) {
   if (!website) throw new Error("website_not_found");
 
   return { company, website };
+}
+
+/** Identificadores válidos para configurar o nó do n8n. */
+export async function listCompanyDirectory() {
+  const { data, error } = await supabaseAdmin
+    .from("executor_companies")
+    .select("id, name, slug, enabled")
+    .eq("enabled", true)
+    .order("name", { ascending: true });
+  if (error) throw new Error(error.message);
+  return data ?? [];
 }
 
 export async function createTask(input: CreateTaskInput) {
