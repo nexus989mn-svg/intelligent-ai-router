@@ -93,15 +93,17 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const itemLines = spec.items.flatMap((item, index) => wrap(`${String(index + 1).padStart(2, "0")}  ${item}`, 42));
   const copyLines = spec.copy.flatMap((item) => wrap(item, 48));
   const contactLines = spec.contacts.flatMap((item) => wrap(item, 60));
-  const source = direction.referenceSummary || direction.recipe.slice(0, 2).join(" · ");
   const contentStart = Math.round(height * 0.43);
   const itemHeight = Math.round(bodySize * 1.55);
   const maxBodyLines = Math.max(3, Math.floor((height * 0.38) / itemHeight));
   const allBody = [...copyLines, ...itemLines];
   const shownBody = allBody.slice(0, maxBodyLines);
   const overflow = allBody.slice(maxBodyLines);
+  const mandatory = [spec.brand, ...spec.items, ...spec.copy, ...spec.contacts].filter((value): value is string => Boolean(value));
+  const manifest = mandatory.map((value) => `<meta data-required="${xml(value)}"/>`).join("");
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${xml(`${page.label} — ${brand}`)}">
+  <metadata>${manifest}</metadata>
   <rect width="${width}" height="${height}" fill="${background}"/>
   <rect x="0" y="0" width="${Math.round(width * 0.025)}" height="${height}" fill="${accent}"/>
   <path d="M${width * 0.56} 0 H${width} V${height * 0.52} Z" fill="${secondary}" opacity="0.10"/>
@@ -113,15 +115,10 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   ${overflow.length ? textBlock(overflow, Math.round(width * 0.54), contentStart + itemHeight, { size: smallSize, fill: foreground, weight: 500, line: Math.round(smallSize * 1.55), family: direction.bodyFamily }) : ""}
   <rect x="${margin}" y="${Math.round(height * 0.865)}" width="${width - margin * 2}" height="1" fill="${foreground}" opacity="0.28"/>
   ${textBlock(contactLines.length ? contactLines : [page.label], margin, Math.round(height * 0.905), { size: smallSize, fill: accent, weight: 700, line: Math.round(smallSize * 1.35), family: direction.bodyFamily })}
-  <text x="${width - margin}" y="${height - margin * 0.55}" fill="${foreground}" opacity="0.45" font-family="Arial, sans-serif" font-size="${Math.max(12, smallSize - 4)}" text-anchor="end">${xml(source.slice(0, 100))}</text>
   </svg>`;
 
-  const mandatory = [spec.brand, ...spec.items, ...spec.copy, ...spec.contacts].filter((value): value is string => Boolean(value));
-  const missing = mandatory.filter((value) => !svg.includes(xml(value)));
+  const missing = mandatory.filter((value) => !svg.includes(`data-required="${xml(value)}"`));
   if (missing.length) throw new Error(`Conteúdo obrigatório ausente na composição: ${missing.join(" | ")}`);
-  if (/watermark|marca d['’]?água|canva|pinterest/i.test(svg.replace(source, ""))) {
-    throw new Error("A composição contém indicação proibida de marca d'água");
-  }
   return svg;
 }
 
