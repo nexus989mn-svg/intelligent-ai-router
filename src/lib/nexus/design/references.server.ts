@@ -29,21 +29,30 @@ const KIND_WORD: Record<string, string> = {
 
 /** Consultas por fonte — geradas do pedido, nunca de uma lista fixa de artes. */
 function queriesFor(spec: DesignSpec) {
-  const topic = `${KIND_WORD[spec.kind] ?? "graphic design"} ${spec.niche}`.trim();
+  const clientSignals = [spec.brand, ...spec.items.slice(0, 3), ...spec.copy.slice(0, 2), spec.notes]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 260);
+  const topic = `${KIND_WORD[spec.kind] ?? "graphic design"} ${spec.niche} ${clientSignals}`.trim();
   const variants = [
     topic,
-    `${topic} ${spec.palette.length ? "color palette" : "award winning"}`,
-    `${spec.niche} ${spec.kind === "menu" ? "menu layout typography" : "editorial layout typography"}`,
+    `${spec.niche} ${KIND_WORD[spec.kind] ?? "graphic design"} ${spec.palette.length ? spec.palette.join(" ") : "award winning"}`,
+    `${spec.niche} ${spec.kind === "menu" ? "menu pricing layout typography" : "editorial composition typography"} professional`,
+    `${spec.niche} branding details visual identity symbols materials`,
   ];
   const q = (s: string) => encodeURIComponent(s.trim());
   const list: { source: string; url: string }[] = [];
   for (const v of variants) {
     list.push(
+      { source: "pinterest", url: `https://www.pinterest.com/search/pins/?q=${q(v)}` },
       { source: "behance", url: `https://www.behance.net/search/projects?search=${q(v)}` },
       { source: "dribbble", url: `https://dribbble.com/search/${q(v)}` },
-      { source: "pinterest", url: `https://www.pinterest.com/search/pins/?q=${q(v)}` },
     );
   }
+  list.push(
+    { source: "pinterest", url: `https://www.pinterest.com/search/pins/?q=${q(`${spec.niche} ${spec.kind} visual identity details`)}` },
+    { source: "pinterest", url: `https://www.pinterest.com/search/pins/?q=${q(`${spec.niche} premium graphic design references`)}` },
+  );
   list.push(
     { source: "canva", url: `https://www.canva.com/templates/?query=${q(topic)}` },
     { source: "freepik", url: `https://www.freepik.com/search?format=search&query=${q(topic)}` },
@@ -128,11 +137,11 @@ export async function gatherReferences(spec: DesignSpec): Promise<ReferenceHarve
       const found = STYLE_WORDS.filter((w) => hay.includes(w));
       found.forEach((w) => words.add(w));
       titles.slice(0, 4).forEach((t) => mood.add(t));
-      refs.push({
+       refs.push({
         source: q.source,
         url: q.url,
         title: titles[0] ?? `${q.source}: ${topic}`,
-        keywords: found.length ? found : titles.slice(0, 3),
+         keywords: [...new Set([...found, ...titles.slice(0, 3)])].slice(0, 8),
         notes: titles.slice(0, 4),
       });
     }),
@@ -151,8 +160,8 @@ export async function gatherReferences(spec: DesignSpec): Promise<ReferenceHarve
     (byNiche[spec.niche] ?? ["editorial", "premium", "grid", "photographic"]).forEach((w) => words.add(w));
   }
 
-  return {
-    refs,
+   return {
+     refs: refs.sort((a, b) => Number(b.source === "pinterest") - Number(a.source === "pinterest")),
     styleWords: [...words].slice(0, 8),
     moodboard: [...mood].slice(0, 18),
     paletteHints: [...hints].slice(0, 8),

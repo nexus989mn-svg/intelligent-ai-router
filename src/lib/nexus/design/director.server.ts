@@ -22,6 +22,8 @@ export interface ArtDirection {
   /** famílias seguras usadas pelo compositor vetorial */
   titleFamily?: string;
   bodyFamily?: string;
+  /** detalhes concretos que diferenciam esta peça do resultado genérico */
+  visualDetails?: string[];
 }
 
 function fallbackDirection(
@@ -38,6 +40,7 @@ function fallbackDirection(
     `símbolo vetorial original relacionado ao nicho ${spec.niche}`,
     "hierarquia tipográfica em 3 níveis: título display, subtítulo, preço/detalhe",
   ];
+  const visualDetails = nicheDetails(spec.niche, spec.kind, spec.notes);
   const base = `${styleWords.join(", ")} ${spec.niche} ${spec.kind} design, paleta ${palette.join(
     " ",
   )}, ${recipe.join(", ")}`;
@@ -62,7 +65,26 @@ function fallbackDirection(
     referenceSummary: refs.slice(0, 4).map((ref) => `${ref.source}: ${ref.title}`).join(" · "),
     titleFamily: styleWords.includes("elegant") || styleWords.includes("editorial") ? "Georgia, serif" : "Arial Black, Arial, sans-serif",
     bodyFamily: "Arial, sans-serif",
+    visualDetails,
   };
+}
+
+function nicheDetails(niche: string, kind: DesignSpec["kind"], notes?: string) {
+  const key = niche.toLowerCase();
+  const details = /barbear/.test(key)
+    ? ["lâmina navalha geométrica", "pente com dentes finos", "listras clássicas de barber pole", "selo de corte preciso"]
+    : /pizza|restaurante|caf[eé]|confeitaria|hamburg/.test(key)
+      ? ["ingredientes desenhados em linha", "selos de preparo artesanal", "divisores inspirados em cardápios", "marcadores claros para preços"]
+      : /cl[ií]nica|odonto|est[eé]tica/.test(key)
+        ? ["linhas clínicas precisas", "símbolo de cuidado original", "módulos informativos limpos", "selo de atendimento"]
+        : /academia|fitness/.test(key)
+          ? ["linhas de movimento", "marcadores de intensidade", "pesos geométricos", "numeração esportiva"]
+          : /moda|joalheria/.test(key)
+            ? ["monograma editorial", "filetes finos", "etiqueta de coleção", "composição de revista"]
+            : ["símbolo próprio do segmento", "microdetalhes editoriais", "selos informativos", "grid de conteúdo autoral"];
+  details.push(kind === "menu" || kind === "catalog" ? "grade específica para itens e valores" : "ponto focal específico para a oferta");
+  if (notes) details.push(`orientação do cliente aplicada: ${notes.slice(0, 180)}`);
+  return details;
 }
 
 /** Gera a direção de arte detalhada para o pedido, a partir das referências. */
@@ -90,11 +112,17 @@ export async function buildArtDirection(
     "tipografia aplicada como texto vetorial legível, sem texto sintetizado em imagem",
     "nenhum conteúdo adicional além do briefing do cliente",
   ];
+  const pinterestNotes = refs
+    .filter((ref) => ref.source === "pinterest")
+    .flatMap((ref) => ref.notes ?? [ref.title])
+    .filter(Boolean)
+    .slice(0, 6);
   return {
     ...fallback,
     concept: `${spec.brand ?? spec.niche} — ${styleWords.slice(0, 3).join(" + ") || "direção editorial"}`,
     palette,
     recipe,
-    referenceSummary: referenceNotes.join(" · "),
+    referenceSummary: [...pinterestNotes, ...referenceNotes].filter((value, index, values) => values.indexOf(value) === index).slice(0, 10).join(" · "),
+    visualDetails: nicheDetails(spec.niche, spec.kind, spec.notes),
   };
 }
