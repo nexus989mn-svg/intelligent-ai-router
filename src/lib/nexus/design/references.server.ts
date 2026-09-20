@@ -79,7 +79,7 @@ async function grab(url: string) {
 
 function titlesFrom(html: string, limit = 10) {
   const out: string[] = [];
-  const technical = /^(middleware|buildResponder|redirect|webpack|javascript|window\.|document\.|function\b|search\s*\d*$|pinterest$)/i;
+  const technical = /^(middleware|buildResponder|redirect|webpack|javascript|window\.|document\.|function\b|search\s*\d*$|pinterest|behance|dribbble)$/i;
   const re =
     /<(?:h1|h2|h3|title)[^>]*>([^<]{6,140})<\/(?:h1|h2|h3|title)>|"(?:title|name|alt)"\s*:\s*"([^"]{8,120})"/gi;
   let m: RegExpExecArray | null;

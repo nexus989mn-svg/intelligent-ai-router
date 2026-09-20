@@ -209,8 +209,8 @@ function composeBarberPoster(
   const foreground = contrast(background);
   const brand = spec.brand ?? spec.niche;
   const margin = width * 0.07;
-  const brandSize = width * (brand.length > 20 ? 0.07 : brand.length > 13 ? 0.083 : 0.105);
-  const bodySize = Math.max(18, width * 0.024);
+  const brandSize = width * (brand.length > 20 ? 0.068 : brand.length > 11 ? 0.088 : 0.105);
+  const bodySize = Math.max(20, width * 0.027);
   const small = Math.max(15, width * 0.018);
   const serviceY = height * 0.54;
   const serviceGap = Math.min(height * 0.064, width * 0.095);
@@ -260,7 +260,7 @@ function composeBarberPoster(
     <text x="${width * 0.93}" y="${height * 0.57}" fill="${accent}" font-family="Georgia, serif" font-size="${width * 0.36}" font-weight="900" text-anchor="end" opacity=".055">${xml(brand.slice(0, 1).toUpperCase())}</text>
     ${barberEmblem(brand, accent, foreground, background, width * 0.78, height * 0.205, width * 0.12)}
     <path d="M${margin} ${height * 0.115} H${width * 0.44}" stroke="${accent}" stroke-width="${width * 0.008}"/>
-    ${textBlock(wrap(brand, 14), margin, height * 0.19, { size: brandSize, fill: foreground, weight: 900, line: brandSize * 0.88, family: "Georgia, serif", label: spec.brand })}
+    ${textBlock(wrap(brand, 9), margin, height * 0.175, { size: brandSize, fill: foreground, weight: 900, line: brandSize * 0.88, family: "Georgia, serif", label: spec.brand })}
     <path d="M${margin} ${height * 0.345} H${width - margin}" stroke="${accent}" stroke-width="2" opacity=".7"/>
     <circle cx="${width * 0.5}" cy="${height * 0.345}" r="${width * 0.01}" fill="${background}" stroke="${accent}" stroke-width="2"/>
     ${copy}
@@ -394,7 +394,7 @@ export async function composeDesignAsset(
   return {
     url: signed.data.signedUrl,
     mime: "image/svg+xml",
-    model: "nexus-vector-composer-v1",
+    model: "nexus-art-director-v2",
     provider: "nexus-local",
   };
 }
