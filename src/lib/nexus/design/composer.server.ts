@@ -65,10 +65,16 @@ function motif(spec: DesignSpec, accent: string, ink: string, width: number, hei
   const cy = height * 0.28;
   const stroke = `stroke="${accent}" stroke-width="${Math.max(6, width / 120)}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
   if (/barbear|sal[aã]o/.test(niche)) {
-    return `<g opacity="0.95" ${stroke}><circle cx="${cx - 70}" cy="${cy}" r="45"/><circle cx="${cx + 70}" cy="${cy}" r="45"/><path d="M${cx - 38} ${cy - 28} L${cx + 180} ${cy - 150} M${cx + 38} ${cy - 28} L${cx - 180} ${cy - 150}"/><path d="M${cx - 180} ${cy - 150} l-45 -30 M${cx + 180} ${cy - 150} l45 -30"/></g>`;
+    return `<g opacity="0.95" ${stroke}>
+      <circle cx="${cx - 62}" cy="${cy + 18}" r="40"/><circle cx="${cx + 62}" cy="${cy + 18}" r="40"/>
+      <path d="M${cx - 30} ${cy - 6} L${cx + 155} ${cy - 120} M${cx + 30} ${cy - 6} L${cx - 155} ${cy - 120}"/>
+      <path d="M${cx - 155} ${cy - 120} l-42 -26 M${cx + 155} ${cy - 120} l42 -26"/>
+      <path d="M${cx - 132} ${cy + 102} h264 M${cx - 102} ${cy + 128} h204" stroke-width="2"/>
+      <g transform="translate(${cx + 118} ${cy - 142}) rotate(28)"><rect x="-15" y="-55" width="30" height="110" rx="15"/><path d="M-15 -28 H15 M-15 0 H15 M-15 28 H15" stroke-width="4"/></g>
+    </g>`;
   }
   if (/pizza|restaurante|caf[eé]|confeitaria|hamburg/.test(niche)) {
-    return `<g opacity="0.96"><circle cx="${cx}" cy="${cy}" r="${width * 0.13}" fill="${accent}"/><circle cx="${cx}" cy="${cy}" r="${width * 0.105}" fill="${ink}" opacity="0.2"/><circle cx="${cx - 42}" cy="${cy - 30}" r="15" fill="${ink}"/><circle cx="${cx + 50}" cy="${cy + 35}" r="18" fill="${ink}"/><circle cx="${cx + 35}" cy="${cy - 60}" r="12" fill="${ink}"/></g>`;
+    return `<g opacity="0.96"><circle cx="${cx}" cy="${cy}" r="${width * 0.135}" fill="${accent}"/><circle cx="${cx}" cy="${cy}" r="${width * 0.108}" fill="${ink}" opacity="0.18"/><circle cx="${cx - 42}" cy="${cy - 30}" r="15" fill="${ink}"/><circle cx="${cx + 50}" cy="${cy + 35}" r="18" fill="${ink}"/><circle cx="${cx + 35}" cy="${cy - 60}" r="12" fill="${ink}"/><path d="M${cx - 100} ${cy + 110} Q${cx} ${cy + 155} ${cx + 100} ${cy + 110}" fill="none" stroke="${accent}" stroke-width="5"/><path d="M${cx - 136} ${cy - 112} q28 -34 56 0 q28 34 56 0" fill="none" stroke="${accent}" stroke-width="4"/></g>`;
   }
   if (/academia|fitness/.test(niche)) {
     return `<g opacity="0.95" ${stroke}><path d="M${cx - 150} ${cy} H${cx + 150}"/><rect x="${cx - 170}" y="${cy - 65}" width="45" height="130" rx="8" fill="${accent}"/><rect x="${cx + 125}" y="${cy - 65}" width="45" height="130" rx="8" fill="${accent}"/></g>`;
@@ -77,6 +83,24 @@ function motif(spec: DesignSpec, accent: string, ink: string, width: number, hei
     return `<g opacity="0.95"><circle cx="${cx}" cy="${cy}" r="${width * 0.13}" fill="${accent}"/><path d="M${cx} ${cy - 75} V${cy + 75} M${cx - 75} ${cy} H${cx + 75}" stroke="${ink}" stroke-width="24" stroke-linecap="round"/></g>`;
   }
   return `<g opacity="0.95"><rect x="${cx - width * 0.13}" y="${cy - width * 0.13}" width="${width * 0.26}" height="${width * 0.26}" rx="${width * 0.03}" fill="${accent}" transform="rotate(8 ${cx} ${cy})"/><circle cx="${cx}" cy="${cy}" r="${width * 0.07}" fill="${ink}" opacity="0.22"/></g>`;
+}
+
+function texture(spec: DesignSpec, accent: string, width: number, height: number) {
+  const niche = spec.niche.toLowerCase();
+  if (/barbear|sal[aã]o/.test(niche)) {
+    const stripes = Array.from({ length: 14 }, (_, index) => `<path d="M${width * 0.58 + index * 38} 0 l${-height * 0.28} ${height * 0.28}"/>`).join("");
+    return `<g stroke="${accent}" stroke-width="10" opacity="0.08">${stripes}</g>`;
+  }
+  if (/pizza|restaurante|caf[eé]|confeitaria|hamburg/.test(niche)) {
+    const dots = Array.from({ length: 24 }, (_, index) => `<circle cx="${(index % 6) * width * 0.18 + width * 0.04}" cy="${Math.floor(index / 6) * height * 0.26 + height * 0.08}" r="3"/>`).join("");
+    return `<g fill="${accent}" opacity="0.12">${dots}</g>`;
+  }
+  return `<g stroke="${accent}" stroke-width="1" opacity="0.09"><path d="M0 ${height * 0.72} H${width}"/><path d="M${width * 0.66} 0 V${height}"/></g>`;
+}
+
+function badge(label: string, x: number, y: number, accent: string, background: string, size: number) {
+  const width = Math.max(size * 5.8, label.length * size * 0.62);
+  return `<g><rect x="${x}" y="${y - size * 1.2}" width="${width}" height="${size * 1.8}" rx="${size * 0.9}" fill="${accent}"/><text x="${x + width / 2}" y="${y}" fill="${background}" font-family="Arial, sans-serif" font-size="${size}" font-weight="800" text-anchor="middle">${xml(label)}</text></g>`;
 }
 
 function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number) {
@@ -94,25 +118,41 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const smallSize = Math.max(17, Math.round(width * 0.019));
   const brand = spec.brand ?? spec.niche;
   const brandLines = wrap(brand, Math.max(10, Math.round(width / titleSize * 13)));
-  const contentStart = Math.round(height * 0.43);
-  const itemHeight = Math.round(bodySize * 1.55);
-  const bodyEntries = [
-    ...spec.copy.map((value) => ({ value, lines: wrap(value, 44), weight: 700 })),
-    ...pageItems.map((value, index) => ({ value, lines: wrap(`${String(index + 1).padStart(2, "0")}  ${value}`, 42), weight: 500 })),
-  ];
-  let cursorY = contentStart;
-  const bodyMarkup = bodyEntries.map((entry) => {
-    const block = textBlock(entry.lines, margin, cursorY, {
-      size: bodySize,
-      fill: foreground,
-      weight: entry.weight,
-      line: itemHeight,
-      family: direction.bodyFamily,
-      label: entry.value,
-    });
-    cursorY += Math.max(1, entry.lines.length) * itemHeight + Math.round(bodySize * 0.4);
-    return block;
+  const contentStart = Math.round(height * 0.44);
+  const itemHeight = Math.round(bodySize * 1.4);
+  const isListing = spec.kind === "menu" || spec.kind === "catalog";
+  const isIdentity = spec.kind === "logo" || spec.kind === "brand_identity";
+  const columns = isListing && pageItems.length > 4 ? 2 : 1;
+  const columnWidth = (width - margin * 2 - (columns - 1) * margin * 0.55) / columns;
+  const rows = Math.max(1, Math.ceil(pageItems.length / columns));
+  const availableBody = height * 0.39;
+  const rowHeight = Math.min(bodySize * 3.4, availableBody / Math.max(rows, 1));
+  const copyMarkup = spec.copy.map((value, index) => textBlock(wrap(value, 34), margin, contentStart + index * itemHeight * 1.8, {
+    size: index === 0 ? Math.round(bodySize * 1.25) : bodySize,
+    fill: index === 0 ? accent : foreground,
+    weight: 800,
+    line: itemHeight,
+    family: direction.bodyFamily,
+    label: value,
+  })).join("");
+  const itemsStart = contentStart + (spec.copy.length ? Math.min(2, spec.copy.length) * itemHeight * 1.9 : 0);
+  const itemMarkup = pageItems.map((value, index) => {
+    const column = Math.floor(index / rows);
+    const row = index % rows;
+    const x = margin + column * (columnWidth + margin * 0.55);
+    const y = itemsStart + row * rowHeight;
+    const parts = value.match(/^(.*?)(\s+(?:R\$|\$|€)\s*[\d.,]+)$/i);
+    const title = parts?.[1]?.trim() || value;
+    const price = parts?.[2]?.trim();
+    const marker = isListing ? `<circle cx="${x + bodySize * 0.35}" cy="${y - bodySize * 0.12}" r="${bodySize * 0.34}" fill="${accent}"/><text x="${x + bodySize * 0.35}" y="${y + bodySize * 0.08}" fill="${background}" font-family="Arial, sans-serif" font-size="${bodySize * 0.55}" font-weight="900" text-anchor="middle">${String(index + 1).padStart(2, "0")}</text>` : "";
+    const textX = x + (isListing ? bodySize * 1.2 : 0);
+    return `<g>${marker}${textBlock(wrap(title, columns === 2 ? 24 : 42), textX, y, { size: bodySize, fill: foreground, weight: 700, line: itemHeight, family: direction.bodyFamily, label: value })}${price ? `<text x="${x + columnWidth}" y="${y}" fill="${accent}" font-family="${xml(direction.bodyFamily ?? "Arial, sans-serif")}" font-size="${bodySize}" font-weight="900" text-anchor="end">${xml(price)}</text>` : ""}<path d="M${textX} ${y + bodySize * 0.65} H${x + columnWidth}" stroke="${foreground}" stroke-width="1" opacity="0.18"/></g>`;
   }).join("");
+  const identityMarkup = isIdentity ? `<g>
+    <circle cx="${width * 0.72}" cy="${height * 0.61}" r="${width * 0.105}" fill="none" stroke="${accent}" stroke-width="${Math.max(3, width * 0.006)}"/>
+    <text x="${width * 0.72}" y="${height * 0.635}" fill="${foreground}" font-family="${xml(direction.titleFamily ?? "Arial Black, sans-serif")}" font-size="${width * 0.1}" font-weight="900" text-anchor="middle">${xml(brand.slice(0, 1).toUpperCase())}</text>
+    ${direction.palette.slice(0, 4).map((value, index) => `<rect x="${margin + index * width * 0.105}" y="${height * 0.73}" width="${width * 0.085}" height="${width * 0.085}" rx="${width * 0.01}" fill="${color(value, accent)}"/><text x="${margin + index * width * 0.105}" y="${height * 0.73 + width * 0.115}" fill="${foreground}" font-family="Arial, sans-serif" font-size="${smallSize * 0.72}">${xml(color(value, accent).toUpperCase())}</text>`).join("")}
+  </g>` : "";
   const contactMarkup = spec.contacts.map((value, index) => textBlock(wrap(value, 62), margin, Math.round(height * 0.905) + index * Math.round(smallSize * 1.35), {
     size: smallSize,
     fill: accent,
@@ -129,16 +169,23 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
       ? `<circle cx="${width * 0.91}" cy="${height * 0.76}" r="${width * 0.12}" fill="none" stroke="${accent}" stroke-width="${Math.max(5, width * 0.012)}" opacity="0.35"/>`
       : "";
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${xml(`${page.label} — ${brand}`)}">
+  const detailLabels = (direction.visualDetails ?? []).slice(0, 4);
+  const detailMarkup = detailLabels.map((value, index) => badge(value.replace(/^orientação do cliente aplicada:\s*/i, "DETALHE: ").slice(0, 34), margin + (index % 2) * width * 0.31, height * 0.825 + Math.floor(index / 2) * smallSize * 2.2, accent, background, Math.max(11, smallSize * 0.62))).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${xml(`${page.label} — ${brand}`)}">
   <rect width="${width}" height="${height}" fill="${background}"/>
-  <rect x="0" y="0" width="${Math.round(width * 0.025)}" height="${height}" fill="${accent}"/>
-  <path d="M${width * 0.56} 0 H${width} V${height * 0.52} Z" fill="${secondary}" opacity="0.10"/>
+  ${texture(spec, accent, width, height)}
+  <rect x="0" y="0" width="${Math.round(width * (isListing ? 0.018 : 0.025))}" height="${height}" fill="${accent}"/>
+  <path d="M${width * 0.54} 0 H${width} V${height * 0.50} Z" fill="${secondary}" opacity="0.10"/>
   ${ornamental}
   ${motif(spec, accent, foreground, width, height)}
-  <text x="${margin}" y="${margin}" fill="${accent}" font-family="Arial, sans-serif" font-size="${smallSize}" font-weight="700">${xml(spec.kind.replaceAll("_", " ").toUpperCase())} · ${xml(spec.niche.toUpperCase())}</text>
+  ${badge(`${spec.kind.replaceAll("_", " ").toUpperCase()} · ${spec.niche.toUpperCase()}`, margin, margin, accent, background, smallSize * 0.72)}
   ${textBlock(brandLines, margin, Math.round(height * 0.17), { size: titleSize, fill: foreground, weight: 800, line: Math.round(titleSize * 0.95), family: direction.titleFamily, label: spec.brand })}
+  <text x="${margin}" y="${Math.round(height * 0.335)}" fill="${foreground}" font-family="${xml(direction.bodyFamily ?? "Arial, sans-serif")}" font-size="${smallSize * 0.82}" opacity="0.74">${xml(direction.concept.slice(0, 80))}</text>
   <rect x="${margin}" y="${Math.round(height * 0.365)}" width="${Math.round(width * 0.22)}" height="${Math.max(7, width * 0.01)}" fill="${accent}"/>
-  ${bodyMarkup}
+  ${copyMarkup}
+  ${itemMarkup}
+  ${identityMarkup}
+  ${detailMarkup}
   <rect x="${margin}" y="${Math.round(height * 0.865)}" width="${width - margin * 2}" height="1" fill="${foreground}" opacity="0.28"/>
   ${contactMarkup || textBlock([page.label], margin, Math.round(height * 0.905), { size: smallSize, fill: accent, weight: 700, family: direction.bodyFamily })}
   </svg>`;
