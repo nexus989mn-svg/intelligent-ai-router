@@ -202,6 +202,7 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const secondary = color(direction.palette[2] ?? spec.palette[2], "#F4F1EA");
   const foreground = contrast(background);
   const margin = Math.round(width * 0.07);
+  const isBarber = /barbear/.test(spec.niche.toLowerCase());
   const titleSize = Math.max(42, Math.round(width * (isBarber ? 0.082 : 0.07)));
   const pageItems = spec.pages > 1
     ? spec.items.filter((_, index) => index % spec.pages === Math.max(0, page.page - 1))
@@ -210,7 +211,6 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const bodySize = Math.max(17, Math.round(width * (contentWeight > 420 ? 0.019 : contentWeight > 240 ? 0.023 : 0.027)));
   const smallSize = Math.max(17, Math.round(width * 0.019));
   const brand = spec.brand ?? spec.niche;
-  const isBarber = /barbear/.test(spec.niche.toLowerCase());
   const brandLines = wrap(brand, Math.max(10, Math.round(width / titleSize * (isBarber ? 9 : 13))));
   const contentStart = Math.round(height * 0.44);
   const itemHeight = Math.round(bodySize * 1.4);
