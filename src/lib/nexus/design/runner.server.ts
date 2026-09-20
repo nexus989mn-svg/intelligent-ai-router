@@ -112,14 +112,14 @@ async function produce(
   let media: { url?: string | null; mime?: string | null; model?: string; provider?: string } | null = null;
 
   if (kind === "image") {
-    const { generateDesignImage } = await import("./image.server");
-    const hq = await generateDesignImage(admin, {
-      prompt: `${prompt}. Editorial print layout with real readable typography, balanced margins and hierarchy`,
+    const { composeDesignAsset } = await import("./composer.server");
+    media = await composeDesignAsset(admin, {
+      spec,
+      direction,
+      page,
       width: size.width,
       height: size.height,
     });
-    if (hq.url) media = hq;
-    else throw new Error(`Geração profissional recusada: ${hq.error || "nenhuma imagem retornada"}`);
   }
 
   if (!media && kind === "video") {
