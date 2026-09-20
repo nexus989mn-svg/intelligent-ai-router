@@ -79,12 +79,13 @@ async function grab(url: string) {
 
 function titlesFrom(html: string, limit = 10) {
   const out: string[] = [];
+  const technical = /^(middleware|buildResponder|redirect|webpack|javascript|window\.|document\.|function\b|search\s*\d*$|pinterest$)/i;
   const re =
     /<(?:h1|h2|h3|title)[^>]*>([^<]{6,140})<\/(?:h1|h2|h3|title)>|"(?:title|name|alt)"\s*:\s*"([^"]{8,120})"/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) && out.length < limit) {
     const clean = (m[1] ?? m[2] ?? "").replace(/\\u[0-9a-f]{4}/gi, " ").replace(/\s+/g, " ").trim();
-    if (clean && !out.includes(clean)) out.push(clean);
+    if (clean && !technical.test(clean) && !/[{}<>]|__next|csrf|cookie/i.test(clean) && !out.includes(clean)) out.push(clean);
   }
   return out;
 }
