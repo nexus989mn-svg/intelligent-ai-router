@@ -103,6 +103,80 @@ function badge(label: string, x: number, y: number, accent: string, background: 
   return `<g><rect x="${x}" y="${y - size * 1.2}" width="${width}" height="${size * 1.8}" rx="${size * 0.9}" fill="${accent}"/><text x="${x + width / 2}" y="${y}" fill="${background}" font-family="Arial, sans-serif" font-size="${size}" font-weight="800" text-anchor="middle">${xml(label)}</text></g>`;
 }
 
+function signature(value: string) {
+  let hash = 2166136261;
+  for (let index = 0; index < value.length; index++) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return Math.abs(hash);
+}
+
+function barberEmblem(
+  brand: string,
+  accent: string,
+  foreground: string,
+  background: string,
+  cx: number,
+  cy: number,
+  radius: number,
+) {
+  const initials = brand
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? "")
+    .join("");
+  return `<g aria-label="Símbolo original da marca">
+    <circle cx="${cx}" cy="${cy}" r="${radius}" fill="${background}" stroke="${accent}" stroke-width="${radius * 0.055}"/>
+    <circle cx="${cx}" cy="${cy}" r="${radius * 0.84}" fill="none" stroke="${foreground}" stroke-width="${radius * 0.012}" opacity="0.42" stroke-dasharray="${radius * 0.045} ${radius * 0.035}"/>
+    <path d="M${cx - radius * 0.72} ${cy + radius * 0.56} L${cx + radius * 0.66} ${cy - radius * 0.56}" stroke="${accent}" stroke-width="${radius * 0.075}" stroke-linecap="round"/>
+    <path d="M${cx - radius * 0.66} ${cy - radius * 0.56} L${cx + radius * 0.72} ${cy + radius * 0.56}" stroke="${foreground}" stroke-width="${radius * 0.075}" stroke-linecap="round"/>
+    <path d="M${cx - radius * 0.77} ${cy + radius * 0.61} l${-radius * 0.15} ${radius * 0.08} M${cx - radius * 0.71} ${cy - radius * 0.62} l${-radius * 0.15} ${-radius * 0.08}" stroke="${foreground}" stroke-width="${radius * 0.045}" stroke-linecap="round"/>
+    <circle cx="${cx}" cy="${cy}" r="${radius * 0.39}" fill="${background}" stroke="${accent}" stroke-width="${radius * 0.035}"/>
+    <text x="${cx}" y="${cy + radius * 0.14}" fill="${foreground}" font-family="Georgia, serif" font-size="${radius * 0.46}" font-weight="900" text-anchor="middle">${xml(initials || "N")}</text>
+    <path d="M${cx - radius * 0.22} ${cy + radius * 0.28} H${cx + radius * 0.22}" stroke="${accent}" stroke-width="${radius * 0.025}"/>
+  </g>`;
+}
+
+function barberCraft(
+  spec: DesignSpec,
+  page: Page,
+  accent: string,
+  secondary: string,
+  foreground: string,
+  background: string,
+  width: number,
+  height: number,
+  margin: number,
+) {
+  if (!/barbear/.test(spec.niche.toLowerCase())) return "";
+  const brand = spec.brand ?? spec.niche;
+  const variant = (signature(`${brand}:${page.page}`) + page.page) % 3;
+  const line = Math.max(2, width * 0.003);
+  const corner = `<g fill="none" stroke="${accent}" stroke-width="${line}" opacity="0.72">
+    <path d="M${margin} ${margin * 1.85} V${margin} H${margin * 2.15}"/><path d="M${width - margin} ${margin * 1.85} V${margin} H${width - margin * 2.15}"/>
+    <path d="M${margin} ${height - margin * 1.85} V${height - margin} H${margin * 2.15}"/><path d="M${width - margin} ${height - margin * 1.85} V${height - margin} H${width - margin * 2.15}"/>
+  </g>`;
+  const pole = `<g transform="translate(${width - margin * 1.08} ${height * 0.68})">
+    <rect x="${-width * 0.025}" y="${-height * 0.115}" width="${width * 0.05}" height="${height * 0.23}" rx="${width * 0.025}" fill="${secondary}" stroke="${accent}" stroke-width="${line}"/>
+    ${Array.from({ length: 5 }, (_, index) => `<path d="M${-width * 0.022} ${-height * 0.095 + index * height * 0.044} l${width * 0.044} ${height * 0.027}" stroke="${index % 2 ? foreground : accent}" stroke-width="${width * 0.012}"/>`).join("")}
+    <circle cy="${-height * 0.13}" r="${width * 0.018}" fill="${accent}"/><circle cy="${height * 0.13}" r="${width * 0.018}" fill="${accent}"/>
+  </g>`;
+  const grain = `<filter id="grain-${page.page}"><feTurbulence type="fractalNoise" baseFrequency=".72" numOctaves="3" seed="${signature(brand) % 97}"/><feColorMatrix type="saturate" values="0"/><feComponentTransfer><feFuncA type="table" tableValues="0 .09"/></feComponentTransfer></filter><rect width="${width}" height="${height}" filter="url(#grain-${page.page})" opacity=".34"/>`;
+  const flourishes = `<g fill="none" stroke="${accent}" stroke-width="${line}" opacity="0.58">
+    <path d="M${margin} ${height * 0.38} H${width * 0.29} m${width * 0.42} 0 H${width - margin}"/>
+    <path d="M${width * 0.31} ${height * 0.38} q${width * 0.04} ${-height * 0.025} ${width * 0.08} 0 q${width * 0.04} ${height * 0.025} ${width * 0.08} 0 q${width * 0.04} ${-height * 0.025} ${width * 0.08} 0 q${width * 0.04} ${height * 0.025} ${width * 0.08} 0"/>
+  </g>`;
+  if (variant === 0) {
+    return `${grain}${corner}${flourishes}${barberEmblem(brand, accent, foreground, background, width * 0.76, height * 0.245, width * 0.145)}${pole}`;
+  }
+  if (variant === 1) {
+    return `${grain}${corner}<path d="M${width * 0.61} 0 H${width} V${height * 0.49} Z" fill="${accent}" opacity="0.11"/>${barberEmblem(brand, accent, foreground, background, width * 0.77, height * 0.245, width * 0.12)}${pole}`;
+  }
+  return `${grain}${corner}<g opacity=".13" stroke="${accent}" stroke-width="${width * 0.018}">${Array.from({ length: 9 }, (_, index) => `<path d="M${width * 0.58 + index * width * 0.07} 0 l${-height * 0.31} ${height * 0.31}"/>`).join("")}</g>${barberEmblem(brand, accent, foreground, background, width * 0.78, height * 0.24, width * 0.13)}${pole}`;
+}
+
 function craftDetails(spec: DesignSpec, accent: string, foreground: string, width: number, height: number) {
   const niche = spec.niche.toLowerCase();
   const y = height * 0.815;
@@ -128,7 +202,7 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const secondary = color(direction.palette[2] ?? spec.palette[2], "#F4F1EA");
   const foreground = contrast(background);
   const margin = Math.round(width * 0.07);
-  const titleSize = Math.max(42, Math.round(width * 0.07));
+  const titleSize = Math.max(42, Math.round(width * (isBarber ? 0.082 : 0.07)));
   const pageItems = spec.pages > 1
     ? spec.items.filter((_, index) => index % spec.pages === Math.max(0, page.page - 1))
     : spec.items;
@@ -136,7 +210,8 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const bodySize = Math.max(17, Math.round(width * (contentWeight > 420 ? 0.019 : contentWeight > 240 ? 0.023 : 0.027)));
   const smallSize = Math.max(17, Math.round(width * 0.019));
   const brand = spec.brand ?? spec.niche;
-  const brandLines = wrap(brand, Math.max(10, Math.round(width / titleSize * 13)));
+  const isBarber = /barbear/.test(spec.niche.toLowerCase());
+  const brandLines = wrap(brand, Math.max(10, Math.round(width / titleSize * (isBarber ? 9 : 13))));
   const contentStart = Math.round(height * 0.44);
   const itemHeight = Math.round(bodySize * 1.4);
   const isListing = spec.kind === "menu" || spec.kind === "catalog";
@@ -190,13 +265,13 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${xml(`${page.label} — ${brand}`)}">
   <rect width="${width}" height="${height}" fill="${background}"/>
-  ${texture(spec, accent, width, height)}
+  ${isBarber ? "" : texture(spec, accent, width, height)}
   <rect x="0" y="0" width="${Math.round(width * (isListing ? 0.018 : 0.025))}" height="${height}" fill="${accent}"/>
-  <path d="M${width * 0.54} 0 H${width} V${height * 0.50} Z" fill="${secondary}" opacity="0.10"/>
+  ${isBarber ? barberCraft(spec, page, accent, secondary, foreground, background, width, height, margin) : `<path d="M${width * 0.54} 0 H${width} V${height * 0.50} Z" fill="${secondary}" opacity="0.10"/>`}
   ${ornamental}
-  ${motif(spec, accent, foreground, width, height)}
-  ${badge(`${spec.kind.replaceAll("_", " ").toUpperCase()} · ${spec.niche.toUpperCase()}`, margin, margin, accent, background, smallSize * 0.72)}
-  ${textBlock(brandLines, margin, Math.round(height * 0.17), { size: titleSize, fill: foreground, weight: 800, line: Math.round(titleSize * 0.95), family: direction.titleFamily, label: spec.brand })}
+  ${isBarber ? "" : motif(spec, accent, foreground, width, height)}
+  ${isBarber ? badge(page.label.toUpperCase(), margin, margin, accent, background, smallSize * 0.72) : ""}
+  ${textBlock(brandLines, margin, Math.round(height * (isBarber ? 0.18 : 0.17)), { size: titleSize, fill: foreground, weight: 800, line: Math.round(titleSize * 0.95), family: isBarber ? "Georgia, serif" : direction.titleFamily, label: spec.brand })}
   <rect x="${margin}" y="${Math.round(height * 0.365)}" width="${Math.round(width * 0.22)}" height="${Math.max(7, width * 0.01)}" fill="${accent}"/>
   ${copyMarkup}
   ${itemMarkup}
