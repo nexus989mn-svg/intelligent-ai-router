@@ -6,6 +6,6 @@
 - [x] Conferir o resultado no tamanho do Moto G84.
 - [x] Impedir fallback com marca d'água e reforçar fidelidade integral ao briefing.
 - [x] Substituir a geração paga pelo compositor vetorial interno, gratuito e sem marca d'água.
-- [ ] Validar a arte vetorial final pelo fluxo n8n — conteúdo literal, armazenamento e callback.
+- [x] Validar a arte vetorial final pela API do n8n — conteúdo literal, armazenamento e consulta; callback permanece opcional por pedido.
 - [ ] Validar chamada real do n8n ao Executor após aceitar UUID, slug, nome e aliases de empresa.
 - [ ] Garantir roteamento dinâmico multiempresa no Executor, sem empresa fixa e sem cruzar sites ou retornos entre clientes.
