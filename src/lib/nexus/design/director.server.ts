@@ -35,7 +35,7 @@ function fallbackDirection(
   const recipe = [
     `composição derivada das referências: ${moodboard.slice(0, 3).join(" / ") || refs.slice(0, 3).map((r) => r.source).join(", ")}`,
     "grid assimétrico com margem generosa e um único ponto focal",
-    "fotografia real do produto com luz lateral de estúdio",
+    `símbolo vetorial original relacionado ao nicho ${spec.niche}`,
     "hierarquia tipográfica em 3 níveis: título display, subtítulo, preço/detalhe",
   ];
   const base = `${styleWords.join(", ")} ${spec.niche} ${spec.kind} design, paleta ${palette.join(

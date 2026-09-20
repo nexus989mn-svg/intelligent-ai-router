@@ -51,10 +51,10 @@ function textBlock(
   lines: string[],
   x: number,
   y: number,
-  options: { size: number; fill: string; weight?: number; line?: number; family?: string; anchor?: string },
+  options: { size: number; fill: string; weight?: number; line?: number; family?: string; anchor?: string; label?: string },
 ) {
   const lineHeight = options.line ?? Math.round(options.size * 1.25);
-  return `<text x="${x}" y="${y}" fill="${options.fill}" font-family="${xml(options.family ?? "Arial, sans-serif")}" font-size="${options.size}" font-weight="${options.weight ?? 400}" text-anchor="${options.anchor ?? "start"}">${lines
+  return `<text x="${x}" y="${y}" fill="${options.fill}" font-family="${xml(options.family ?? "Arial, sans-serif")}" font-size="${options.size}" font-weight="${options.weight ?? 400}" text-anchor="${options.anchor ?? "start"}"${options.label ? ` aria-label="${xml(options.label)}" data-content="${xml(options.label)}"` : ""}>${lines
     .map((line, index) => `<tspan x="${x}" dy="${index === 0 ? 0 : lineHeight}">${xml(line)}</tspan>`)
     .join("")}</text>`;
 }
@@ -86,38 +86,64 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const foreground = contrast(background);
   const margin = Math.round(width * 0.07);
   const titleSize = Math.max(42, Math.round(width * 0.07));
-  const bodySize = Math.max(22, Math.round(width * 0.027));
+  const pageItems = spec.pages > 1
+    ? spec.items.filter((_, index) => index % spec.pages === Math.max(0, page.page - 1))
+    : spec.items;
+  const contentWeight = pageItems.reduce((total, item) => total + item.length, 0) + spec.copy.join("").length;
+  const bodySize = Math.max(17, Math.round(width * (contentWeight > 420 ? 0.019 : contentWeight > 240 ? 0.023 : 0.027)));
   const smallSize = Math.max(17, Math.round(width * 0.019));
   const brand = spec.brand ?? spec.niche;
   const brandLines = wrap(brand, Math.max(10, Math.round(width / titleSize * 13)));
-  const itemLines = spec.items.flatMap((item, index) => wrap(`${String(index + 1).padStart(2, "0")}  ${item}`, 42));
-  const copyLines = spec.copy.flatMap((item) => wrap(item, 48));
-  const contactLines = spec.contacts.flatMap((item) => wrap(item, 60));
   const contentStart = Math.round(height * 0.43);
   const itemHeight = Math.round(bodySize * 1.55);
-  const maxBodyLines = Math.max(3, Math.floor((height * 0.38) / itemHeight));
-  const allBody = [...copyLines, ...itemLines];
-  const shownBody = allBody.slice(0, maxBodyLines);
-  const overflow = allBody.slice(maxBodyLines);
-  const mandatory = [spec.brand, ...spec.items, ...spec.copy, ...spec.contacts].filter((value): value is string => Boolean(value));
-  const manifest = mandatory.map((value) => `<meta data-required="${xml(value)}"/>`).join("");
+  const bodyEntries = [
+    ...spec.copy.map((value) => ({ value, lines: wrap(value, 44), weight: 700 })),
+    ...pageItems.map((value, index) => ({ value, lines: wrap(`${String(index + 1).padStart(2, "0")}  ${value}`, 42), weight: 500 })),
+  ];
+  let cursorY = contentStart;
+  const bodyMarkup = bodyEntries.map((entry) => {
+    const block = textBlock(entry.lines, margin, cursorY, {
+      size: bodySize,
+      fill: foreground,
+      weight: entry.weight,
+      line: itemHeight,
+      family: direction.bodyFamily,
+      label: entry.value,
+    });
+    cursorY += Math.max(1, entry.lines.length) * itemHeight + Math.round(bodySize * 0.4);
+    return block;
+  }).join("");
+  const contactMarkup = spec.contacts.map((value, index) => textBlock(wrap(value, 62), margin, Math.round(height * 0.905) + index * Math.round(smallSize * 1.35), {
+    size: smallSize,
+    fill: accent,
+    weight: 700,
+    line: Math.round(smallSize * 1.35),
+    family: direction.bodyFamily,
+    label: value,
+  })).join("");
+  const mandatory = [spec.brand, ...pageItems, ...spec.copy, ...spec.contacts].filter((value): value is string => Boolean(value));
+  const style = direction.styleWords.join(" ").toLowerCase();
+  const ornamental = /vintage|retro|art deco|luxury/.test(style)
+    ? `<rect x="${margin * 0.55}" y="${margin * 0.55}" width="${width - margin * 1.1}" height="${height - margin * 1.1}" rx="${/art deco/.test(style) ? 0 : 18}" fill="none" stroke="${accent}" stroke-width="2" opacity="0.55"/>`
+    : /geometric|brutalist|bold/.test(style)
+      ? `<circle cx="${width * 0.91}" cy="${height * 0.76}" r="${width * 0.12}" fill="none" stroke="${accent}" stroke-width="${Math.max(5, width * 0.012)}" opacity="0.35"/>`
+      : "";
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${xml(`${page.label} — ${brand}`)}">
-  <metadata>${manifest}</metadata>
   <rect width="${width}" height="${height}" fill="${background}"/>
   <rect x="0" y="0" width="${Math.round(width * 0.025)}" height="${height}" fill="${accent}"/>
   <path d="M${width * 0.56} 0 H${width} V${height * 0.52} Z" fill="${secondary}" opacity="0.10"/>
+  ${ornamental}
   ${motif(spec, accent, foreground, width, height)}
   <text x="${margin}" y="${margin}" fill="${accent}" font-family="Arial, sans-serif" font-size="${smallSize}" font-weight="700">${xml(spec.kind.replaceAll("_", " ").toUpperCase())} · ${xml(spec.niche.toUpperCase())}</text>
-  ${textBlock(brandLines, margin, Math.round(height * 0.17), { size: titleSize, fill: foreground, weight: 800, line: Math.round(titleSize * 0.95), family: direction.titleFamily })}
+  ${textBlock(brandLines, margin, Math.round(height * 0.17), { size: titleSize, fill: foreground, weight: 800, line: Math.round(titleSize * 0.95), family: direction.titleFamily, label: spec.brand })}
   <rect x="${margin}" y="${Math.round(height * 0.365)}" width="${Math.round(width * 0.22)}" height="${Math.max(7, width * 0.01)}" fill="${accent}"/>
-  ${textBlock(shownBody, margin, contentStart, { size: bodySize, fill: foreground, weight: 500, line: itemHeight, family: direction.bodyFamily })}
-  ${overflow.length ? textBlock(overflow, Math.round(width * 0.54), contentStart + itemHeight, { size: smallSize, fill: foreground, weight: 500, line: Math.round(smallSize * 1.55), family: direction.bodyFamily }) : ""}
+  ${bodyMarkup}
   <rect x="${margin}" y="${Math.round(height * 0.865)}" width="${width - margin * 2}" height="1" fill="${foreground}" opacity="0.28"/>
-  ${textBlock(contactLines.length ? contactLines : [page.label], margin, Math.round(height * 0.905), { size: smallSize, fill: accent, weight: 700, line: Math.round(smallSize * 1.35), family: direction.bodyFamily })}
+  ${contactMarkup || textBlock([page.label], margin, Math.round(height * 0.905), { size: smallSize, fill: accent, weight: 700, family: direction.bodyFamily })}
   </svg>`;
 
-  const missing = mandatory.filter((value) => !svg.includes(`data-required="${xml(value)}"`));
+  const missing = mandatory.filter((value) => !svg.includes(`data-content="${xml(value)}"`));
   if (missing.length) throw new Error(`Conteúdo obrigatório ausente na composição: ${missing.join(" | ")}`);
   return svg;
 }
