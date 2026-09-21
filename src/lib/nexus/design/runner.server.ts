@@ -8,6 +8,7 @@
 import { checklist, parseBrief, type DesignSpec } from "./brief";
 import { buildArtDirection, type ArtDirection } from "./director.server";
 import { gatherReferences } from "./references.server";
+import { analyzeDesignWithNexus } from "./analyst.server";
 
 export const MAX_CONCURRENT = 2;
 
@@ -112,6 +113,19 @@ async function produce(
   let media: { url?: string | null; mime?: string | null; model?: string; provider?: string } | null = null;
 
   if (kind === "image") {
+    const { runMedia } = await import("../media/router");
+    const generated = await runMedia(admin, {
+      kind: "image",
+      prompt,
+      width: size.width,
+      height: size.height,
+      source: `design:${job.id}`,
+      createdBy: job.created_by ?? null,
+      maxAttempts: 6,
+    });
+    if (!generated.ok || !generated.url) {
+      throw new Error(`A fila de imagem Nexus não conseguiu criar a base visual: ${generated.error ?? "sem imagem"}`);
+    }
     const { composeDesignAsset } = await import("./composer.server");
     media = await composeDesignAsset(admin, {
       spec,
@@ -119,6 +133,9 @@ async function produce(
       page,
       width: size.width,
       height: size.height,
+      baseImageUrl: generated.url,
+      sourceModel: generated.model,
+      sourceProvider: generated.provider,
     });
   }
 
@@ -206,12 +223,20 @@ export async function runDesignJob(
       );
 
       await step(admin, jobId, "art_direction", "Montando direção de arte a partir das referências");
+      const nexusAnalysis = await analyzeDesignWithNexus(admin, spec, harvest);
+      await step(
+        admin,
+        jobId,
+        "reference_analysis",
+        `Nexus analisou como aplicar as referências · ${nexusAnalysis.provider} · ${nexusAnalysis.model}`,
+      );
       direction = await buildArtDirection(
         spec,
         harvest.refs,
         harvest.styleWords,
         harvest.moodboard,
         harvest.paletteHints,
+        nexusAnalysis,
       );
       direction.checklist = checklist(spec);
       result.references = harvest.refs.map((r) => ({ source: r.source, url: r.url, title: r.title }));

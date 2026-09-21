@@ -202,6 +202,7 @@ function composeBarberPoster(
   page: Page,
   width: number,
   height: number,
+  baseImageData?: string,
 ) {
   const background = color(direction.palette[0] ?? spec.palette[0], "#101010");
   const accent = color(direction.palette[1] ?? spec.palette[1], "#D6A84B");
@@ -253,6 +254,7 @@ function composeBarberPoster(
       <pattern id="hatch-${page.page}" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="16" stroke="${accent}" stroke-width="3" opacity=".12"/></pattern>
     </defs>
     <rect width="${width}" height="${height}" fill="${background}"/>
+    ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".42"/>` : ""}
     <path d="M${width * 0.66} 0 H${width} V${height * 0.42} L${width * 0.84} ${height * 0.36} Z" fill="url(#hatch-${page.page})"/>
     <rect width="${width}" height="${height}" filter="url(#${grainId})"/>
     <rect x="${margin * 0.55}" y="${margin * 0.55}" width="${width - margin * 1.1}" height="${height - margin * 1.1}" fill="none" stroke="${accent}" stroke-width="2" opacity=".75"/>
@@ -283,9 +285,9 @@ function composeBarberPoster(
   return svg;
 }
 
-function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number) {
+function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number, baseImageData?: string) {
   if (/barbear/.test(spec.niche.toLowerCase()) && spec.kind !== "logo" && spec.kind !== "brand_identity") {
-    return composeBarberPoster(spec, direction, page, width, height);
+    return composeBarberPoster(spec, direction, page, width, height, baseImageData);
   }
   const background = color(direction.palette[0] ?? spec.palette[0], "#111111");
   const accent = color(direction.palette[1] ?? spec.palette[1], "#FFD700");
@@ -355,6 +357,7 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${xml(`${page.label} — ${brand}`)}">
   <rect width="${width}" height="${height}" fill="${background}"/>
+  ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".38"/>` : ""}
   ${isBarber ? "" : texture(spec, accent, width, height)}
   <rect x="0" y="0" width="${Math.round(width * (isListing ? 0.018 : 0.025))}" height="${height}" fill="${accent}"/>
   ${isBarber ? barberCraft(spec, page, accent, secondary, foreground, background, width, height, margin) : `<path d="M${width * 0.54} 0 H${width} V${height * 0.50} Z" fill="${secondary}" opacity="0.10"/>`}
@@ -378,9 +381,30 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
 
 export async function composeDesignAsset(
   admin: any,
-  opts: { spec: DesignSpec; direction: ArtDirection; page: Page; width: number; height: number },
+  opts: {
+    spec: DesignSpec;
+    direction: ArtDirection;
+    page: Page;
+    width: number;
+    height: number;
+    baseImageUrl?: string;
+    sourceModel?: string;
+    sourceProvider?: string;
+  },
 ) {
-  const svg = composeSvg(opts.spec, opts.direction, opts.page, opts.width, opts.height);
+  let baseImageData: string | undefined;
+  if (opts.baseImageUrl) {
+    const response = await fetch(opts.baseImageUrl);
+    if (!response.ok) throw new Error(`A base visual Nexus não pôde ser incorporada: HTTP ${response.status}`);
+    const mime = response.headers.get("content-type") || "image/png";
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    }
+    baseImageData = `data:${mime};base64,${btoa(binary)}`;
+  }
+  const svg = composeSvg(opts.spec, opts.direction, opts.page, opts.width, opts.height, baseImageData);
   const bytes = new TextEncoder().encode(svg);
   const day = new Date().toISOString().slice(0, 10);
   const path = `design/${day}/${crypto.randomUUID()}.svg`;
@@ -394,7 +418,7 @@ export async function composeDesignAsset(
   return {
     url: signed.data.signedUrl,
     mime: "image/svg+xml",
-    model: "nexus-art-director-v2",
-    provider: "nexus-local",
+    model: opts.sourceModel ? `nexus-layout+${opts.sourceModel}` : "nexus-art-director-v2",
+    provider: opts.sourceProvider ? `nexus-router:${opts.sourceProvider}` : "nexus-local",
   };
 }

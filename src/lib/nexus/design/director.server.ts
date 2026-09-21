@@ -5,6 +5,7 @@
 
 import type { DesignSpec } from "./brief";
 import type { DesignReference } from "./references.server";
+import type { NexusDesignAnalysis } from "./analyst.server";
 
 export interface ArtDirection {
   concept: string;
@@ -94,6 +95,7 @@ export async function buildArtDirection(
   styleWords: string[],
   moodboard: string[] = [],
   paletteHints: string[] = [],
+  nexusAnalysis?: NexusDesignAnalysis,
 ): Promise<ArtDirection> {
   const fallback = fallbackDirection(spec, styleWords, refs, moodboard);
   const requestedPalette = spec.palette.length ? spec.palette : paletteHints;
@@ -102,7 +104,13 @@ export async function buildArtDirection(
     .flatMap((ref) => ref.notes ?? [ref.title])
     .filter(Boolean)
     .slice(0, 8);
-  const recipe = [
+  const recipe = nexusAnalysis ? [
+    ...nexusAnalysis.referenceApplications,
+    nexusAnalysis.composition,
+    nexusAnalysis.paletteRationale,
+    "tipografia final aplicada separadamente para preservar todo conteúdo obrigatório sem erros",
+    "nenhum conteúdo adicional além do briefing do cliente",
+  ] : [
     `hierarquia derivada de ${styleWords.slice(0, 4).join(", ") || "editorial premium"}`,
     `pesquisa consultada em ${[...new Set(refs.map((ref) => ref.source))].slice(0, 6).join(", ")}`,
     spec.kind === "menu" || spec.kind === "catalog"
@@ -119,10 +127,20 @@ export async function buildArtDirection(
     .slice(0, 6);
   return {
     ...fallback,
-    concept: `${spec.brand ?? spec.niche} — ${styleWords.slice(0, 3).join(" + ") || "direção editorial"}`,
+    concept: nexusAnalysis?.concept ?? `${spec.brand ?? spec.niche} — ${styleWords.slice(0, 3).join(" + ") || "direção editorial"}`,
     palette,
+    typography: nexusAnalysis?.typography || fallback.typography,
+    layout: nexusAnalysis?.composition || fallback.layout,
     recipe,
     referenceSummary: [...pinterestNotes, ...referenceNotes].filter((value, index, values) => values.indexOf(value) === index).slice(0, 10).join(" · "),
-    visualDetails: nicheDetails(spec.niche, spec.kind, spec.notes),
+    visualDetails: nexusAnalysis?.visualDetails.length
+      ? nexusAnalysis.visualDetails
+      : nicheDetails(spec.niche, spec.kind, spec.notes),
+    pages: fallback.pages.map((page) => ({
+      ...page,
+      prompt: nexusAnalysis?.imagePrompt
+        ? `${nexusAnalysis.imagePrompt}. Variação ${page.page} de ${spec.pages}. Evitar: ${nexusAnalysis.avoid.join(", ")}`
+        : page.prompt,
+    })),
   };
 }
