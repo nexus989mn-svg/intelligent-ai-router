@@ -125,6 +125,34 @@ export async function buildArtDirection(
     .flatMap((ref) => ref.notes ?? [ref.title])
     .filter(Boolean)
     .slice(0, 6);
+  const pageCompositions = [
+    "plano próximo, assunto principal deslocado para o terço direito e área limpa à esquerda",
+    "plano médio, composição diagonal com profundidade e área limpa no terço inferior",
+    "vista de cima ou composição frontal, elementos organizados em ritmo editorial e área limpa central",
+    "detalhe macro de material e acabamento, contraste forte e área limpa no terço superior",
+  ];
+  const pages = fallback.pages.map((page) => {
+    const pageItems = spec.items.length
+      ? spec.items.filter((_, index) => index % spec.pages === page.page - 1)
+      : [];
+    const focus = pageItems.length ? pageItems.join("; ") : spec.copy[page.page - 1] ?? spec.brand ?? spec.niche;
+    const referenceUse = nexusAnalysis?.referenceApplications[(page.page - 1) % Math.max(1, nexusAnalysis.referenceApplications.length)] ?? referenceNotes[page.page - 1] ?? "";
+    const detail = nexusAnalysis?.visualDetails[(page.page - 1) % Math.max(1, nexusAnalysis.visualDetails.length)] ?? fallback.visualDetails?.[page.page - 1] ?? "";
+    const base = nexusAnalysis?.imagePrompt || page.prompt;
+    return {
+      ...page,
+      label: spec.pages > 1 ? `${page.label} · ${String(focus).slice(0, 48)}` : page.label,
+      prompt: [
+        base,
+        `Assunto visual exclusivo desta página: ${focus}`,
+        pageCompositions[(page.page - 1) % pageCompositions.length],
+        referenceUse ? `Aplicar desta referência apenas esta decisão visual: ${referenceUse}` : "",
+        detail ? `Detalhe obrigatório: ${detail}` : "",
+        `Esta página deve ser visualmente diferente das demais; variação ${page.page} de ${spec.pages}`,
+        `Evitar: ${nexusAnalysis?.avoid.join(", ") ?? fallback.negative}`,
+      ].filter(Boolean).join(". "),
+    };
+  });
   return {
     ...fallback,
     concept: nexusAnalysis?.concept ?? `${spec.brand ?? spec.niche} — ${styleWords.slice(0, 3).join(" + ") || "direção editorial"}`,
@@ -136,11 +164,6 @@ export async function buildArtDirection(
     visualDetails: nexusAnalysis?.visualDetails.length
       ? nexusAnalysis.visualDetails
       : nicheDetails(spec.niche, spec.kind, spec.notes),
-    pages: fallback.pages.map((page) => ({
-      ...page,
-      prompt: nexusAnalysis?.imagePrompt
-        ? `${nexusAnalysis.imagePrompt}. Variação ${page.page} de ${spec.pages}. Evitar: ${nexusAnalysis.avoid.join(", ")}`
-        : page.prompt,
-    })),
+    pages,
   };
 }

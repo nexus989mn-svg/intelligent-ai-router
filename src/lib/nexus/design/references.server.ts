@@ -79,13 +79,13 @@ async function grab(url: string) {
 
 function titlesFrom(html: string, limit = 10) {
   const out: string[] = [];
-  const technical = /^(middleware|buildResponder|redirect|webpack|javascript|window\.|document\.|function\b|search\s*\d*$|pinterest|behance|dribbble)$/i;
+  const technical = /(middleware|buildResponder|redirect|webpack|javascript|window\.|document\.|function\b|search\s*\d*$|cookie|sessionParser|bodyParser|trailingSlash|__next|csrf)/i;
   const re =
     /<(?:h1|h2|h3|title)[^>]*>([^<]{6,140})<\/(?:h1|h2|h3|title)>|"(?:title|name|alt)"\s*:\s*"([^"]{8,120})"/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) && out.length < limit) {
     const clean = (m[1] ?? m[2] ?? "").replace(/\\u[0-9a-f]{4}/gi, " ").replace(/\s+/g, " ").trim();
-    if (clean && !technical.test(clean) && !/[{}<>]|__next|csrf|cookie/i.test(clean) && !out.includes(clean)) out.push(clean);
+    if (clean && !technical.test(clean) && !/[{}<>]/.test(clean) && !out.includes(clean)) out.push(clean);
   }
   return out;
 }
@@ -132,23 +132,25 @@ export async function gatherReferences(spec: DesignSpec): Promise<ReferenceHarve
   await Promise.all(
     list.map(async (q) => {
       const html = await grab(q.url);
-      const titles = html ? titlesFrom(html) : [];
+       const titles = html ? titlesFrom(html) : [];
       if (html) hexesFrom(html).forEach((h) => hints.add(h));
       const hay = (titles.join(" ") + " " + topic).toLowerCase();
       const found = STYLE_WORDS.filter((w) => hay.includes(w));
       found.forEach((w) => words.add(w));
       titles.slice(0, 4).forEach((t) => mood.add(t));
-       refs.push({
-        source: q.source,
-        url: q.url,
-        title: titles[0] ?? `${q.source}: ${topic}`,
-         keywords: [...new Set([...found, ...titles.slice(0, 3)])].slice(0, 8),
-        notes: titles.slice(0, 4),
-      });
+       if (titles.length > 0) {
+         refs.push({
+           source: q.source,
+           url: q.url,
+           title: titles[0],
+           keywords: [...new Set([...found, ...titles.slice(0, 3)])].slice(0, 8),
+           notes: titles.slice(0, 4),
+         });
+       }
     }),
   );
 
-  if (words.size === 0) {
+   if (words.size === 0) {
     const byNiche: Record<string, string[]> = {
       pizzaria: ["rustic", "editorial", "bold", "textured"],
       hamburgueria: ["bold", "retro", "duotone", "textured"],
@@ -160,6 +162,10 @@ export async function gatherReferences(spec: DesignSpec): Promise<ReferenceHarve
     };
     (byNiche[spec.niche] ?? ["editorial", "premium", "grid", "photographic"]).forEach((w) => words.add(w));
   }
+
+   if (refs.length < 3 || mood.size < 3) {
+     throw new Error("A pesquisa não encontrou referências visuais suficientes; a criação foi interrompida para não produzir uma peça genérica");
+   }
 
    return {
      refs: refs.sort((a, b) => Number(b.source === "pinterest") - Number(a.source === "pinterest")),

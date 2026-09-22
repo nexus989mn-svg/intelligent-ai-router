@@ -9,6 +9,7 @@
 - [x] Validar a arte vetorial final pela API do n8n — conteúdo literal, armazenamento e consulta; callback permanece opcional por pedido.
 - [x] Tornar as artes específicas e detalhadas, usando referências atuais do Pinterest e de outras fontes da área antes de compor.
 - [x] Substituir o flyer genérico por composição autoral de barbearia, com emblema, textura, hierarquia e elementos próprios do ofício.
-- [ ] Integrar o Designer à fila principal Nexus para analisar briefing/referências e à fila Nexus de imagem para criar a base visual, preservando os textos exatos na composição final.
+- [x] Integrar o Designer à fila principal Nexus para analisar briefing/referências e à fila Nexus de imagem para criar a base visual, preservando os textos exatos na composição final.
+- [x] Remover contradições do prompt visual, diferenciar cada página, priorizar modelos de maior qualidade e bloquear criação sem referências reais suficientes.
 - [ ] Validar chamada real do n8n ao Executor após aceitar UUID, slug, nome e aliases de empresa.
 - [ ] Garantir roteamento dinâmico multiempresa no Executor, sem empresa fixa e sem cruzar sites ou retornos entre clientes.

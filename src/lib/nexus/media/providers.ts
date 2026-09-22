@@ -28,6 +28,10 @@ export interface MediaInput {
   seconds?: number;
   width?: number;
   height?: number;
+  /** qualidade mínima do catálogo, usada por fluxos profissionais */
+  minQuality?: number;
+  /** prioriza qualidade em vez da posição circular dentro dos candidatos aptos */
+  preferQuality?: boolean;
 }
 
 const TIMEOUT_MS = 180_000;
@@ -229,10 +233,14 @@ async function pollinationsImage(model: string, input: MediaInput): Promise<Medi
     headers: { Accept: "image/*" },
   });
   if (!res.ok) return classify(res.status, await res.text().catch(() => ""));
+  const mime = res.headers.get("content-type") || "";
+  if (!mime.startsWith("image/")) {
+    return { ok: false, status: 502, errorCode: "unavailable", message: "O provedor não devolveu uma imagem válida" };
+  }
   const bytes = new Uint8Array(await res.arrayBuffer());
-  if (bytes.length < 1024)
-    return { ok: false, status: 502, errorCode: "unavailable", message: "Imagem vazia" };
-  return { ok: true, bytes, mime: res.headers.get("content-type") || "image/jpeg" };
+  if (bytes.length < 40_000)
+    return { ok: false, status: 502, errorCode: "unavailable", message: "Imagem vazia ou de qualidade insuficiente" };
+  return { ok: true, bytes, mime };
 }
 
 // ------------------- GOOGLE TRANSLATE TTS (sem chave) -------------------
