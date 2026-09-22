@@ -191,6 +191,14 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
     .filter((e): e is NonNullable<typeof e> => Boolean(e))
     .filter((e) => !candidates.some((c) => c.key === e.key));
   candidates = [...candidates, ...keylessFallback];
+  const minimumQuality = Math.max(0, Math.min(1, input.minQuality ?? 0));
+  candidates = candidates.filter((entry) => (catalogModel(entry.key)?.quality ?? 0) >= minimumQuality);
+  if (input.preferQuality) {
+    candidates = [...candidates].sort((a, b) => {
+      const quality = (catalogModel(b.key)?.quality ?? 0) - (catalogModel(a.key)?.quality ?? 0);
+      return quality || (catalogModel(b.key)?.speed ?? 0) - (catalogModel(a.key)?.speed ?? 0);
+    });
+  }
 
   // Clonagem sem modelo disponível: em vez de falhar o fluxo do n8n, fala o
   // mesmo texto pela fila de TTS gratuita (áudio entregue, voz genérica).

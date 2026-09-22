@@ -73,26 +73,15 @@ async function step(admin: any, jobId: string, stage: string, message: string, e
 }
 
 function buildPrompt(spec: DesignSpec, direction: ArtDirection, page: { prompt: string }) {
-  const exactContent = [
-    spec.brand ? `BRAND EXACTLY: ${spec.brand}` : "",
-    ...spec.items.map((item, index) => `ITEM ${index + 1} EXACTLY: ${item}`),
-    ...spec.copy.map((copy, index) => `COPY ${index + 1} EXACTLY: ${copy}`),
-    ...spec.contacts.map((contact, index) => `CONTACT ${index + 1} EXACTLY: ${contact}`),
-  ].filter(Boolean);
   return [
     page.prompt,
-    spec.brand ? `brand name "${spec.brand}" rendered cleanly` : "",
-    spec.items.length ? `featured items: ${spec.items.join(", ")}` : "",
-    spec.copy.length ? `headline: ${spec.copy.join(" | ")}` : "",
-    spec.contacts.length ? `contact line: ${spec.contacts.join(" · ")}` : "",
+    `Create only the photographic or illustrative background for a ${spec.kind} in the ${spec.niche} market`,
     `color palette ${direction.palette.join(" ")}`,
-    `typography ${direction.typography}`,
     `layout ${direction.layout}`,
     (direction.recipe ?? []).length ? `art direction decisions: ${direction.recipe.join("; ")}` : "",
-    exactContent.length ? `MANDATORY CONTENT — reproduce verbatim: ${exactContent.join(" | ")}` : "",
-    `award-winning ${direction.styleWords.join(" ")} graphic design, print-ready, original composition informed by references but never copied from a template`,
-    "No watermark, signature, stock logo, template badge, application interface, device frame, browser frame, Canva mark, Pinterest mark, or AI-generator mark",
-    "Do not invent products, prices, contacts, slogans, dates, addresses, promotions, or filler copy",
+    `professional ${direction.styleWords.join(" ")} art direction, original scene informed by references but never copied from a template`,
+    "ABSOLUTELY NO TEXT, letters, words, numbers, typography, logo, label, sign, watermark, signature, template badge, interface, device frame, browser frame, Canva mark, Pinterest mark, or AI-generator mark",
+    "Leave the planned negative space unobstructed because exact client content will be typeset separately",
     `avoid: ${direction.negative}`,
   ]
     .filter(Boolean)
@@ -122,6 +111,8 @@ async function produce(
       source: `design:${job.id}`,
       createdBy: job.created_by ?? null,
       maxAttempts: 6,
+      minQuality: 0.88,
+      preferQuality: true,
     });
     if (!generated.ok || !generated.url) {
       throw new Error(`A fila de imagem Nexus não conseguiu criar a base visual: ${generated.error ?? "sem imagem"}`);
