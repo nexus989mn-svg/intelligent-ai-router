@@ -80,7 +80,7 @@ function buildPrompt(spec: DesignSpec, direction: ArtDirection, page: { prompt: 
     `layout ${direction.layout}`,
     (direction.recipe ?? []).length ? `art direction decisions: ${direction.recipe.join("; ")}` : "",
     `professional ${direction.styleWords.join(" ")} art direction, original scene informed by references but never copied from a template`,
-    "ABSOLUTELY NO TEXT, letters, words, numbers, typography, logo, label, sign, watermark, signature, template badge, interface, device frame, browser frame, Canva mark, Pinterest mark, or AI-generator mark",
+    "ABSOLUTELY NO TEXT, letters, words, numbers, typography, logos, watermarks, signatures, template badges, interface elements, UI, buttons, browser frames, stock-photo overlays, Canva-style clipart, Pinterest marks, or AI-generator marks. Produce only a raw photographic or artistic background",
     "Leave the planned negative space unobstructed because exact client content will be typeset separately",
     `avoid: ${direction.negative}`,
   ]

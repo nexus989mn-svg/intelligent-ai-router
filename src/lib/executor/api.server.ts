@@ -316,22 +316,41 @@ export async function applyCallback(taskId: string, patch: Record<string, unknow
 
 async function notifyCustomerCallback(task: { id: string; callback_url: string | null; status: string; action: string; evidence: unknown; result: unknown; company_id: string; conversation_id: string | null }) {
   if (!task.callback_url) return;
-  try {
-    await fetch(task.callback_url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        task_id: task.id,
-        company_id: task.company_id,
-        conversation_id: task.conversation_id,
-        action: task.action,
-        status: task.status,
-        evidence: task.evidence,
-        result: task.result,
-      }),
-    });
-  } catch (e) {
-    await log(task.id, "warn", `Callback do cliente falhou: ${String((e as Error).message)}`, "callback");
+  const payload = JSON.stringify({
+    task_id: task.id,
+    company_id: task.company_id,
+    conversation_id: task.conversation_id,
+    action: task.action,
+    status: task.status,
+    evidence: task.evidence,
+    result: task.result,
+  });
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      const response = await fetch(task.callback_url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+      });
+      if (response.ok) {
+        await log(task.id, "info", `Callback do n8n confirmado: HTTP ${response.status}`, "callback");
+        return;
+      }
+      if (response.status !== 429 && response.status < 500) {
+        await log(task.id, "warn", `Callback do n8n recusado: HTTP ${response.status}`, "callback");
+        return;
+      }
+      if (attempt === 2) {
+        await log(task.id, "warn", `Callback do n8n falhou após 3 tentativas: HTTP ${response.status}`, "callback");
+        return;
+      }
+    } catch (e) {
+      if (attempt === 2) {
+        await log(task.id, "warn", `Callback do n8n falhou após 3 tentativas: ${String((e as Error).message)}`, "callback");
+        return;
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1_000 * 2 ** attempt));
   }
 }
 

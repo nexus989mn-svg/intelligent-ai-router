@@ -59,8 +59,14 @@ function textBlock(
     .join("")}</text>`;
 }
 
-function motif(spec: DesignSpec, accent: string, ink: string, width: number, height: number) {
-  const niche = spec.niche.toLowerCase();
+function creativeSignals(spec: DesignSpec, direction: ArtDirection) {
+  return [spec.niche, direction.concept, direction.layout, ...(direction.visualDetails ?? []), ...direction.recipe]
+    .join(" ")
+    .toLowerCase();
+}
+
+function motif(spec: DesignSpec, direction: ArtDirection, accent: string, ink: string, width: number, height: number) {
+  const niche = creativeSignals(spec, direction);
   const cx = width * 0.78;
   const cy = height * 0.28;
   const stroke = `stroke="${accent}" stroke-width="${Math.max(6, width / 120)}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
@@ -85,8 +91,8 @@ function motif(spec: DesignSpec, accent: string, ink: string, width: number, hei
   return `<g opacity="0.95"><rect x="${cx - width * 0.13}" y="${cy - width * 0.13}" width="${width * 0.26}" height="${width * 0.26}" rx="${width * 0.03}" fill="${accent}" transform="rotate(8 ${cx} ${cy})"/><circle cx="${cx}" cy="${cy}" r="${width * 0.07}" fill="${ink}" opacity="0.22"/></g>`;
 }
 
-function texture(spec: DesignSpec, accent: string, width: number, height: number) {
-  const niche = spec.niche.toLowerCase();
+function texture(spec: DesignSpec, direction: ArtDirection, accent: string, width: number, height: number) {
+  const niche = creativeSignals(spec, direction);
   if (/barbear|sal[aã]o/.test(niche)) {
     const stripes = Array.from({ length: 14 }, (_, index) => `<path d="M${width * 0.58 + index * 38} 0 l${-height * 0.28} ${height * 0.28}"/>`).join("");
     return `<g stroke="${accent}" stroke-width="10" opacity="0.08">${stripes}</g>`;
@@ -177,8 +183,8 @@ function barberCraft(
   return `${grain}${corner}<g opacity=".13" stroke="${accent}" stroke-width="${width * 0.018}">${Array.from({ length: 9 }, (_, index) => `<path d="M${width * 0.58 + index * width * 0.07} 0 l${-height * 0.31} ${height * 0.31}"/>`).join("")}</g>${barberEmblem(brand, accent, foreground, background, width * 0.78, height * 0.24, width * 0.13)}${pole}`;
 }
 
-function craftDetails(spec: DesignSpec, accent: string, foreground: string, width: number, height: number) {
-  const niche = spec.niche.toLowerCase();
+function craftDetails(spec: DesignSpec, direction: ArtDirection, accent: string, foreground: string, width: number, height: number) {
+  const niche = creativeSignals(spec, direction);
   const y = height * 0.815;
   if (/barbear|sal[aã]o/.test(niche)) {
     const teeth = Array.from({ length: 15 }, (_, index) => `<path d="M${width * 0.56 + index * width * 0.014} ${y} v${index % 2 ? width * 0.045 : width * 0.062}"/>`).join("");
@@ -211,11 +217,14 @@ function composeBarberPoster(
   const brand = spec.brand ?? spec.niche;
   const margin = width * 0.07;
   const brandSize = width * (brand.length > 20 ? 0.068 : brand.length > 11 ? 0.088 : 0.105);
-  const bodySize = Math.max(20, width * 0.027);
+  const pageItems = spec.pages > 1
+    ? spec.items.filter((_, index) => index % spec.pages === Math.max(0, page.page - 1))
+    : spec.items;
+  const bodySize = Math.max(17, Math.min(width * 0.027, (height * 0.30) / Math.max(pageItems.length, 1)));
   const small = Math.max(15, width * 0.018);
   const serviceY = height * 0.54;
   const serviceGap = Math.min(height * 0.064, width * 0.095);
-  const services = spec.items.map((value, index) => {
+  const services = pageItems.map((value, index) => {
     const parts = value.match(/^(.*?)(\s+(?:R\$|\$|€)\s*[\d.,]+)$/i);
     const title = parts?.[1]?.trim() || value;
     const price = parts?.[2]?.trim();
@@ -279,7 +288,7 @@ function composeBarberPoster(
     <path d="M${margin} ${height * 0.875} H${width - margin}" stroke="${accent}" stroke-width="2"/>
     ${contacts || textBlock([page.label], margin, height * 0.92, { size: small, fill: accent, weight: 700 })}
   </svg>`;
-  const mandatory = [spec.brand, ...spec.items, ...spec.copy, ...spec.contacts].filter((value): value is string => Boolean(value));
+  const mandatory = [spec.brand, ...pageItems, ...spec.copy, ...spec.contacts].filter((value): value is string => Boolean(value));
   const missing = mandatory.filter((value) => !svg.includes(`data-content="${xml(value)}"`));
   if (missing.length) throw new Error(`Conteúdo obrigatório ausente na composição: ${missing.join(" | ")}`);
   return svg;
@@ -358,18 +367,18 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${xml(`${page.label} — ${brand}`)}">
   <rect width="${width}" height="${height}" fill="${background}"/>
   ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".38"/>` : ""}
-  ${isBarber ? "" : texture(spec, accent, width, height)}
+  ${isBarber ? "" : texture(spec, direction, accent, width, height)}
   <rect x="0" y="0" width="${Math.round(width * (isListing ? 0.018 : 0.025))}" height="${height}" fill="${accent}"/>
   ${isBarber ? barberCraft(spec, page, accent, secondary, foreground, background, width, height, margin) : `<path d="M${width * 0.54} 0 H${width} V${height * 0.50} Z" fill="${secondary}" opacity="0.10"/>`}
   ${ornamental}
-  ${isBarber ? "" : motif(spec, accent, foreground, width, height)}
+  ${isBarber ? "" : motif(spec, direction, accent, foreground, width, height)}
   ${isBarber ? badge(page.label.toUpperCase(), margin, margin, accent, background, smallSize * 0.72) : ""}
   ${textBlock(brandLines, margin, Math.round(height * (isBarber ? 0.18 : 0.17)), { size: titleSize, fill: foreground, weight: 800, line: Math.round(titleSize * 0.95), family: isBarber ? "Georgia, serif" : direction.titleFamily, label: spec.brand })}
   <rect x="${margin}" y="${Math.round(height * 0.365)}" width="${Math.round(width * 0.22)}" height="${Math.max(7, width * 0.01)}" fill="${accent}"/>
   ${copyMarkup}
   ${itemMarkup}
   ${identityMarkup}
-  ${craftDetails(spec, accent, foreground, width, height)}
+  ${craftDetails(spec, direction, accent, foreground, width, height)}
   <rect x="${margin}" y="${Math.round(height * 0.865)}" width="${width - margin * 2}" height="1" fill="${foreground}" opacity="0.28"/>
   ${contactMarkup || textBlock([page.label], margin, Math.round(height * 0.905), { size: smallSize, fill: accent, weight: 700, family: direction.bodyFamily })}
   </svg>`;
