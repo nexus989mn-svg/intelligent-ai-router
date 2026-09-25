@@ -9,6 +9,7 @@ export interface NexusDesignAnalysis {
   composition: string;
   typography: string;
   paletteRationale: string;
+  palette: string[];
   referenceApplications: string[];
   visualDetails: string[];
   imagePrompt: string;
@@ -27,6 +28,46 @@ function strings(value: unknown, limit: number) {
   return Array.isArray(value)
     ? value.map((item) => String(item).trim()).filter(Boolean).slice(0, limit)
     : [];
+}
+
+function validPalette(value: unknown) {
+  return strings(value, 5).filter((entry) => /^#[0-9a-f]{6}$/i.test(entry));
+}
+
+function parseAnalysis(response: Extract<Awaited<ReturnType<typeof runGateway>>, { ok: true }>): NexusDesignAnalysis {
+  const parsed = extractJson(response.text);
+  return {
+    concept: String(parsed.concept ?? "").trim(),
+    composition: String(parsed.composition ?? "").trim(),
+    typography: String(parsed.typography ?? "").trim(),
+    paletteRationale: String(parsed.paletteRationale ?? "").trim(),
+    palette: validPalette(parsed.palette),
+    referenceApplications: strings(parsed.referenceApplications, 12),
+    visualDetails: strings(parsed.visualDetails, 12),
+    imagePrompt: String(parsed.imagePrompt ?? "").trim(),
+    avoid: strings(parsed.avoid, 12),
+    provider: response.provider_slug,
+    model: response.model,
+  };
+}
+
+function isSpecific(analysis: NexusDesignAnalysis, spec: DesignSpec) {
+  const joined = [
+    analysis.concept,
+    analysis.composition,
+    ...analysis.referenceApplications,
+    ...analysis.visualDetails,
+    analysis.imagePrompt,
+  ].join(" ").toLowerCase();
+  const nicheTerms = spec.niche.toLowerCase().split(/\s+/).filter((term) => term.length > 3);
+  return Boolean(
+    analysis.concept &&
+    analysis.composition &&
+    analysis.imagePrompt &&
+    analysis.referenceApplications.length >= 3 &&
+    analysis.visualDetails.length >= 4 &&
+    nicheTerms.some((term) => joined.includes(term)),
+  );
 }
 
 export async function analyzeDesignWithNexus(
@@ -56,48 +97,34 @@ export async function analyzeDesignWithNexus(
     "Não escolha um template genérico. Explique quais decisões concretas de composição, tipografia, materiais, fotografia, símbolos e hierarquia serão aproveitadas das referências, sem copiá-las literalmente.",
     "O conteúdo obrigatório deve permanecer exatamente como recebido. Não invente textos, ofertas, preços, produtos, contatos ou dados.",
     "A imagem-base será criada sem texto; todo texto obrigatório será diagramado depois com fidelidade literal.",
-    "Responda somente JSON válido com: concept, composition, typography, paletteRationale, referenceApplications (array), visualDetails (array), imagePrompt e avoid (array).",
+    "Responda somente JSON válido com: concept, composition, typography, paletteRationale, palette (array com 3 a 5 cores em hexadecimal), referenceApplications (array), visualDetails (array), imagePrompt e avoid (array).",
     `TIPO E NICHO: ${spec.kind} / ${spec.niche}`,
     `CONTEÚDO OBRIGATÓRIO: ${JSON.stringify(mandatory)}`,
     `ESTILOS ENCONTRADOS: ${harvest.styleWords.join(", ")}`,
     `MOODBOARD EXTRAÍDO: ${JSON.stringify(harvest.moodboard)}`,
     `REFERÊNCIAS PESQUISADAS: ${JSON.stringify(references)}`,
-    "No imagePrompt descreva uma base visual profissional, específica do nicho, sem letras, números, logotipos, marcas d'água, interfaces ou molduras. Inclua enquadramento, luz, textura, materiais e espaço útil para a diagramação.",
+    "No imagePrompt descreva uma base visual profissional e específica do nicho, sem letras, números, logotipos, marcas d'água, interfaces ou molduras. Evite estética de banco de imagens e perfeição plástica genérica. Inclua enquadramento, luz, textura, materiais reais, profundidade e espaço útil para a diagramação.",
   ].join("\n\n");
-
-  const response = await runGateway(admin, {
-    model: "nexus-auto",
-    messages: [
-      { role: "system", content: "Você transforma pesquisa visual real em direção de arte específica, detalhada e executável." },
-      { role: "user", content: prompt },
-    ],
-    temperature: 0.35,
-    max_tokens: 1800,
-  });
-  if (!response.ok) {
-    throw new Error(`A fila principal Nexus não conseguiu analisar o pedido: ${response.error}`);
+  const messages = [
+    { role: "system" as const, content: "Você transforma pesquisa visual real em direção de arte específica, detalhada e executável." },
+    { role: "user" as const, content: prompt },
+  ];
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const response = await runGateway(admin, {
+      model: "nexus-auto",
+      messages: attempt === 0
+        ? messages
+        : [...messages, { role: "user" as const, content: "A resposta anterior ficou inválida ou genérica. Refaça o JSON com pelo menos 3 aplicações concretas das referências, 4 detalhes visuais específicos do nicho e uma paleta hexadecimal coerente." }],
+      temperature: 0.35,
+      max_tokens: 1800,
+    });
+    if (!response.ok) throw new Error(`A fila principal Nexus não conseguiu analisar o pedido: ${response.error}`);
+    try {
+      const analysis = parseAnalysis(response);
+      if (isSpecific(analysis, spec)) return analysis;
+    } catch {
+      // Uma única nova solicitação corretiva é permitida para saída inválida.
+    }
   }
-
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = extractJson(response.text);
-  } catch {
-    throw new Error("A fila principal Nexus retornou uma direção de arte inválida; a criação foi interrompida para não entregar algo genérico");
-  }
-  const analysis: NexusDesignAnalysis = {
-    concept: String(parsed.concept ?? "").trim(),
-    composition: String(parsed.composition ?? "").trim(),
-    typography: String(parsed.typography ?? "").trim(),
-    paletteRationale: String(parsed.paletteRationale ?? "").trim(),
-    referenceApplications: strings(parsed.referenceApplications, 12),
-    visualDetails: strings(parsed.visualDetails, 12),
-    imagePrompt: String(parsed.imagePrompt ?? "").trim(),
-    avoid: strings(parsed.avoid, 12),
-    provider: response.provider_slug,
-    model: response.model,
-  };
-  if (!analysis.concept || !analysis.composition || !analysis.imagePrompt || analysis.referenceApplications.length === 0) {
-    throw new Error("A análise Nexus não detalhou como usar as referências; a criação foi interrompida para evitar uma arte genérica");
-  }
-  return analysis;
+  throw new Error("A análise Nexus não aplicou as referências com detalhes suficientes; a criação foi interrompida para evitar uma arte genérica");
 }

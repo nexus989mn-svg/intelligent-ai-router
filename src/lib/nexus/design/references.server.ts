@@ -90,23 +90,13 @@ function titlesFrom(html: string, limit = 10) {
   return out;
 }
 
-function hexesFrom(html: string, limit = 6) {
-  const found = html.match(/#[0-9a-f]{6}\b/gi) ?? [];
-  const out: string[] = [];
-  for (const h of found) {
-    const up = h.toUpperCase();
-    if (["#FFFFFF", "#000000"].includes(up)) continue;
-    if (!out.includes(up)) out.push(up);
-    if (out.length >= limit) break;
-  }
-  return out;
-}
-
 const STYLE_WORDS = [
   "minimal", "bold", "editorial", "retro", "vintage", "modern", "luxury", "elegant",
   "handmade", "organic", "geometric", "gradient", "neon", "monochrome", "rustic",
   "playful", "premium", "brutalist", "swiss", "art deco", "duotone", "collage",
   "hand drawn", "photographic", "textured", "grid", "serif", "grotesk", "risograph",
+  "analog", "matte finish", "grainy texture", "depth of field", "high contrast",
+  "editorial photography", "raw materials", "natural lighting", "film grain",
 ];
 
 export interface ReferenceHarvest {
@@ -127,13 +117,11 @@ export async function gatherReferences(spec: DesignSpec): Promise<ReferenceHarve
   const refs: DesignReference[] = [];
   const words = new Set<string>();
   const mood = new Set<string>();
-  const hints = new Set<string>();
 
   await Promise.all(
     list.map(async (q) => {
       const html = await grab(q.url);
        const titles = html ? titlesFrom(html) : [];
-      if (html) hexesFrom(html).forEach((h) => hints.add(h));
       const hay = (titles.join(" ") + " " + topic).toLowerCase();
       const found = STYLE_WORDS.filter((w) => hay.includes(w));
       found.forEach((w) => words.add(w));
@@ -171,7 +159,8 @@ export async function gatherReferences(spec: DesignSpec): Promise<ReferenceHarve
      refs: refs.sort((a, b) => Number(b.source === "pinterest") - Number(a.source === "pinterest")),
     styleWords: [...words].slice(0, 8),
     moodboard: [...mood].slice(0, 18),
-    paletteHints: [...hints].slice(0, 8),
+    // Nunca extrair hexes do HTML: eles pertencem à interface da fonte, não à referência visual.
+    paletteHints: [],
     topic,
   };
 }

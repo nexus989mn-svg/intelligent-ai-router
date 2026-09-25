@@ -12,4 +12,6 @@
 - [x] Integrar o Designer à fila principal Nexus para analisar briefing/referências e à fila Nexus de imagem para criar a base visual, preservando os textos exatos na composição final.
 - [x] Remover contradições do prompt visual, diferenciar cada página, priorizar modelos de maior qualidade e bloquear criação sem referências reais suficientes.
 - [ ] Validar chamada real do n8n ao Executor após aceitar UUID, slug, nome e aliases de empresa.
-- [ ] Garantir roteamento dinâmico multiempresa no Executor, sem empresa fixa e sem cruzar sites ou retornos entre clientes.
+- [x] Garantir roteamento dinâmico multiempresa no Executor, sem empresa fixa e sem cruzar sites ou retornos entre clientes.
+- [x] Remover cores aleatórias das páginas de referência e aplicar paleta/detalhes decididos pela análise Nexus.
+- [x] Bloquear análise vaga e repetir somente uma saída inválida com instrução corretiva.

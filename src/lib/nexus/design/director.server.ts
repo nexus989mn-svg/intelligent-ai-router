@@ -98,7 +98,11 @@ export async function buildArtDirection(
   nexusAnalysis?: NexusDesignAnalysis,
 ): Promise<ArtDirection> {
   const fallback = fallbackDirection(spec, styleWords, refs, moodboard);
-  const requestedPalette = spec.palette.length ? spec.palette : paletteHints;
+  const requestedPalette = spec.palette.length
+    ? spec.palette
+    : nexusAnalysis?.palette.length
+      ? nexusAnalysis.palette
+      : paletteHints;
   const palette = requestedPalette.length ? requestedPalette.slice(0, 4) : fallback.palette;
   const referenceNotes = refs
     .flatMap((ref) => ref.notes ?? [ref.title])
