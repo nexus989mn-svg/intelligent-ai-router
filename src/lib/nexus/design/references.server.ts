@@ -80,12 +80,13 @@ async function grab(url: string) {
 function titlesFrom(html: string, limit = 10) {
   const out: string[] = [];
   const technical = /(middleware|buildResponder|redirect|webpack|javascript|window\.|document\.|function\b|search\s*\d*$|cookie|sessionParser|bodyParser|trailingSlash|__next|csrf)/i;
+  const generic = /^(pinterest|behance|dribbble|awwwards nominees|canva|freepik|unsplash|designspiration)(\s*[-|:].*)?$/i;
   const re =
     /<(?:h1|h2|h3|title)[^>]*>([^<]{6,140})<\/(?:h1|h2|h3|title)>|"(?:title|name|alt)"\s*:\s*"([^"]{8,120})"/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) && out.length < limit) {
     const clean = (m[1] ?? m[2] ?? "").replace(/\\u[0-9a-f]{4}/gi, " ").replace(/\s+/g, " ").trim();
-    if (clean && !technical.test(clean) && !/[{}<>]/.test(clean) && !out.includes(clean)) out.push(clean);
+    if (clean && !generic.test(clean) && !technical.test(clean) && !/[{}<>]/.test(clean) && !out.includes(clean)) out.push(clean);
   }
   return out;
 }
@@ -121,7 +122,11 @@ export async function gatherReferences(spec: DesignSpec): Promise<ReferenceHarve
   await Promise.all(
     list.map(async (q) => {
       const html = await grab(q.url);
-       const titles = html ? titlesFrom(html) : [];
+       const titles = html ? titlesFrom(html).filter((title) => {
+         const meaningful = title.toLowerCase();
+         const nicheWords = spec.niche.toLowerCase().split(/\s+/).filter((word) => word.length > 3);
+         return nicheWords.some((word) => meaningful.includes(word)) || spec.brand?.toLowerCase() === meaningful;
+       }) : [];
       const hay = (titles.join(" ") + " " + topic).toLowerCase();
       const found = STYLE_WORDS.filter((w) => hay.includes(w));
       found.forEach((w) => words.add(w));
@@ -151,7 +156,7 @@ export async function gatherReferences(spec: DesignSpec): Promise<ReferenceHarve
     (byNiche[spec.niche] ?? ["editorial", "premium", "grid", "photographic"]).forEach((w) => words.add(w));
   }
 
-   if (refs.length < 3 || mood.size < 3) {
+    if (refs.length < 3 || mood.size < 3 || new Set([...mood].map((title) => title.toLowerCase())).size < 3) {
      throw new Error("A pesquisa não encontrou referências visuais suficientes; a criação foi interrompida para não produzir uma peça genérica");
    }
 

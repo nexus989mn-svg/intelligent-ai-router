@@ -59,6 +59,19 @@ function textBlock(
     .join("")}</text>`;
 }
 
+/** Never publish an SVG whose literal copy is present in markup but outside its printable area. */
+function checkTextFit(value: string, x: number, y: number, size: number, availableWidth: number, bottom: number, lineHeight = size * 1.25) {
+  if (y < size || y + Math.max(0, value.split("\n").length - 1) * lineHeight > bottom || x < 0 || availableWidth <= 0) {
+    throw new Error(`A peça não comporta o texto obrigatório: ${value.slice(0, 80)}. Divida o conteúdo em mais páginas ou reduza o briefing.`);
+  }
+  for (const line of value.split("\n")) {
+    // Conservative estimate for mixed-case display fonts, checked before delivery.
+    if (line.length * size * 0.64 > availableWidth) {
+      throw new Error(`Texto obrigatório não cabe na peça: ${line.slice(0, 80)}. Divida o conteúdo em mais páginas.`);
+    }
+  }
+}
+
 function creativeSignals(spec: DesignSpec, direction: ArtDirection) {
   return [spec.niche, direction.concept, direction.layout, ...(direction.visualDetails ?? []), ...direction.recipe]
     .join(" ")
@@ -217,6 +230,11 @@ function composeBarberPoster(
   const brand = spec.brand ?? spec.niche;
   const margin = width * 0.07;
   const brandSize = width * (brand.length > 20 ? 0.068 : brand.length > 11 ? 0.088 : 0.105);
+  const brandLines = wrap(brand, 9);
+  brandLines.forEach((line) => checkTextFit(line, margin, height * 0.175, brandSize, width * 0.48, height * 0.335));
+  if (height * 0.175 + (brandLines.length - 1) * brandSize * 0.88 + brandSize > height * 0.335) {
+    throw new Error("O nome da marca não cabe na área de destaque da peça");
+  }
   const pageItems = spec.pages > 1
     ? spec.items.filter((_, index) => index % spec.pages === Math.max(0, page.page - 1))
     : spec.items;
@@ -224,6 +242,23 @@ function composeBarberPoster(
   const small = Math.max(15, width * 0.018);
   const serviceY = height * 0.54;
   const serviceGap = Math.min(height * 0.064, width * 0.095);
+  if (pageItems.length && serviceY + (pageItems.length - 1) * serviceGap + bodySize > height * 0.865) {
+    throw new Error("Os serviços não cabem na arte sem sobreposição; distribua-os em mais páginas");
+  }
+  for (const value of pageItems) {
+    const title = value.replace(/\s+(?:R\$|\$|€)\s*[\d.,]+$/i, "");
+    checkTextFit(title, margin, serviceY, bodySize, width * (value === title ? 0.86 : 0.64), height * 0.865);
+  }
+  let copyBottom = height * 0.43;
+  spec.copy.forEach((value, index) => {
+    const lines = wrap(value, 36);
+    const size = index === 0 ? bodySize * 1.05 : bodySize * 0.82;
+    const y = height * 0.43 + index * bodySize * 1.75;
+    lines.forEach((line) => checkTextFit(line, margin, y, size, width - margin * 2, height * 0.52));
+    copyBottom = Math.max(copyBottom, y + (lines.length - 1) * bodySize * 1.25 + size);
+  });
+  if (pageItems.length && copyBottom > serviceY - bodySize) throw new Error("O texto e os serviços se sobrepõem; distribua o conteúdo em mais páginas");
+  spec.contacts.forEach((value, index) => checkTextFit(value, margin, height * 0.91 + index * small * 1.35, small, width - margin * 2, height - margin));
   const services = pageItems.map((value, index) => {
     const parts = value.match(/^(.*?)(\s+(?:R\$|\$|€)\s*[\d.,]+)$/i);
     const title = parts?.[1]?.trim() || value;
@@ -263,28 +298,23 @@ function composeBarberPoster(
       <pattern id="hatch-${page.page}" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="16" stroke="${accent}" stroke-width="3" opacity=".12"/></pattern>
     </defs>
     <rect width="${width}" height="${height}" fill="${background}"/>
-    ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".42"/>` : ""}
-    <path d="M${width * 0.66} 0 H${width} V${height * 0.42} L${width * 0.84} ${height * 0.36} Z" fill="url(#hatch-${page.page})"/>
-    <rect width="${width}" height="${height}" filter="url(#${grainId})"/>
-    <rect x="${margin * 0.55}" y="${margin * 0.55}" width="${width - margin * 1.1}" height="${height - margin * 1.1}" fill="none" stroke="${accent}" stroke-width="2" opacity=".75"/>
-    <rect x="${margin * 0.75}" y="${margin * 0.75}" width="${width - margin * 1.5}" height="${height - margin * 1.5}" fill="none" stroke="${paper}" stroke-width="1" opacity=".18"/>
-    <text x="${width * 0.93}" y="${height * 0.57}" fill="${accent}" font-family="Georgia, serif" font-size="${width * 0.36}" font-weight="900" text-anchor="end" opacity=".055">${xml(brand.slice(0, 1).toUpperCase())}</text>
-    ${barberEmblem(brand, accent, foreground, background, width * 0.78, height * 0.205, width * 0.12)}
+    ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".25"/>` : ""}
+    ${baseImageData ? "" : `<path d="M${width * 0.66} 0 H${width} V${height * 0.42} L${width * 0.84} ${height * 0.36} Z" fill="url(#hatch-${page.page})"/><rect width="${width}" height="${height}" filter="url(#${grainId})"/><rect x="${margin * 0.55}" y="${margin * 0.55}" width="${width - margin * 1.1}" height="${height - margin * 1.1}" fill="none" stroke="${accent}" stroke-width="2" opacity=".75"/><rect x="${margin * 0.75}" y="${margin * 0.75}" width="${width - margin * 1.5}" height="${height - margin * 1.5}" fill="none" stroke="${paper}" stroke-width="1" opacity=".18"/>${barberEmblem(brand, accent, foreground, background, width * 0.78, height * 0.205, width * 0.12)}`}
     <path d="M${margin} ${height * 0.115} H${width * 0.44}" stroke="${accent}" stroke-width="${width * 0.008}"/>
-    ${textBlock(wrap(brand, 9), margin, height * 0.175, { size: brandSize, fill: foreground, weight: 900, line: brandSize * 0.88, family: "Georgia, serif", label: spec.brand })}
+     ${textBlock(brandLines, margin, height * 0.175, { size: brandSize, fill: foreground, weight: 900, line: brandSize * 0.88, family: "Georgia, serif", label: spec.brand })}
     <path d="M${margin} ${height * 0.345} H${width - margin}" stroke="${accent}" stroke-width="2" opacity=".7"/>
     <circle cx="${width * 0.5}" cy="${height * 0.345}" r="${width * 0.01}" fill="${background}" stroke="${accent}" stroke-width="2"/>
     ${copy}
     ${services}
-    <g transform="translate(${width * 0.73} ${height * 0.79}) rotate(-16)" fill="none" stroke="${accent}" stroke-linecap="round" stroke-linejoin="round">
+    ${baseImageData ? "" : `<g transform="translate(${width * 0.73} ${height * 0.79}) rotate(-16)" fill="none" stroke="${accent}" stroke-linecap="round" stroke-linejoin="round">
       <path d="M${-width * 0.13} 0 H${width * 0.11} L${width * 0.17} ${-width * 0.035} L${width * 0.11} ${-width * 0.07} H${-width * 0.13} Z" stroke-width="${width * 0.006}"/>
       <circle cx="${-width * 0.105}" cy="${-width * 0.035}" r="${width * 0.014}" stroke-width="${width * 0.004}"/>
     </g>
     <g transform="translate(${width * 0.44} ${height * 0.815})" stroke="${paper}" stroke-linecap="round">
       <path d="M0 0 H${width * 0.2}" stroke-width="${width * 0.009}"/>
       ${Array.from({ length: 13 }, (_, index) => `<path d="M${index * width * 0.015} 0 v${width * (index % 2 ? 0.045 : 0.062)}" stroke-width="${width * 0.004}"/>`).join("")}
-    </g>
-    ${details}
+    </g>`}
+    ${baseImageData ? "" : details}
     <path d="M${margin} ${height * 0.875} H${width - margin}" stroke="${accent}" stroke-width="2"/>
     ${contacts || textBlock([page.label], margin, height * 0.92, { size: small, fill: accent, weight: 700 })}
   </svg>`;
@@ -313,6 +343,8 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const smallSize = Math.max(17, Math.round(width * 0.019));
   const brand = spec.brand ?? spec.niche;
   const brandLines = wrap(brand, Math.max(10, Math.round(width / titleSize * (isBarber ? 9 : 13))));
+  brandLines.forEach((line) => checkTextFit(line, margin, height * (isBarber ? 0.18 : 0.17), titleSize, width * 0.55, height * 0.35));
+  if (height * 0.17 + (brandLines.length - 1) * titleSize * 0.95 + titleSize > height * 0.35) throw new Error("O nome da marca não cabe na arte");
   const contentStart = Math.round(height * 0.44);
   const itemHeight = Math.round(bodySize * 1.4);
   const isListing = spec.kind === "menu" || spec.kind === "catalog";
@@ -322,7 +354,17 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const rows = Math.max(1, Math.ceil(pageItems.length / columns));
   const availableBody = height * 0.39;
   const rowHeight = Math.min(bodySize * 3.4, availableBody / Math.max(rows, 1));
-  const copyMarkup = spec.copy.map((value, index) => textBlock(wrap(value, 34), margin, contentStart + index * itemHeight * 1.8, {
+  const copyLines = spec.copy.map((value) => wrap(value, 34));
+  const copyEnd = copyLines.reduce((end, lines, index) => Math.max(end, contentStart + index * itemHeight * 1.8 + (lines.length - 1) * itemHeight + bodySize), contentStart);
+  const itemsStart = spec.copy.length ? copyEnd + bodySize * 1.4 : contentStart;
+  if (pageItems.length && itemsStart + (rows - 1) * rowHeight + bodySize > height * 0.85) {
+    throw new Error("Os itens não cabem sem sobreposição; distribua o conteúdo em mais páginas");
+  }
+  spec.copy.forEach((value, index) => {
+    copyLines[index].forEach((line) => checkTextFit(line, margin, contentStart + index * itemHeight * 1.8, index === 0 ? bodySize * 1.25 : bodySize, width - margin * 2, pageItems.length ? itemsStart - bodySize : height * 0.85));
+  });
+  spec.contacts.forEach((value, index) => wrap(value, 62).forEach((line, lineIndex) => checkTextFit(line, margin, height * 0.905 + index * smallSize * 1.35 + lineIndex * smallSize * 1.35, smallSize, width - margin * 2, height - margin)));
+  const copyMarkup = spec.copy.map((value, index) => textBlock(copyLines[index], margin, contentStart + index * itemHeight * 1.8, {
     size: index === 0 ? Math.round(bodySize * 1.25) : bodySize,
     fill: index === 0 ? accent : foreground,
     weight: 800,
@@ -330,7 +372,6 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
     family: direction.bodyFamily,
     label: value,
   })).join("");
-  const itemsStart = contentStart + (spec.copy.length ? Math.min(2, spec.copy.length) * itemHeight * 1.9 : 0);
   const itemMarkup = pageItems.map((value, index) => {
     const column = Math.floor(index / rows);
     const row = index % rows;
@@ -341,7 +382,10 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
     const price = parts?.[2]?.trim();
     const marker = isListing ? `<circle cx="${x + bodySize * 0.35}" cy="${y - bodySize * 0.12}" r="${bodySize * 0.34}" fill="${accent}"/><text x="${x + bodySize * 0.35}" y="${y + bodySize * 0.08}" fill="${background}" font-family="Arial, sans-serif" font-size="${bodySize * 0.55}" font-weight="900" text-anchor="middle">${String(index + 1).padStart(2, "0")}</text>` : "";
     const textX = x + (isListing ? bodySize * 1.2 : 0);
-    return `<g>${marker}${textBlock(wrap(title, columns === 2 ? 24 : 42), textX, y, { size: bodySize, fill: foreground, weight: 700, line: itemHeight, family: direction.bodyFamily, label: value })}${price ? `<text x="${x + columnWidth}" y="${y}" fill="${accent}" font-family="${xml(direction.bodyFamily ?? "Arial, sans-serif")}" font-size="${bodySize}" font-weight="900" text-anchor="end">${xml(price)}</text>` : ""}<path d="M${textX} ${y + bodySize * 0.65} H${x + columnWidth}" stroke="${foreground}" stroke-width="1" opacity="0.18"/></g>`;
+    const lines = wrap(title, columns === 2 ? 24 : 42);
+    lines.forEach((line) => checkTextFit(line, textX, y, bodySize, columnWidth - (textX - x) - (price ? bodySize * 4 : 0), height * 0.85));
+    if (lines.length > 1 && rowHeight < itemHeight * lines.length) throw new Error(`Item não cabe sem sobreposição: ${value}`);
+    return `<g>${marker}${textBlock(lines, textX, y, { size: bodySize, fill: foreground, weight: 700, line: itemHeight, family: direction.bodyFamily, label: value })}${price ? `<text x="${x + columnWidth}" y="${y}" fill="${accent}" font-family="${xml(direction.bodyFamily ?? "Arial, sans-serif")}" font-size="${bodySize}" font-weight="900" text-anchor="end">${xml(price)}</text>` : ""}<path d="M${textX} ${y + bodySize * 0.65} H${x + columnWidth}" stroke="${foreground}" stroke-width="1" opacity="0.18"/></g>`;
   }).join("");
   const identityMarkup = isIdentity ? `<g>
     <circle cx="${width * 0.72}" cy="${height * 0.61}" r="${width * 0.105}" fill="none" stroke="${accent}" stroke-width="${Math.max(3, width * 0.006)}"/>
@@ -366,19 +410,19 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${xml(`${page.label} — ${brand}`)}">
   <rect width="${width}" height="${height}" fill="${background}"/>
-  ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".38"/>` : ""}
-  ${isBarber ? "" : texture(spec, direction, accent, width, height)}
-  <rect x="0" y="0" width="${Math.round(width * (isListing ? 0.018 : 0.025))}" height="${height}" fill="${accent}"/>
-  ${isBarber ? barberCraft(spec, page, accent, secondary, foreground, background, width, height, margin) : `<path d="M${width * 0.54} 0 H${width} V${height * 0.50} Z" fill="${secondary}" opacity="0.10"/>`}
-  ${ornamental}
-  ${isBarber ? "" : motif(spec, direction, accent, foreground, width, height)}
+   ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".23"/>` : ""}
+   ${baseImageData ? "" : isBarber ? "" : texture(spec, direction, accent, width, height)}
+   ${baseImageData ? "" : `<rect x="0" y="0" width="${Math.round(width * (isListing ? 0.018 : 0.025))}" height="${height}" fill="${accent}"/>`}
+   ${baseImageData ? "" : isBarber ? barberCraft(spec, page, accent, secondary, foreground, background, width, height, margin) : `<path d="M${width * 0.54} 0 H${width} V${height * 0.50} Z" fill="${secondary}" opacity="0.10"/>`}
+   ${baseImageData ? "" : ornamental}
+   ${baseImageData ? "" : isBarber ? "" : motif(spec, direction, accent, foreground, width, height)}
   ${isBarber ? badge(page.label.toUpperCase(), margin, margin, accent, background, smallSize * 0.72) : ""}
   ${textBlock(brandLines, margin, Math.round(height * (isBarber ? 0.18 : 0.17)), { size: titleSize, fill: foreground, weight: 800, line: Math.round(titleSize * 0.95), family: isBarber ? "Georgia, serif" : direction.titleFamily, label: spec.brand })}
   <rect x="${margin}" y="${Math.round(height * 0.365)}" width="${Math.round(width * 0.22)}" height="${Math.max(7, width * 0.01)}" fill="${accent}"/>
   ${copyMarkup}
   ${itemMarkup}
   ${identityMarkup}
-  ${craftDetails(spec, direction, accent, foreground, width, height)}
+   ${baseImageData ? "" : craftDetails(spec, direction, accent, foreground, width, height)}
   <rect x="${margin}" y="${Math.round(height * 0.865)}" width="${width - margin * 2}" height="1" fill="${foreground}" opacity="0.28"/>
   ${contactMarkup || textBlock([page.label], margin, Math.round(height * 0.905), { size: smallSize, fill: accent, weight: 700, family: direction.bodyFamily })}
   </svg>`;

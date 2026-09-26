@@ -8,3 +8,5 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+Designer: use Nexus routing for creative analysis and image generation; the SVG layer only typesets literal client copy over the returned image and rejects overflow, because deterministic artwork must not replace art direction or silently crop requested content.
