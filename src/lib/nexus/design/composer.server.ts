@@ -230,6 +230,11 @@ function composeBarberPoster(
   const brand = spec.brand ?? spec.niche;
   const margin = width * 0.07;
   const brandSize = width * (brand.length > 20 ? 0.068 : brand.length > 11 ? 0.088 : 0.105);
+  const brandLines = wrap(brand, 9);
+  brandLines.forEach((line) => checkTextFit(line, margin, height * 0.175, brandSize, width * 0.48, height * 0.335));
+  if (height * 0.175 + (brandLines.length - 1) * brandSize * 0.88 + brandSize > height * 0.335) {
+    throw new Error("O nome da marca não cabe na área de destaque da peça");
+  }
   const pageItems = spec.pages > 1
     ? spec.items.filter((_, index) => index % spec.pages === Math.max(0, page.page - 1))
     : spec.items;
@@ -293,10 +298,10 @@ function composeBarberPoster(
       <pattern id="hatch-${page.page}" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="16" stroke="${accent}" stroke-width="3" opacity=".12"/></pattern>
     </defs>
     <rect width="${width}" height="${height}" fill="${background}"/>
-    ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".42"/>` : ""}
+    ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".25"/>` : ""}
     ${baseImageData ? "" : `<path d="M${width * 0.66} 0 H${width} V${height * 0.42} L${width * 0.84} ${height * 0.36} Z" fill="url(#hatch-${page.page})"/><rect width="${width}" height="${height}" filter="url(#${grainId})"/><rect x="${margin * 0.55}" y="${margin * 0.55}" width="${width - margin * 1.1}" height="${height - margin * 1.1}" fill="none" stroke="${accent}" stroke-width="2" opacity=".75"/><rect x="${margin * 0.75}" y="${margin * 0.75}" width="${width - margin * 1.5}" height="${height - margin * 1.5}" fill="none" stroke="${paper}" stroke-width="1" opacity=".18"/>${barberEmblem(brand, accent, foreground, background, width * 0.78, height * 0.205, width * 0.12)}`}
     <path d="M${margin} ${height * 0.115} H${width * 0.44}" stroke="${accent}" stroke-width="${width * 0.008}"/>
-    ${textBlock(wrap(brand, 9), margin, height * 0.175, { size: brandSize, fill: foreground, weight: 900, line: brandSize * 0.88, family: "Georgia, serif", label: spec.brand })}
+     ${textBlock(brandLines, margin, height * 0.175, { size: brandSize, fill: foreground, weight: 900, line: brandSize * 0.88, family: "Georgia, serif", label: spec.brand })}
     <path d="M${margin} ${height * 0.345} H${width - margin}" stroke="${accent}" stroke-width="2" opacity=".7"/>
     <circle cx="${width * 0.5}" cy="${height * 0.345}" r="${width * 0.01}" fill="${background}" stroke="${accent}" stroke-width="2"/>
     ${copy}
@@ -338,6 +343,8 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const smallSize = Math.max(17, Math.round(width * 0.019));
   const brand = spec.brand ?? spec.niche;
   const brandLines = wrap(brand, Math.max(10, Math.round(width / titleSize * (isBarber ? 9 : 13))));
+  brandLines.forEach((line) => checkTextFit(line, margin, height * (isBarber ? 0.18 : 0.17), titleSize, width * 0.55, height * 0.35));
+  if (height * 0.17 + (brandLines.length - 1) * titleSize * 0.95 + titleSize > height * 0.35) throw new Error("O nome da marca não cabe na arte");
   const contentStart = Math.round(height * 0.44);
   const itemHeight = Math.round(bodySize * 1.4);
   const isListing = spec.kind === "menu" || spec.kind === "catalog";
@@ -403,7 +410,7 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${xml(`${page.label} — ${brand}`)}">
   <rect width="${width}" height="${height}" fill="${background}"/>
-  ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".38"/>` : ""}
+   ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".23"/>` : ""}
    ${baseImageData ? "" : isBarber ? "" : texture(spec, direction, accent, width, height)}
    ${baseImageData ? "" : `<rect x="0" y="0" width="${Math.round(width * (isListing ? 0.018 : 0.025))}" height="${height}" fill="${accent}"/>`}
    ${baseImageData ? "" : isBarber ? barberCraft(spec, page, accent, secondary, foreground, background, width, height, margin) : `<path d="M${width * 0.54} 0 H${width} V${height * 0.50} Z" fill="${secondary}" opacity="0.10"/>`}
