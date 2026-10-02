@@ -15,6 +15,7 @@ export const CreateTaskSchema = z.object({
   /** Aceita o UUID interno, o slug ou o nome exato cadastrado da empresa. */
   company_id: z.string().trim().min(1).max(160),
   website_id: z.string().uuid().optional(),
+  website_url: z.string().url().max(1000).nullable().optional(),
   action: z.enum(EXECUTOR_ACTIONS).default("book"),
   service: z.string().max(160).nullable().optional(),
   date: z.string().max(40).nullable().optional(),

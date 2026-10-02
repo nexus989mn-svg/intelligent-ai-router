@@ -55,37 +55,112 @@ export async function log(taskId: string, level: string, message: string, action
 /** Empresa habilitada + site cadastrado e habilitado. URL nunca vem do cliente. */
 export async function resolveTarget(input: CreateTaskInput) {
   const identifier = input.company_id.trim();
+
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(identifier);
+
+  // O Executor aceita a empresa enviada pelo chamador.
+  // Se já existir, reutiliza. Se for a primeira chamada, registra.
   let companyQuery = supabaseAdmin
     .from("executor_companies")
     .select("id, name, slug, enabled, max_concurrent_browsers, callback_url");
-  companyQuery = isUuid ? companyQuery.eq("id", identifier) : companyQuery.eq("slug", identifier);
+
+  companyQuery = isUuid
+    ? companyQuery.eq("id", identifier)
+    : companyQuery.eq("slug", identifier);
+
   let { data: matches, error: cErr } = await companyQuery.limit(2);
-  if (!isUuid && !cErr && !matches?.length) {
-    const byName = await supabaseAdmin
-      .from("executor_companies")
-      .select("id, name, slug, enabled, max_concurrent_browsers, callback_url")
-      .ilike("name", identifier)
-      .limit(2);
-    matches = byName.data;
-    cErr = byName.error;
-  }
+
   if (cErr) throw new Error(cErr.message);
-  if (!matches?.length) throw new Error(`company_not_found: use o UUID, slug ou nome exato de uma empresa cadastrada`);
-  if (matches.length > 1) throw new Error("company_ambiguous: use o UUID da empresa");
+
+  // Primeira chamada: registra a empresa usando o identificador recebido.
+  if (!matches?.length) {
+    const companyId = isUuid ? identifier : crypto.randomUUID();
+    const slug = isUuid
+      ? `company-${identifier.slice(0, 8)}`
+      : identifier.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `company-${companyId.slice(0, 8)}`;
+
+    const { data: createdCompany, error: createCompanyError } = await supabaseAdmin
+      .from("executor_companies")
+      .insert({
+        id: companyId,
+        name: identifier,
+        slug,
+        enabled: true,
+        max_concurrent_browsers: MAX_CONCURRENCY_DEFAULT,
+      })
+      .select("id, name, slug, enabled, max_concurrent_browsers, callback_url")
+      .single();
+
+    if (createCompanyError) {
+      // Outra chamada pode ter registrado a mesma empresa simultaneamente.
+      // Nesse caso, reutiliza o registro existente.
+      const { data: existingCompany, error: existingCompanyError } = await supabaseAdmin
+        .from("executor_companies")
+        .select("id, name, slug, enabled, max_concurrent_browsers, callback_url")
+        .eq("id", companyId)
+        .maybeSingle();
+
+      if (existingCompanyError) throw new Error(existingCompanyError.message);
+      if (!existingCompany) throw new Error(createCompanyError.message);
+
+      matches = [existingCompany];
+    } else {
+      matches = [createdCompany];
+    }
+  }
+
+  if (matches.length > 1) {
+    throw new Error("company_ambiguous: use o UUID da empresa");
+  }
+
   const company = matches[0];
+
   if (!company.enabled) throw new Error("company_disabled");
 
-  let q = supabaseAdmin
+  // O site pertence à empresa desta chamada.
+  // Se já existir, reutiliza. Se não existir, registra.
+  let websiteQuery = supabaseAdmin
     .from("executor_websites")
     .select("id, url, label, hints, enabled, company_id")
-    .eq("company_id", company.id)
-    .eq("enabled", true);
-  if (input.website_id) q = q.eq("id", input.website_id);
-  const { data: sites, error: wErr } = await q.order("created_at", { ascending: true }).limit(1);
+    .eq("company_id", company.id);
+
+  if (input.website_id) {
+    websiteQuery = websiteQuery.eq("id", input.website_id);
+  }
+
+  const { data: sites, error: wErr } = await websiteQuery
+    .order("created_at", { ascending: true })
+    .limit(1);
+
   if (wErr) throw new Error(wErr.message);
-  const website = sites?.[0];
-  if (!website) throw new Error("website_not_found");
+
+  let website = sites?.[0];
+
+  if (!website) {
+    if (!input.website_id) throw new Error("website_not_found");
+
+    const websiteUrl =
+      input.website_url?.trim() || "";
+
+    if (!websiteUrl) throw new Error("website_url_required");
+
+    const { data: createdWebsite, error: createWebsiteError } = await supabaseAdmin
+      .from("executor_websites")
+      .insert({
+        id: input.website_id,
+        company_id: company.id,
+        url: websiteUrl,
+        label: websiteUrl,
+        enabled: true,
+        hints: {},
+      })
+      .select("id, url, label, hints, enabled, company_id")
+      .single();
+
+    if (createWebsiteError) throw new Error(createWebsiteError.message);
+
+    website = createdWebsite;
+  }
 
   return { company, website };
 }
