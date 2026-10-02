@@ -451,6 +451,9 @@ export async function composeDesignAsset(
     if (!response.ok) throw new Error(`A base visual Nexus não pôde ser incorporada: HTTP ${response.status}`);
     const mime = response.headers.get("content-type") || "image/png";
     const bytes = new Uint8Array(await response.arrayBuffer());
+    if (!mime.startsWith("image/") || bytes.length < 40_000) {
+      throw new Error("A base visual Nexus recebida não é uma imagem válida em qualidade de produção");
+    }
     let binary = "";
     for (let offset = 0; offset < bytes.length; offset += 0x8000) {
       binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));

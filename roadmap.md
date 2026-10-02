@@ -15,3 +15,5 @@
 - [x] Garantir roteamento dinâmico multiempresa no Executor, sem empresa fixa e sem cruzar sites ou retornos entre clientes.
 - [x] Remover cores aleatórias das páginas de referência e aplicar paleta/detalhes decididos pela análise Nexus.
 - [x] Bloquear análise vaga e repetir somente uma saída inválida com instrução corretiva.
+- [x] Remover o bloqueio causado por páginas de referência que entregam apenas shell, preservando as buscas reais e distinguindo resultados não verificados.
+- [x] Impedir Pollinations no Designer profissional e continuar páginas restantes quando uma peça individual falhar.
