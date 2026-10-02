@@ -17,12 +17,22 @@ export function runnerConfig() {
 }
 
 export function apiKeyOk(request: Request) {
-  const key = process.env.EXECUTOR_API_KEY;
-  if (!key) return false;
+  // O Executor faz parte do Nexus Gateway.
+  // NEXUS_GATEWAY_TOKEN é a credencial principal.
+  // EXECUTOR_API_KEY permanece como fallback para compatibilidade.
+  const gatewayToken = process.env.NEXUS_GATEWAY_TOKEN?.trim() || "";
+  const executorToken = process.env.EXECUTOR_API_KEY?.trim() || "";
+
   const auth = request.headers.get("authorization") || "";
-  const bearer = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+  const bearer = auth.replace(/^Bearer\s+/i, "").trim();
   const header = request.headers.get("x-api-key")?.trim() || "";
-  return bearer === key || header === key;
+
+  if (!gatewayToken && !executorToken) return false;
+
+  return (
+    (gatewayToken && (bearer === gatewayToken || header === gatewayToken)) ||
+    (executorToken && (bearer === executorToken || header === executorToken))
+  );
 }
 
 export function runnerAuthOk(request: Request) {
