@@ -111,8 +111,9 @@ async function produce(
       source: `design:${job.id}`,
       createdBy: job.created_by ?? null,
       maxAttempts: 6,
-      minQuality: 0.88,
+      minQuality: 0.9,
       preferQuality: true,
+      allowKeyless: false,
     });
     if (!generated.ok || !generated.url) {
       throw new Error(`A fila de imagem Nexus não conseguiu criar a base visual: ${generated.error ?? "sem imagem"}`);
@@ -251,28 +252,32 @@ export async function runDesignJob(
     // Limpa peças anteriores para uma nova rodada completa.
     await admin.from("design_assets").delete().eq("job_id", jobId);
 
+    const pageErrors: string[] = [];
     for (const page of direction.pages) {
       await step(admin, jobId, "producing", `Criando ${page.label} (${page.page}/${direction.pages.length})`);
-      const { media } = await produce(admin, job, spec, direction, page);
-      result.assets.push({
-        page: page.page,
-        label: page.label,
-        url: media.url ?? null,
-        mime: media.mime ?? null,
-        model: media.model,
-        provider: media.provider,
-      });
-      await step(
-        admin,
-        jobId,
-        "produced",
-        `${page.label} ${media.url ? "pronta" : "falhou"}${media.model ? ` · ${media.model}` : ""}`,
-      );
+      try {
+        const { media } = await produce(admin, job, spec, direction, page);
+        result.assets.push({
+          page: page.page,
+          label: page.label,
+          url: media.url ?? null,
+          mime: media.mime ?? null,
+          model: media.model,
+          provider: media.provider,
+        });
+        await step(admin, jobId, "produced", `${page.label} pronta${media.model ? ` · ${media.model}` : ""}`);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        pageErrors.push(`${page.label}: ${message}`);
+        result.assets.push({ page: page.page, label: page.label, url: null });
+        await step(admin, jobId, "page_failed", `${page.label} falhou: ${message}`);
+      }
     }
 
     const ok = result.assets.filter((a) => a.url).length;
     result.status = ok === result.assets.length && ok > 0 ? "completed" : ok > 0 ? "partial" : "failed";
-    if (result.status === "failed") result.error = "Nenhuma peça pôde ser gerada";
+    if (pageErrors.length) result.error = pageErrors.join(" | ");
+    if (result.status === "failed" && !result.error) result.error = "Nenhuma peça pôde ser gerada";
 
     await admin
       .from("design_jobs")

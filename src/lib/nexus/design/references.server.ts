@@ -13,6 +13,7 @@ export interface DesignReference {
   url: string;
   title: string;
   keywords: string[];
+  verified?: boolean;
   /** trechos reais lidos na fonte, usados como moodboard textual */
   notes?: string[];
 }
@@ -138,6 +139,7 @@ export async function gatherReferences(spec: DesignSpec): Promise<ReferenceHarve
            title: titles[0],
            keywords: [...new Set([...found, ...titles.slice(0, 3)])].slice(0, 8),
            notes: titles.slice(0, 4),
+            verified: true,
          });
        }
     }),
@@ -156,12 +158,32 @@ export async function gatherReferences(spec: DesignSpec): Promise<ReferenceHarve
     (byNiche[spec.niche] ?? ["editorial", "premium", "grid", "photographic"]).forEach((w) => words.add(w));
   }
 
-    if (refs.length < 3 || mood.size < 3 || new Set([...mood].map((title) => title.toLowerCase())).size < 3) {
-     throw new Error("A pesquisa não encontrou referências visuais suficientes; a criação foi interrompida para não produzir uma peça genérica");
-   }
+  // Pinterest e os demais catálogos frequentemente entregam apenas um shell
+  // JavaScript no runtime do servidor. Nesse caso preservamos as buscas reais
+  // e específicas como alvos de pesquisa, sem fingir que imagens não lidas
+  // foram analisadas. A análise Nexus recebe essa distinção explicitamente.
+  if (refs.length < 3) {
+    const existing = new Set(refs.map((ref) => ref.url));
+    for (const entry of list) {
+      if (refs.length >= 8) break;
+      if (existing.has(entry.url)) continue;
+      const query = decodeURIComponent(new URL(entry.url).searchParams.get("q") ?? topic)
+        .replace(/\+/g, " ")
+        .trim();
+      refs.push({
+        source: entry.source,
+        url: entry.url,
+        title: `Pesquisa específica: ${query}`,
+        keywords: [...new Set([spec.niche, spec.kind, ...spec.items.slice(0, 3), ...spec.copy.slice(0, 2)])],
+        notes: [`Consulta criada para o pedido: ${query}`],
+        verified: false,
+      });
+      mood.add(query);
+    }
+  }
 
    return {
-     refs: refs.sort((a, b) => Number(b.source === "pinterest") - Number(a.source === "pinterest")),
+    refs: refs.sort((a, b) => Number(b.source === "pinterest") - Number(a.source === "pinterest")),
     styleWords: [...words].slice(0, 8),
     moodboard: [...mood].slice(0, 18),
     // Nunca extrair hexes do HTML: eles pertencem à interface da fonte, não à referência visual.

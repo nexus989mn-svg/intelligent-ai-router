@@ -24,6 +24,10 @@ function authOk(req: Request) {
   return header === `Bearer ${token}` || req.headers.get("x-api-key") === token;
 }
 
+function companyInput(body: any) {
+  return body.company_id ?? body.companyId ?? body.company_slug ?? body.companySlug ?? body.tenant_id ?? body.tenantId;
+}
+
 const KINDS = ["catalog", "menu", "logo", "brand_identity", "social_post", "flyer", "video"];
 
 export const Route = createFileRoute("/api/public/v1/design/jobs")({
@@ -55,15 +59,20 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
         if (body.kind && !KINDS.includes(String(body.kind)))
           return json({ error: { message: `kind inválido (use ${KINDS.join(", ")})` } }, { status: 400 });
 
-        if (body.company_id) {
-          const { data: comp } = await supabaseAdmin
-            .from("executor_companies")
-            .select("id, enabled")
-            .eq("id", body.company_id)
-            .maybeSingle();
-          if (!comp) return json({ error: { message: "company_not_found" } }, { status: 404 });
+        let companyId: string | null = null;
+        const company = companyInput(body);
+        if (company) {
+          const value = String(company).trim();
+          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+          let query = supabaseAdmin.from("executor_companies").select("id, enabled, name, slug");
+          query = isUuid ? query.eq("id", value) : query.or(`slug.eq.${value},name.eq.${value}`);
+          const { data: matches } = await query.limit(2);
+          if (!matches?.length) return json({ error: { message: "company_not_found" } }, { status: 404 });
+          if (matches.length > 1) return json({ error: { message: "company_ambiguous" } }, { status: 409 });
+          const comp = matches[0];
           if (comp.enabled === false)
             return json({ error: { message: "company_disabled" } }, { status: 409 });
+          companyId = comp.id;
         }
 
         const { data: job, error } = await supabaseAdmin
@@ -72,9 +81,9 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
             brief,
             kind: spec.kind,
             niche: spec.niche,
-            company_id: body.company_id ?? null,
+            company_id: companyId,
             client_ref: body.client_ref ?? body.customer_id ?? null,
-            conversation_id: body.conversation_id ?? null,
+            conversation_id: body.conversation_id ?? body.conversationId ?? null,
             spec: { ...spec, ...(body.spec ?? {}) } as any,
             priority: Math.min(9, Math.max(1, Number(body.priority ?? 5))),
             callback_url: body.callback_url ?? null,
