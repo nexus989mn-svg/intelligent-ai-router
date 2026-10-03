@@ -1,4 +1,7 @@
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { chromium as playwrightChromium, type Browser, type BrowserContext, type Page } from "playwright";
+import bundledChromium from "@sparticuz/chromium";
+
+const chromiumBrowser = playwrightChromium;
 import { log, saveScreenshotBytes } from "./api.server";
 import type { PlanStep, TaskContext } from "./types";
 
@@ -511,9 +514,17 @@ export async function runBrowserTask(
       "browser_start",
     );
 
-    browser = await chromium.launch({
+    browser = await chromiumBrowser.launch({
+      executablePath: await bundledChromium.executablePath(),
+      args: [
+        "--no-sandbox",
+        "--disable-setuid-sandbox",
+        "--disable-dev-shm-usage",
+      ],
       headless: true,
     });
+
+    if (!browser) throw new Error("Chromium não iniciou");
 
     context = await browser.newContext({
       viewport: {
