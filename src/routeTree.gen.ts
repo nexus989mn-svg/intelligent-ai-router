@@ -9,39 +9,39 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as IndexRouteImport } from './routes/index'
-import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
+import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
+import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/admin/route'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as ApiExecutorSplatRouteImport } from './routes/api/executor/$'
-import { Route as ApiPublicExecutorSplatRouteImport } from './routes/api/public/executor/$'
-import { Route as ApiPublicV1MissionsRouteImport } from './routes/api/public/v1/missions'
 import { Route as ApiPublicV1ModelsRouteImport } from './routes/api/public/v1/models'
-import { Route as ApiPublicV1AudioSpeechRouteImport } from './routes/api/public/v1/audio.speech'
-import { Route as ApiPublicV1ChatCompletionsRouteImport } from './routes/api/public/v1/chat.completions'
-import { Route as ApiPublicV1DesignJobsRouteImport } from './routes/api/public/v1/design/jobs'
-import { Route as ApiPublicV1DesignProcessRouteImport } from './routes/api/public/v1/design/process'
-import { Route as ApiPublicV1ImagesGenerationsRouteImport } from './routes/api/public/v1/images.generations'
-import { Route as ApiPublicV1MediaGenerationsRouteImport } from './routes/api/public/v1/media/generations'
-import { Route as ApiPublicV1MediaModelsRouteImport } from './routes/api/public/v1/media/models'
-import { Route as ApiPublicV1SmartModelsRouteImport } from './routes/api/public/v1/smart/models'
+import { Route as ApiPublicV1MissionsRouteImport } from './routes/api/public/v1/missions'
+import { Route as ApiPublicExecutorSplatRouteImport } from './routes/api/public/executor/$'
 import { Route as ApiPublicV1VideosGenerationsRouteImport } from './routes/api/public/v1/videos.generations'
+import { Route as ApiPublicV1SmartModelsRouteImport } from './routes/api/public/v1/smart/models'
+import { Route as ApiPublicV1MediaModelsRouteImport } from './routes/api/public/v1/media/models'
+import { Route as ApiPublicV1MediaGenerationsRouteImport } from './routes/api/public/v1/media/generations'
+import { Route as ApiPublicV1ImagesGenerationsRouteImport } from './routes/api/public/v1/images.generations'
+import { Route as ApiPublicV1DesignProcessRouteImport } from './routes/api/public/v1/design/process'
+import { Route as ApiPublicV1DesignJobsRouteImport } from './routes/api/public/v1/design/jobs'
+import { Route as ApiPublicV1ChatCompletionsRouteImport } from './routes/api/public/v1/chat.completions'
+import { Route as ApiPublicV1AudioSpeechRouteImport } from './routes/api/public/v1/audio.speech'
 import { Route as ApiPublicV1SmartChatCompletionsRouteImport } from './routes/api/public/v1/smart/chat/completions'
 import { Route as ApiPublicV1BoltActionsIdOpRouteImport } from './routes/api/public/v1/bolt/actions.$id.$op'
 
-const IndexRoute = IndexRouteImport.update({
-  id: '/',
-  path: '/',
+const AuthRoute = AuthRouteImport.update({
+  id: '/auth',
+  path: '/auth',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AuthRoute = AuthRouteImport.update({
-  id: '/auth',
-  path: '/auth',
+const IndexRoute = IndexRouteImport.update({
+  id: '/',
+  path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedAdminRouteRoute = AuthenticatedAdminRouteRouteImport.update({
@@ -59,9 +59,9 @@ const ApiExecutorSplatRoute = ApiExecutorSplatRouteImport.update({
   path: '/api/executor/$',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicExecutorSplatRoute = ApiPublicExecutorSplatRouteImport.update({
-  id: '/api/public/executor/$',
-  path: '/api/public/executor/$',
+const ApiPublicV1ModelsRoute = ApiPublicV1ModelsRouteImport.update({
+  id: '/api/public/v1/models',
+  path: '/api/public/v1/models',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicV1MissionsRoute = ApiPublicV1MissionsRouteImport.update({
@@ -69,53 +69,9 @@ const ApiPublicV1MissionsRoute = ApiPublicV1MissionsRouteImport.update({
   path: '/api/public/v1/missions',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicV1ModelsRoute = ApiPublicV1ModelsRouteImport.update({
-  id: '/api/public/v1/models',
-  path: '/api/public/v1/models',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiPublicV1AudioSpeechRoute = ApiPublicV1AudioSpeechRouteImport.update({
-  id: '/api/public/v1/audio/speech',
-  path: '/api/public/v1/audio/speech',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiPublicV1ChatCompletionsRoute =
-  ApiPublicV1ChatCompletionsRouteImport.update({
-    id: '/api/public/v1/chat/completions',
-    path: '/api/public/v1/chat/completions',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ApiPublicV1DesignJobsRoute = ApiPublicV1DesignJobsRouteImport.update({
-  id: '/api/public/v1/design/jobs',
-  path: '/api/public/v1/design/jobs',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiPublicV1DesignProcessRoute =
-  ApiPublicV1DesignProcessRouteImport.update({
-    id: '/api/public/v1/design/process',
-    path: '/api/public/v1/design/process',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ApiPublicV1ImagesGenerationsRoute =
-  ApiPublicV1ImagesGenerationsRouteImport.update({
-    id: '/api/public/v1/images/generations',
-    path: '/api/public/v1/images/generations',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ApiPublicV1MediaGenerationsRoute =
-  ApiPublicV1MediaGenerationsRouteImport.update({
-    id: '/api/public/v1/media/generations',
-    path: '/api/public/v1/media/generations',
-    getParentRoute: () => rootRouteImport,
-  } as any)
-const ApiPublicV1MediaModelsRoute = ApiPublicV1MediaModelsRouteImport.update({
-  id: '/api/public/v1/media/models',
-  path: '/api/public/v1/media/models',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiPublicV1SmartModelsRoute = ApiPublicV1SmartModelsRouteImport.update({
-  id: '/api/public/v1/smart/models',
-  path: '/api/public/v1/smart/models',
+const ApiPublicExecutorSplatRoute = ApiPublicExecutorSplatRouteImport.update({
+  id: '/api/public/executor/$',
+  path: '/api/public/executor/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicV1VideosGenerationsRoute =
@@ -124,6 +80,50 @@ const ApiPublicV1VideosGenerationsRoute =
     path: '/api/public/v1/videos/generations',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicV1SmartModelsRoute = ApiPublicV1SmartModelsRouteImport.update({
+  id: '/api/public/v1/smart/models',
+  path: '/api/public/v1/smart/models',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicV1MediaModelsRoute = ApiPublicV1MediaModelsRouteImport.update({
+  id: '/api/public/v1/media/models',
+  path: '/api/public/v1/media/models',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicV1MediaGenerationsRoute =
+  ApiPublicV1MediaGenerationsRouteImport.update({
+    id: '/api/public/v1/media/generations',
+    path: '/api/public/v1/media/generations',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicV1ImagesGenerationsRoute =
+  ApiPublicV1ImagesGenerationsRouteImport.update({
+    id: '/api/public/v1/images/generations',
+    path: '/api/public/v1/images/generations',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicV1DesignProcessRoute =
+  ApiPublicV1DesignProcessRouteImport.update({
+    id: '/api/public/v1/design/process',
+    path: '/api/public/v1/design/process',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicV1DesignJobsRoute = ApiPublicV1DesignJobsRouteImport.update({
+  id: '/api/public/v1/design/jobs',
+  path: '/api/public/v1/design/jobs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicV1ChatCompletionsRoute =
+  ApiPublicV1ChatCompletionsRouteImport.update({
+    id: '/api/public/v1/chat/completions',
+    path: '/api/public/v1/chat/completions',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicV1AudioSpeechRoute = ApiPublicV1AudioSpeechRouteImport.update({
+  id: '/api/public/v1/audio/speech',
+  path: '/api/public/v1/audio/speech',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicV1SmartChatCompletionsRoute =
   ApiPublicV1SmartChatCompletionsRouteImport.update({
     id: '/api/public/v1/smart/chat/completions',
@@ -290,11 +290,11 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/': {
-      id: '/'
-      path: '/'
-      fullPath: '/'
-      preLoaderRoute: typeof IndexRouteImport
+    '/auth': {
+      id: '/auth'
+      path: '/auth'
+      fullPath: '/auth'
+      preLoaderRoute: typeof AuthRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated': {
@@ -304,11 +304,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedRouteRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/auth': {
-      id: '/auth'
-      path: '/auth'
-      fullPath: '/auth'
-      preLoaderRoute: typeof AuthRouteImport
+    '/': {
+      id: '/'
+      path: '/'
+      fullPath: '/'
+      preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/admin': {
@@ -332,11 +332,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiExecutorSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/executor/$': {
-      id: '/api/public/executor/$'
-      path: '/api/public/executor/$'
-      fullPath: '/api/public/executor/$'
-      preLoaderRoute: typeof ApiPublicExecutorSplatRouteImport
+    '/api/public/v1/models': {
+      id: '/api/public/v1/models'
+      path: '/api/public/v1/models'
+      fullPath: '/api/public/v1/models'
+      preLoaderRoute: typeof ApiPublicV1ModelsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/v1/missions': {
@@ -346,60 +346,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicV1MissionsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/v1/models': {
-      id: '/api/public/v1/models'
-      path: '/api/public/v1/models'
-      fullPath: '/api/public/v1/models'
-      preLoaderRoute: typeof ApiPublicV1ModelsRouteImport
+    '/api/public/executor/$': {
+      id: '/api/public/executor/$'
+      path: '/api/public/executor/$'
+      fullPath: '/api/public/executor/$'
+      preLoaderRoute: typeof ApiPublicExecutorSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/v1/audio/speech': {
-      id: '/api/public/v1/audio/speech'
-      path: '/api/public/v1/audio/speech'
-      fullPath: '/api/public/v1/audio/speech'
-      preLoaderRoute: typeof ApiPublicV1AudioSpeechRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/public/v1/chat/completions': {
-      id: '/api/public/v1/chat/completions'
-      path: '/api/public/v1/chat/completions'
-      fullPath: '/api/public/v1/chat/completions'
-      preLoaderRoute: typeof ApiPublicV1ChatCompletionsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/public/v1/design/jobs': {
-      id: '/api/public/v1/design/jobs'
-      path: '/api/public/v1/design/jobs'
-      fullPath: '/api/public/v1/design/jobs'
-      preLoaderRoute: typeof ApiPublicV1DesignJobsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/public/v1/design/process': {
-      id: '/api/public/v1/design/process'
-      path: '/api/public/v1/design/process'
-      fullPath: '/api/public/v1/design/process'
-      preLoaderRoute: typeof ApiPublicV1DesignProcessRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/public/v1/images/generations': {
-      id: '/api/public/v1/images/generations'
-      path: '/api/public/v1/images/generations'
-      fullPath: '/api/public/v1/images/generations'
-      preLoaderRoute: typeof ApiPublicV1ImagesGenerationsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/public/v1/media/generations': {
-      id: '/api/public/v1/media/generations'
-      path: '/api/public/v1/media/generations'
-      fullPath: '/api/public/v1/media/generations'
-      preLoaderRoute: typeof ApiPublicV1MediaGenerationsRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/public/v1/media/models': {
-      id: '/api/public/v1/media/models'
-      path: '/api/public/v1/media/models'
-      fullPath: '/api/public/v1/media/models'
-      preLoaderRoute: typeof ApiPublicV1MediaModelsRouteImport
+    '/api/public/v1/videos/generations': {
+      id: '/api/public/v1/videos/generations'
+      path: '/api/public/v1/videos/generations'
+      fullPath: '/api/public/v1/videos/generations'
+      preLoaderRoute: typeof ApiPublicV1VideosGenerationsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/v1/smart/models': {
@@ -409,11 +367,53 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicV1SmartModelsRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/api/public/v1/videos/generations': {
-      id: '/api/public/v1/videos/generations'
-      path: '/api/public/v1/videos/generations'
-      fullPath: '/api/public/v1/videos/generations'
-      preLoaderRoute: typeof ApiPublicV1VideosGenerationsRouteImport
+    '/api/public/v1/media/models': {
+      id: '/api/public/v1/media/models'
+      path: '/api/public/v1/media/models'
+      fullPath: '/api/public/v1/media/models'
+      preLoaderRoute: typeof ApiPublicV1MediaModelsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/media/generations': {
+      id: '/api/public/v1/media/generations'
+      path: '/api/public/v1/media/generations'
+      fullPath: '/api/public/v1/media/generations'
+      preLoaderRoute: typeof ApiPublicV1MediaGenerationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/images/generations': {
+      id: '/api/public/v1/images/generations'
+      path: '/api/public/v1/images/generations'
+      fullPath: '/api/public/v1/images/generations'
+      preLoaderRoute: typeof ApiPublicV1ImagesGenerationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/design/process': {
+      id: '/api/public/v1/design/process'
+      path: '/api/public/v1/design/process'
+      fullPath: '/api/public/v1/design/process'
+      preLoaderRoute: typeof ApiPublicV1DesignProcessRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/design/jobs': {
+      id: '/api/public/v1/design/jobs'
+      path: '/api/public/v1/design/jobs'
+      fullPath: '/api/public/v1/design/jobs'
+      preLoaderRoute: typeof ApiPublicV1DesignJobsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/chat/completions': {
+      id: '/api/public/v1/chat/completions'
+      path: '/api/public/v1/chat/completions'
+      fullPath: '/api/public/v1/chat/completions'
+      preLoaderRoute: typeof ApiPublicV1ChatCompletionsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/audio/speech': {
+      id: '/api/public/v1/audio/speech'
+      path: '/api/public/v1/audio/speech'
+      fullPath: '/api/public/v1/audio/speech'
+      preLoaderRoute: typeof ApiPublicV1AudioSpeechRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/v1/smart/chat/completions': {
