@@ -283,6 +283,38 @@ export async function runInternalTask(task: {
     return { status: "needs_intervention", current_action: `bloqueio: ${blocker}`, evidence, error: `blocked_by_${blocker}` };
   }
 
+  // A navegação interativa (cliques, seleção do serviço, calendário e horários)
+  // pertence ao runner de navegador real. Este motor HTTP não deve tentar
+  // interpretar uma SPA apenas pelo HTML inicial.
+  if (ctx.action === "availability" || ctx.action === "book" || ctx.action === "reschedule" || ctx.action === "cancel") {
+    await log(
+      task.id,
+      "info",
+      "Tarefa requer navegação interativa do navegador real",
+      "browser_required",
+      {
+        action: ctx.action,
+        service: ctx.service ?? null,
+        date: ctx.date ?? null,
+        time: ctx.time ?? null,
+      }
+    );
+
+    return {
+      status: "needs_intervention",
+      current_action: "delegar para runner de navegador interativo",
+      evidence: {
+        ...evidence,
+        browserRequired: true,
+        action: ctx.action,
+        service: ctx.service ?? null,
+        date: ctx.date ?? null,
+        time: ctx.time ?? null,
+      },
+      error: "interactive_browser_required",
+    };
+  }
+
   // 1) localizar a página de agendamento
   let bookingPage = page;
   if (ctx.action !== "link") {
