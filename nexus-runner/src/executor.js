@@ -227,6 +227,580 @@ const CODE_RX = /(?:protocolo|c[óo]digo|code|reserva|booking)[^\w]{0,12}([A-Z0-
 
 // ─────────────────────────────── execução ────────────────────────────────────
 
+
+// ───────────────────── descoberta adaptativa de horários ─────────────────────
+// Cada site pode esconder os horários em uma etapa diferente.
+// Procura primeiro onde está, depois avança pelas etapas de agendamento,
+// procurando novamente após cada ação.
+
+async function collectAvailability(page, evidence, timeout = 15000) {
+  /*
+   * Descoberta adaptativa de disponibilidade.
+   *
+   * Não assume que horários existem na home.
+   *
+   * Exemplos aceitos:
+   *   home -> agendar -> serviço -> data -> horário
+   *   home -> reservar -> serviço -> calendário -> horário
+   *   home -> agenda -> data -> horário
+   *   home -> booking -> serviço -> calendário -> horário
+   *
+   * Resultado:
+   *
+   * evidence.availability = {
+   *   dates: [
+   *     { date: "YYYY-MM-DD", times: ["10:00", "10:30"] }
+   *   ]
+   * }
+   */
+
+  const SLOT_RX = /\b([01]?\d|2[0-3]):([0-5]\d)\b/g;
+
+  const DATE_RX = [
+    /\b\d{2}\/\d{2}\/\d{4}\b/g,
+    /\b\d{2}-\d{2}-\d{4}\b/g,
+    /\b\d{4}-\d{2}-\d{2}\b/g,
+  ];
+
+  const normalizeDate = (value) => {
+    const v = String(value || "").trim();
+
+    let m = v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+
+    m = v.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+    if (m) return `${m[3]}-${m[2]}-${m[1]}`;
+
+    m = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (m) return v;
+
+    return null;
+  };
+
+  const extractDates = (text) => {
+    const dates = [];
+
+    for (const rx of DATE_RX) {
+      for (const m of String(text || "").matchAll(rx)) {
+        const date = normalizeDate(m[0]);
+
+        if (
+          date &&
+          !dates.includes(date)
+        ) {
+          dates.push(date);
+        }
+      }
+    }
+
+    return dates.slice(0, 31);
+  };
+
+  const extractTimes = (text) => {
+    return Array.from(
+      new Set(
+        Array.from(String(text || "").matchAll(SLOT_RX))
+          .map((m) => m[0])
+      )
+    ).slice(0, 60);
+  };
+
+  const readPage = async () => {
+    const texts = [];
+    const attributes = [];
+
+    for (const scope of allFrames(page)) {
+      try {
+        texts.push(
+          await scope.locator("body").innerText().catch(() => "")
+        );
+
+        const attrs = await scope.locator(
+          "[aria-label],[title],[data-date],[data-time],[data-value],[value]"
+        ).evaluateAll((els) =>
+          els.map((el) =>
+            [
+              el.getAttribute("aria-label"),
+              el.getAttribute("title"),
+              el.getAttribute("data-date"),
+              el.getAttribute("data-time"),
+              el.getAttribute("data-value"),
+              el.getAttribute("value"),
+            ]
+              .filter(Boolean)
+              .join(" ")
+          )
+        );
+
+        attributes.push(...attrs);
+      } catch {}
+    }
+
+    const text = [...texts, ...attributes].join("\n");
+
+    return {
+      text,
+      dates: extractDates(text),
+      times: extractTimes(text),
+    };
+  };
+
+  const findSelectedDate = async () => {
+    for (const scope of allFrames(page)) {
+      try {
+        const locator = scope.locator(
+          "input[type='date'],[data-date],[aria-current='date'],[aria-selected='true']"
+        );
+
+        const count = Math.min(await locator.count(), 100);
+
+        for (let i = 0; i < count; i++) {
+          const el = locator.nth(i);
+
+          if (!(await el.isVisible().catch(() => false))) {
+            continue;
+          }
+
+          const values = [
+            await el.inputValue().catch(() => ""),
+            await el.getAttribute("data-date").catch(() => ""),
+            await el.getAttribute("aria-label").catch(() => ""),
+            await el.getAttribute("title").catch(() => ""),
+            await el.getAttribute("value").catch(() => ""),
+          ];
+
+          for (const value of values) {
+            const normalized = normalizeDate(value);
+
+            if (normalized) {
+              return normalized;
+            }
+
+            const dates = extractDates(value);
+
+            if (dates.length) {
+              return dates[0];
+            }
+          }
+        }
+      } catch {}
+    }
+
+    return null;
+  };
+
+  if (!evidence.availability) {
+    evidence.availability = {
+      dates: [],
+    };
+  }
+
+  if (!Array.isArray(evidence.availability.dates)) {
+    evidence.availability.dates = [];
+  }
+
+  const record = async () => {
+    const scan = await readPage();
+
+    const selectedDate = await findSelectedDate();
+
+    let date = selectedDate;
+
+    /*
+     * Se existe somente uma data explícita na tela,
+     * podemos associar os horários a ela.
+     */
+    if (!date && scan.dates.length === 1) {
+      date = scan.dates[0];
+    }
+
+    /*
+     * Se existem horários mas não existe data explícita,
+     * preserva os horários sem inventar uma data.
+     */
+    if (scan.times.length) {
+      const existing = evidence.availability.dates.find(
+        (item) => item.date === date
+      );
+
+      if (existing) {
+        existing.times = Array.from(
+          new Set([
+            ...(existing.times || []),
+            ...scan.times,
+          ])
+        ).slice(0, 60);
+      } else {
+        evidence.availability.dates.push({
+          date: date || null,
+          times: scan.times,
+        });
+      }
+
+      evidence.slots = Array.from(
+        new Set(
+          evidence.availability.dates.flatMap(
+            (item) => item.times || []
+          )
+        )
+      ).slice(0, 60);
+
+      evidence.dates = Array.from(
+        new Set(
+          evidence.availability.dates
+            .map((item) => item.date)
+            .filter(Boolean)
+        )
+      );
+
+      evidence.url = page.url();
+      evidence.title = await page.title().catch(() => "");
+      evidence.text = scan.text.slice(0, 2500);
+
+      return {
+        hasTimes: true,
+        dates: scan.dates,
+        times: scan.times,
+        selectedDate: date,
+      };
+    }
+
+    /*
+     * Mesmo sem horário, registra datas descobertas.
+     */
+    if (scan.dates.length) {
+      evidence.discovered_dates = Array.from(
+        new Set([
+          ...(evidence.discovered_dates || []),
+          ...scan.dates,
+        ])
+      ).slice(0, 31);
+    }
+
+    evidence.url = page.url();
+    evidence.title = await page.title().catch(() => "");
+
+    return {
+      hasTimes: false,
+      dates: scan.dates,
+      times: [],
+      selectedDate: date,
+    };
+  };
+
+  /*
+   * Controles que podem levar à etapa de disponibilidade.
+   */
+  const navigationHints = [
+    "agendar",
+    "agendamento",
+    "marcar",
+    "reservar",
+    "booking",
+    "appointment",
+    "schedule",
+    "agenda",
+    "disponibilidade",
+    "disponível",
+    "disponivel",
+    "ver horários",
+    "ver horario",
+    "horários disponíveis",
+    "horarios disponiveis",
+    "escolher horário",
+    "escolher horario",
+    "selecionar horário",
+    "selecionar horario",
+    "próximo",
+    "proximo",
+    "continuar",
+    "avançar",
+    "avancar",
+    "next",
+    "continue",
+    "availability",
+    "available times",
+    "time slots",
+    "appointment time",
+  ];
+
+  const blockedHints = [
+    "cancelar",
+    "cancel",
+    "excluir",
+    "delete",
+    "sair",
+    "logout",
+    "voltar",
+    "back",
+    "fechar",
+    "close",
+    "remover",
+  ];
+
+  const findNavigationControls = async () => {
+    const found = [];
+
+    for (const scope of allFrames(page)) {
+      try {
+        const locator = scope.locator(
+          "button,a,[role='button'],[role='link'],[role='tab'],[role='option'],[onclick],[tabindex='0']"
+        );
+
+        const count = Math.min(await locator.count(), 150);
+
+        for (let i = 0; i < count; i++) {
+          const el = locator.nth(i);
+
+          if (!(await el.isVisible().catch(() => false))) {
+            continue;
+          }
+
+          const label = [
+            await el.innerText().catch(() => ""),
+            await el.getAttribute("aria-label").catch(() => ""),
+            await el.getAttribute("title").catch(() => ""),
+            await el.getAttribute("value").catch(() => ""),
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .trim();
+
+          if (!label) continue;
+
+          const lower = label.toLowerCase();
+
+          if (
+            blockedHints.some(
+              (word) => lower.includes(word)
+            )
+          ) {
+            continue;
+          }
+
+          const matchesHint = navigationHints.some(
+            (hint) => lower.includes(hint.toLowerCase())
+          );
+
+          const href = await el.getAttribute("href").catch(() => "");
+
+          const hrefMatch =
+            /(agenda|agend|booking|appointment|availability|available|schedule|horar|time|slot|reserv)/i
+              .test(String(href || ""));
+
+          if (matchesHint || hrefMatch) {
+            found.push({
+              element: el,
+              label,
+              href: href || "",
+            });
+          }
+        }
+      } catch {}
+    }
+
+    return found;
+  };
+
+  /*
+   * Datas de calendário.
+   */
+  const findDateControls = async () => {
+    const found = [];
+
+    for (const scope of allFrames(page)) {
+      try {
+        const locator = scope.locator(
+          "[data-date]," +
+          "[aria-current='date']," +
+          "[aria-selected]," +
+          "[role='gridcell']," +
+          "input[type='date']"
+        );
+
+        const count = Math.min(
+          await locator.count(),
+          100
+        );
+
+        for (let i = 0; i < count; i++) {
+          const el = locator.nth(i);
+
+          if (!(await el.isVisible().catch(() => false))) {
+            continue;
+          }
+
+          const label = [
+            await el.innerText().catch(() => ""),
+            await el.getAttribute("aria-label").catch(() => ""),
+            await el.getAttribute("data-date").catch(() => ""),
+            await el.getAttribute("value").catch(() => ""),
+            await el.getAttribute("title").catch(() => ""),
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .trim();
+
+          if (!label) continue;
+
+          found.push({
+            element: el,
+            label,
+            date: normalizeDate(label),
+          });
+        }
+      } catch {}
+    }
+
+    return found;
+  };
+
+  /*
+   * Guarda uma fotografia do estado atual antes de clicar.
+   */
+  const beforeState = await record();
+
+  /*
+   * Evita repetir exatamente o mesmo controle.
+   */
+  const attempted = new Set();
+
+  /*
+   * Exploração:
+   *
+   * 1. olha onde está;
+   * 2. tenta datas;
+   * 3. coleta horários daquela data;
+   * 4. continua procurando outras datas;
+   * 5. se não houver calendário, avança pela etapa de agendamento;
+   * 6. depois de cada ação, procura novamente.
+   */
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const state = await record();
+
+    /*
+     * Primeiro explora datas.
+     */
+    const dateControls = await findDateControls();
+
+    let dateClicked = false;
+
+    for (const item of dateControls) {
+      const key = `date:${item.label}`;
+
+      if (attempted.has(key)) {
+        continue;
+      }
+
+      attempted.add(key);
+
+      try {
+        await item.element.scrollIntoViewIfNeeded().catch(() => null);
+
+        await item.element.click({
+          timeout: Math.min(timeout, 8000),
+        }).catch(async () => {
+          await item.element.click({
+            timeout: Math.min(timeout, 8000),
+            force: true,
+          });
+        });
+
+        await page.waitForTimeout(700);
+
+        await record();
+
+        dateClicked = true;
+
+        /*
+         * Não retorna aqui.
+         *
+         * O objetivo é continuar explorando outras datas.
+         */
+      } catch {}
+    }
+
+    /*
+     * Se uma data foi clicada, dá outra rodada
+     * para encontrar os horários e outras datas.
+     */
+    if (dateClicked) {
+      continue;
+    }
+
+    /*
+     * Se não existe calendário/data evidente,
+     * procura o próximo passo do agendamento.
+     */
+    const controls = await findNavigationControls();
+
+    let progressed = false;
+
+    for (const item of controls) {
+      const key = `nav:${item.label}|${item.href}`;
+
+      if (attempted.has(key)) {
+        continue;
+      }
+
+      attempted.add(key);
+
+      try {
+        await item.element.scrollIntoViewIfNeeded().catch(() => null);
+
+        await item.element.click({
+          timeout: Math.min(timeout, 8000),
+        }).catch(async () => {
+          await item.element.click({
+            timeout: Math.min(timeout, 8000),
+            force: true,
+          });
+        });
+
+        await page.waitForTimeout(700);
+
+        await record();
+
+        progressed = true;
+        break;
+      } catch {}
+    }
+
+    if (!progressed) {
+      break;
+    }
+  }
+
+  /*
+   * Última leitura.
+   */
+  await record();
+
+  evidence.url = page.url();
+  evidence.title = await page.title().catch(() => "");
+
+  /*
+   * Mantém compatibilidade com o executor atual.
+   */
+  evidence.slots = Array.from(
+    new Set(
+      evidence.availability.dates.flatMap(
+        (item) => item.times || []
+      )
+    )
+  ).slice(0, 60);
+
+  evidence.dates = Array.from(
+    new Set(
+      evidence.availability.dates
+        .map((item) => item.date)
+        .filter(Boolean)
+    )
+  );
+
+  return evidence.slots || [];
+}
+
 async function runStep(page, step, task, evidence) {
   const timeout = step.timeout ?? 15000;
   const hints = step.hints ?? [];
@@ -564,6 +1138,38 @@ async function runStep(page, step, task, evidence) {
     }
 
     case "collect": {
+      // Disponibilidade NÃO significa procurar somente na tela atual.
+      // O site pode exigir:
+      // Agendar -> Serviço -> Data -> Horário
+      // ou qualquer outra sequência.
+
+      if (value === "slots") {
+        const slots = await collectAvailability(
+          page,
+          evidence,
+          timeout
+        );
+
+        if (slots.length) {
+          await sendLog(
+            task.id,
+            "info",
+            `${slots.length} horário(s) encontrado(s) após descoberta adaptativa`,
+            "collect"
+          );
+        } else {
+          await sendLog(
+            task.id,
+            "warn",
+            "Nenhum horário encontrado após explorar as etapas de disponibilidade",
+            "collect"
+          );
+        }
+
+        // O resultado final será tratado pelo executeTask.
+        return true;
+      }
+
       const text = (
         await page.locator("body").innerText().catch(() => "")
       ).slice(0, 8000);
@@ -571,14 +1177,6 @@ async function runStep(page, step, task, evidence) {
       evidence.url = page.url();
       evidence.title = await page.title().catch(() => "");
       evidence.text = text.slice(0, 2500);
-
-      const slots = Array.from(
-        text.matchAll(/\b([01]?\d|2[0-3]):([0-5]\d)\b/g)
-      ).map((m) => m[0]);
-
-      if (slots.length) {
-        evidence.slots = Array.from(new Set(slots)).slice(0, 60);
-      }
 
       const code = text.match(CODE_RX);
 
@@ -667,11 +1265,24 @@ export async function executeTask(task) {
     evidence.title = await page.title().catch(() => "");
 
     if (task.action === "availability") {
+      const slots = evidence.slots ?? [];
+
       await sendStatus(id, {
-        status: evidence.slots?.length ? "completed" : "needs_intervention",
+        status: slots.length ? "completed" : "needs_intervention",
         current_action: "horários coletados",
-        evidence,
-        result: { slots: evidence.slots ?? [] },
+        evidence: {
+          ...evidence,
+          slots,
+          available: slots.length > 0,
+          count: slots.length,
+        },
+        result: {
+          action: "availability",
+          available: slots.length > 0,
+          count: slots.length,
+          slots,
+          url: evidence.url ?? page.url(),
+        },
       });
       return;
     }
