@@ -207,11 +207,12 @@ export async function runDesignJob(
     } else {
       await step(admin, jobId, "researching", "Pesquisando referências reais nas fontes de design");
       const harvest = await gatherReferences(spec);
+      const verifiedReferences = harvest.refs.filter((reference) => reference.verified === true).length;
       await step(
         admin,
         jobId,
         "references",
-        `${harvest.refs.length} referências lidas · estilos: ${harvest.styleWords.join(", ")}`,
+        `${verifiedReferences} referência(s) verificadas e ${harvest.refs.length - verifiedReferences} pesquisa(s) específica(s) preparadas · estilos: ${harvest.styleWords.join(", ")}`,
       );
 
       await step(admin, jobId, "art_direction", "Montando direção de arte a partir das referências");
@@ -306,14 +307,16 @@ export async function runDesignJob(
     company_id: result.companyId,
     conversation_id: result.conversationId,
   } as DesignRunResult);
-  await step(
-    admin,
-    jobId,
-    "callback",
-    result.callback.delivered
+  const { data: stored } = await admin.from("design_jobs").select("progress").eq("id", jobId).maybeSingle();
+  const callbackProgress = Array.isArray(stored?.progress) ? stored.progress : [];
+  callbackProgress.push({
+    at: new Date().toISOString(),
+    stage: "callback",
+    message: result.callback.delivered
       ? "Entrega enviada ao n8n"
       : `Entrega disponível pela API; callback não confirmado: ${result.callback.error}`,
-  );
+  });
+  await admin.from("design_jobs").update({ progress: callbackProgress.slice(-40) as any }).eq("id", jobId);
   return result;
 }
 

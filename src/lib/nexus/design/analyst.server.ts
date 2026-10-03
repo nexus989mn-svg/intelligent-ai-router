@@ -45,27 +45,44 @@ function extractJson(text: string) {
 }
 
 function strings(value: unknown, limit: number) {
-  return Array.isArray(value)
-    ? value.map((item) => String(item).trim()).filter(Boolean).slice(0, limit)
-    : [];
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item).trim()).filter(Boolean).slice(0, limit);
+  }
+  if (typeof value === "string") {
+    return value
+      .split(/\n+|\s*[;•]\s*/)
+      .map((item) => item.replace(/^[-*\d.)\s]+/, "").trim())
+      .filter(Boolean)
+      .slice(0, limit);
+  }
+  return [];
 }
 
 function validPalette(value: unknown) {
-  return strings(value, 5).filter((entry) => /^#[0-9a-f]{6}$/i.test(entry));
+  const entries = strings(value, 8).flatMap((entry) => entry.match(/#[0-9a-f]{6}/gi) ?? []);
+  return [...new Set(entries.map((entry) => entry.toUpperCase()))].slice(0, 5);
+}
+
+function field(parsed: Record<string, unknown>, ...names: string[]) {
+  for (const name of names) {
+    const value = parsed[name];
+    if (value !== undefined && value !== null) return value;
+  }
+  return undefined;
 }
 
 function parseAnalysis(response: Extract<Awaited<ReturnType<typeof runGateway>>, { ok: true }>): NexusDesignAnalysis {
   const parsed = extractJson(response.text);
   return {
-    concept: String(parsed.concept ?? "").trim(),
-    composition: String(parsed.composition ?? "").trim(),
-    typography: String(parsed.typography ?? "").trim(),
-    paletteRationale: String(parsed.paletteRationale ?? "").trim(),
-    palette: validPalette(parsed.palette),
-    referenceApplications: strings(parsed.referenceApplications, 12),
-    visualDetails: strings(parsed.visualDetails, 12),
-    imagePrompt: String(parsed.imagePrompt ?? "").trim(),
-    avoid: strings(parsed.avoid, 12),
+    concept: String(field(parsed, "concept", "conceito") ?? "").trim(),
+    composition: String(field(parsed, "composition", "composicao", "composição") ?? "").trim(),
+    typography: String(field(parsed, "typography", "tipografia") ?? "").trim(),
+    paletteRationale: String(field(parsed, "paletteRationale", "palette_rationale", "justificativaPaleta", "justificativa_paleta") ?? "").trim(),
+    palette: validPalette(field(parsed, "palette", "paleta", "colors", "cores")),
+    referenceApplications: strings(field(parsed, "referenceApplications", "reference_applications", "aplicacoesReferencias", "aplicacoes_referencias"), 12),
+    visualDetails: strings(field(parsed, "visualDetails", "visual_details", "detalhesVisuais", "detalhes_visuais"), 12),
+    imagePrompt: String(field(parsed, "imagePrompt", "image_prompt", "promptImagem", "prompt_imagem") ?? "").trim(),
+    avoid: strings(field(parsed, "avoid", "evitar", "negative", "negativo"), 12),
     provider: response.provider_slug,
     model: response.model,
   };
@@ -79,15 +96,36 @@ function isSpecific(analysis: NexusDesignAnalysis, spec: DesignSpec) {
     ...analysis.visualDetails,
     analysis.imagePrompt,
   ].join(" ").toLowerCase();
-  const nicheTerms = spec.niche.toLowerCase().split(/\s+/).filter((term) => term.length > 3);
+  const requestedSignals = [spec.niche, spec.brand, ...spec.items.slice(0, 4), ...spec.copy.slice(0, 2)]
+    .filter((value): value is string => Boolean(value))
+    .flatMap((value) => value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/))
+    .filter((term) => term.length > 3);
+  const normalized = joined.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const concreteReferences = analysis.referenceApplications.filter((entry) => entry.length >= 24);
+  const concreteDetails = analysis.visualDetails.filter((entry) => entry.length >= 12);
   return Boolean(
-    analysis.concept &&
-    analysis.composition &&
-    analysis.imagePrompt &&
-    analysis.referenceApplications.length >= 3 &&
-    analysis.visualDetails.length >= 4 &&
-    nicheTerms.some((term) => joined.includes(term)),
+    analysis.concept.length >= 20 &&
+    analysis.composition.length >= 30 &&
+    analysis.typography.length >= 12 &&
+    analysis.imagePrompt.length >= 80 &&
+    analysis.palette.length >= 3 &&
+    concreteReferences.length >= 3 &&
+    concreteDetails.length >= 4 &&
+    requestedSignals.some((term) => normalized.includes(term)),
   );
+}
+
+function validationFeedback(analysis: NexusDesignAnalysis, spec: DesignSpec) {
+  const missing: string[] = [];
+  if (analysis.concept.length < 20) missing.push("conceito específico");
+  if (analysis.composition.length < 30) missing.push("composição executável");
+  if (analysis.typography.length < 12) missing.push("tipografia");
+  if (analysis.palette.length < 3) missing.push("3 a 5 cores hexadecimais");
+  if (analysis.referenceApplications.filter((entry) => entry.length >= 24).length < 3) missing.push("3 aplicações concretas das referências");
+  if (analysis.visualDetails.filter((entry) => entry.length >= 12).length < 4) missing.push("4 detalhes visuais específicos");
+  if (analysis.imagePrompt.length < 80) missing.push("prompt de imagem detalhado");
+  const expected = [spec.niche, spec.brand, ...spec.items.slice(0, 2)].filter(Boolean).join(", ");
+  return `Corrija estes campos: ${missing.join("; ") || "fidelidade ao pedido"}. Cite concretamente pelo menos um destes sinais do pedido: ${expected}.`;
 }
 
 export async function analyzeDesignWithNexus(
@@ -131,22 +169,28 @@ export async function analyzeDesignWithNexus(
     { role: "system" as const, content: "Você transforma pesquisa visual real em direção de arte específica, detalhada e executável." },
     { role: "user" as const, content: prompt },
   ];
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  let previousOutput = "";
+  let lastReason = "resposta vazia";
+  for (let attempt = 0; attempt < 3; attempt += 1) {
     const response = await runGateway(admin, {
       model: "nexus-auto",
-      messages: attempt === 0
-        ? messages
-        : [...messages, { role: "user" as const, content: "A resposta anterior ficou inválida ou genérica. Refaça o JSON com pelo menos 3 aplicações concretas das referências, 4 detalhes visuais específicos do nicho e uma paleta hexadecimal coerente." }],
+      messages: attempt === 0 ? messages : [
+        ...messages,
+        { role: "assistant" as const, content: previousOutput.slice(0, 8_000) },
+        { role: "user" as const, content: `A resposta anterior foi rejeitada. ${lastReason} Refaça somente o JSON completo, mantendo o que estava específico e corrigindo os campos indicados.` },
+      ],
       temperature: 0.35,
-      max_tokens: 1800,
+      max_tokens: 2400,
     });
     if (!response.ok) throw new Error(`A fila principal Nexus não conseguiu analisar o pedido: ${response.error}`);
+    previousOutput = response.text;
     try {
       const analysis = parseAnalysis(response);
       if (isSpecific(analysis, spec)) return analysis;
-    } catch {
-      // Uma única nova solicitação corretiva é permitida para saída inválida.
+      lastReason = validationFeedback(analysis, spec);
+    } catch (error) {
+      lastReason = `JSON inválido: ${error instanceof Error ? error.message : String(error)}.`;
     }
   }
-  throw new Error("A análise Nexus não aplicou as referências com detalhes suficientes; a criação foi interrompida para evitar uma arte genérica");
+  throw new Error(`A análise Nexus não ficou completa após 3 tentativas; a criação foi interrompida para evitar arte genérica. ${lastReason}`);
 }
