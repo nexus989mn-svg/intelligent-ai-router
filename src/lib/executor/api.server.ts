@@ -5,6 +5,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { buildPlan, requiredCustomerFields } from "./planner";
 import { CreateTaskInput, normalizePhone } from "./validation";
 import { TERMINAL_STATUSES, type ExecutorStatus, type TaskContext } from "./types";
+import { runBrowserTask } from "./browser-runner.server";
 
 const SHOTS_BUCKET = "executor-shots";
 export const MAX_CONCURRENCY_DEFAULT = 3;
@@ -258,19 +259,49 @@ export async function runInternal(taskId: string) {
     const { data: site } = task.website_id
       ? await supabaseAdmin.from("executor_websites").select("hints").eq("id", task.website_id).maybeSingle()
       : { data: null };
-    const { runInternalTask } = await import("./engine.server");
-    const outcome = await runInternalTask({
-      id: task.id,
-      action: task.action as never,
-      url: task.url,
-      service: task.service,
-      date: task.requested_date as string | null,
-      time: task.requested_time as string | null,
-      customer: (task.customer_data ?? {}) as Record<string, unknown>,
-      instructions: task.instructions,
-      hints: (site?.hints ?? {}) as Record<string, unknown>,
-      plan: (task.plan ?? []) as never,
-    });
+    const browserActions = ["book", "availability", "reschedule", "cancel"];
+    const useBrowser = browserActions.includes(String(task.action));
+
+    let outcome;
+
+    if (useBrowser) {
+      await log(
+        taskId,
+        "info",
+        `Executando tarefa interativa com Playwright (${task.action})`,
+        "browser_dispatch",
+      );
+
+      outcome = await runBrowserTask({
+        id: task.id,
+        plan: (task.plan ?? []) as never,
+        context: {
+          action: task.action as TaskContext["action"],
+          url: task.url,
+          service: task.service,
+          date: task.requested_date as string | null,
+          time: task.requested_time as string | null,
+          customer: (task.customer_data ?? {}) as Record<string, unknown>,
+          instructions: task.instructions,
+          hints: (site?.hints ?? {}) as Record<string, unknown>,
+        },
+      });
+    } else {
+      const { runInternalTask } = await import("./engine.server");
+
+      outcome = await runInternalTask({
+        id: task.id,
+        action: task.action as never,
+        url: task.url,
+        service: task.service,
+        date: task.requested_date as string | null,
+        time: task.requested_time as string | null,
+        customer: (task.customer_data ?? {}) as Record<string, unknown>,
+        instructions: task.instructions,
+        hints: (site?.hints ?? {}) as Record<string, unknown>,
+        plan: (task.plan ?? []) as never,
+      });
+    }
     await applyCallback(taskId, {
       status: outcome.status,
       current_action: outcome.current_action,
