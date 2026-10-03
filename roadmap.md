@@ -17,3 +17,4 @@
 - [x] Bloquear análise vaga e repetir somente uma saída inválida com instrução corretiva.
 - [x] Remover o bloqueio causado por páginas de referência que entregam apenas shell, preservando as buscas reais e distinguindo resultados não verificados.
 - [x] Impedir Pollinations no Designer profissional e continuar páginas restantes quando uma peça individual falhar.
+- [x] Corrigir a rejeição indevida da análise criativa, aceitar JSON equivalente em português/snake_case e preservar o estágio real após o callback.
