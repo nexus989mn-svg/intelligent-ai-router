@@ -633,7 +633,7 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
 
   const findContextualChoiceControls = async () => {
     const found = [];
-    const contextRx = /(escolh|selecione|selecione um|choose|select).{0,45}(servi|service|profission|professional|especialista|unidade|location|local)|(?:servi|service|profission|professional|especialista|unidade|location).{0,45}(escolh|selecione|choose|select)/i;
+    const contextRx = /(escolh|selecione|selecione um|choose|select).{0,45}(servi|service|profission|professional|especialista|barbeir|barber|prestador|provider|equipe|staff|unidade|location|local)|(?:servi|service|profission|professional|especialista|barbeir|barber|prestador|provider|equipe|staff|unidade|location).{0,45}(escolh|selecione|choose|select)/i;
     const unsafeRx = /(cancel|cancelar|excluir|delete|remover|logout|sair|voltar|back|fechar|close)/i;
 
     for (const scope of allFrames(page)) {
