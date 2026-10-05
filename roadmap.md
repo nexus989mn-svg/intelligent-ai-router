@@ -26,4 +26,4 @@
 - [x] Adicionar geração inteligente de testes por nicho/logo e tamanhos de vídeo na fila de mídia.
 - [x] Integrar o navegador gerenciado da Cloudflare ao próprio app, sem conta externa, para agendamentos e pesquisa visual.
 - [ ] Validar agendamento real, pesquisa visual e callback n8n após publicar, pois o navegador gerenciado só existe na publicação e não no preview local.
-- [ ] Corrigir indicador “não configurado” no Executor e Designer e validar o navegador publicado.
+- [ ] Ativar o navegador do Executor e Designer; bloqueado porque a hospedagem Lovable não provisiona o binding Cloudflare Browser Run declarado pelo projeto.

@@ -11,15 +11,6 @@ export default defineConfig({
     cloudflare: {
       nodeCompat: true,
       deployConfig: true,
-      // Lovable publishes Nitro's generated Wrangler config. Bind Browser Run
-      // here so both Executor and Designer receive BROWSER in production.
-      wrangler: {
-        compatibility_date: "2026-10-05",
-        compatibility_flags: ["nodejs_compat"],
-        browser: {
-          binding: "BROWSER",
-        },
-      },
     },
   },
   tanstackStart: {
