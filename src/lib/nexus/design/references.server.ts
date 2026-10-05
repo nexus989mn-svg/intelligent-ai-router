@@ -91,38 +91,50 @@ type RunnerReference = {
   bytes: number;
 };
 
-async function gatherWithRunner(spec: DesignSpec, topic: string): Promise<DesignReference[]> {
-  const runnerUrl = (process.env["NEXUS_RUNNER_URL"] ?? "").replace(/\/+$/, "");
-  const token = process.env["NEXUS_RUNNER_TOKEN"] ?? "";
-  if (!runnerUrl || !token) throw new Error("Pesquisa visual indisponível: Nexus Runner não configurado");
-  const response = await fetch(`${runnerUrl}/designer/research`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ query: topic, niche: spec.niche, kind: spec.kind }),
-  });
-  const payload = await response.json().catch(() => null) as { references?: RunnerReference[]; error?: string } | null;
-  if (!response.ok) throw new Error(payload?.error ?? `Pesquisa visual falhou: HTTP ${response.status}`);
-  const references = (payload?.references ?? [])
-    .filter((item) => item.imageData?.startsWith("data:image/") && item.bytes >= 12_000)
-    .map((item) => ({
-      source: item.source,
-      url: item.pageUrl,
-      title: item.title,
-      keywords: [spec.niche, spec.kind, item.title],
-      notes: [item.title],
-      verified: true,
-      imageUrl: item.imageUrl,
-      imageData: item.imageData,
-      mime: item.mime,
-    }));
-  if (references.length < 3) throw new Error(`Referências visuais reais insuficientes (${references.length}/3)`);
-  return references.slice(0, 6);
+async function gatherWithRunner(spec: DesignSpec, topic: string, jobId: string): Promise<DesignReference[]> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  await supabaseAdmin.from("design_jobs").update({
+    stage: "research_queued",
+    refs: [],
+    review_notes: { research_request: { query: topic, niche: spec.niche, kind: spec.kind } },
+  }).eq("id", jobId);
+
+  const started = Date.now();
+  while (Date.now() - started < 180_000) {
+    const { data: job } = await supabaseAdmin
+      .from("design_jobs")
+      .select("stage, refs, error")
+      .eq("id", jobId)
+      .maybeSingle();
+    if (job?.stage === "research_failed") throw new Error(job.error || "Pesquisa visual falhou no Executor");
+    if (job?.stage === "references" && Array.isArray(job.refs)) {
+      const payload = job.refs as unknown as RunnerReference[];
+      const references = payload
+        .filter((item) => item.imageUrl?.startsWith("http") && item.bytes >= 12_000)
+        .map((item) => ({
+          source: item.source,
+          url: item.pageUrl,
+          title: item.title,
+          keywords: [spec.niche, spec.kind, item.title],
+          notes: [item.title],
+          verified: true,
+          imageUrl: item.imageUrl,
+          mime: item.mime,
+        }));
+      if (references.length < 3) throw new Error(`Referências visuais reais insuficientes (${references.length}/3)`);
+      return references.slice(0, 6);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+  }
+  throw new Error("Pesquisa visual demorou além do limite no Executor");
+  /* c8 ignore next */
+  return [];
 }
 
 /** Pesquisa referências visuais reais no Nexus Runner antes de criar. */
-export async function gatherReferences(spec: DesignSpec): Promise<ReferenceHarvest> {
+export async function gatherReferences(spec: DesignSpec, jobId: string): Promise<ReferenceHarvest> {
   const { topic } = queriesFor(spec);
-  const refs = await gatherWithRunner(spec, topic);
+  const refs = await gatherWithRunner(spec, topic, jobId);
   const words = new Set<string>();
   const mood = new Set<string>();
   for (const reference of refs) {

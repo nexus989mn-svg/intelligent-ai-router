@@ -78,3 +78,37 @@ export async function researchVisualReferences(input) {
     await browser?.close().catch(() => {});
   }
 }
+
+/** Usa o mesmo canal pull do Executor para reivindicar pesquisas do Designer. */
+export function startVisualResearchPolling({ callbackUrl, token, logger }) {
+  const base = String(callbackUrl || "").replace(/\/+$/, "");
+  if (!base || !token) return;
+  let busy = false;
+  const request = async (pathname, body) => {
+    const response = await fetch(`${base}/api/public/v1/design/research/${pathname}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+    });
+    if (!response.ok) throw new Error(`designer_research_http_${response.status}`);
+    return response.json();
+  };
+  const tick = async () => {
+    if (busy) return;
+    const claimed = await request("claim", {});
+    const task = claimed?.task;
+    if (!task?.job_id) return;
+    busy = true;
+    try {
+      logger?.info?.(`designer: pesquisando referências para ${task.job_id}`);
+      const result = await researchVisualReferences(task);
+      await request("callback", { job_id: task.job_id, status: "completed", references: result.references });
+    } catch (error) {
+      await request("callback", { job_id: task.job_id, status: "failed", error: String(error?.message || error) }).catch(() => null);
+    } finally {
+      busy = false;
+    }
+  };
+  setInterval(() => { tick().catch(() => null); }, 5_000);
+  tick().catch(() => null);
+}
