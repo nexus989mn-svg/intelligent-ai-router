@@ -1,4 +1,4 @@
-import { launch, type Browser, type BrowserWorker } from "@cloudflare/playwright";
+import type { Browser, BrowserWorker } from "@cloudflare/playwright";
 
 type RuntimeEnvironment = Record<string, unknown>;
 
@@ -19,5 +19,6 @@ export function browserRunConfigured() {
 export async function openManagedBrowser(): Promise<Browser> {
   const binding = browserBinding();
   if (!binding) throw new Error("cloudflare_browser_binding_unavailable");
+  const { launch } = await import("@cloudflare/playwright");
   return await launch(binding, { keep_alive: 600_000 });
 }

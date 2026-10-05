@@ -542,9 +542,9 @@ export async function runnerHealth() {
   const configured = browserRunConfigured();
   return {
     configured,
-    online: configured,
+    online: false,
     mode: "cloudflare-browser-run" as const,
-    lastSeenAt: configured ? new Date().toISOString() : null,
+    lastSeenAt: null,
     version: configured ? { browser: "cloudflare-playwright", managed: true } : null,
   };
 }
