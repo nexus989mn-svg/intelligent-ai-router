@@ -1,26 +1,25 @@
-# Refinar o Designer Nexus
+# Corrigir a descoberta de datas e horários do Executor
 
 ## Objetivo
-Eliminar o aspecto genérico das artes gratuitas, mantendo texto exato, ausência de marca d’água e entrega pelo n8n.
+Fazer o Executor navegar pelo fluxo real de cada site antes de concluir se existem datas ou horários disponíveis.
 
-## Mudanças
-- Tornar a direção de arte específica ao pedido, usando nicho, tipo, observações, referências, conteúdo e número da página.
-- Criar composições distintas para cardápio, catálogo, logo, identidade visual, post e flyer, em vez de uma única grade reaproveitada.
-- Adicionar detalhes vetoriais próprios por nicho, hierarquia editorial, selos, divisores, preços, áreas de destaque e variações reais entre páginas.
-- Usar o campo de observações do cliente para influenciar a criação sem inventar textos ou informações.
-- Validar limites e legibilidade para impedir conteúdo cortado, sobreposto ou fora do formato solicitado.
-- Fazer a análise criativa pela fila principal Nexus e a base visual pela fila Nexus de imagens, sem chamar provedores individuais.
-- Repetir somente falhas transitórias da análise, preservar erros definitivos e impedir entrega quando a direção não aplicar referências concretas.
-- Remover cores extraídas do código das páginas; a paleta virá do pedido ou da análise visual da Nexus.
-- Fazer motivos, texturas e detalhes seguirem a análise Nexus, em vez de escolhas genéricas baseadas apenas no nome do nicho.
-- Validar conteúdo, legibilidade, ocupação, contraste, sobreposição e ausência de marca d’água antes de concluir cada peça.
-- Manter os vínculos de empresa, conversa e callback do n8n, sem cruzar tarefas ou entregas entre clientes.
+## Alterações
+- Ajustar a tarefa de disponibilidade para não falhar quando o botão inicial de agendamento tiver outro nome ou estiver dentro de um frame.
+- Fazer o runner explorar, com limite seguro, links e controles relacionados a agendamento, serviço, profissional, unidade, calendário, próxima etapa e horários.
+- Reavaliar a página e todos os frames após cada navegação, registrando o caminho percorrido e screenshots reais.
+- Diferenciar claramente:
+  - horários encontrados;
+  - área de disponibilidade encontrada, mas sem horários;
+  - área de disponibilidade não encontrada após exploração;
+  - CAPTCHA, login, MFA ou bloqueio;
+  - falha técnica do navegador.
+- Preservar fila, cancelamento, evidências, confirmação real de reservas e limite de tentativas.
 
 ## Validação
-- Gerar uma nova peça detalhada de barbearia com conteúdo literal.
-- Confirmar formato, dimensões, ausência de marca d’água e retorno do arquivo pela API.
-- Conferir visualmente a arte e corrigir qualquer aspecto ainda genérico antes de concluir.
-- Enviar uma tarefa real pelo mesmo formato usado no n8n, usando empresa por UUID, slug e nome, e conferir criação, execução e callback.
+- Corrigir os erros atuais de compilação.
+- Verificar o runner com uma página local de teste que exija várias etapas até chegar ao calendário e aos horários.
+- Confirmar abertura do Chromium, contexto, página, navegação, leitura do DOM, screenshot e fechamento do navegador.
+- Executar as verificações do projeto e revisar os erros mais recentes.
 
 ## Detalhes técnicos
-O compositor final preservará os textos literais sobre uma base visual gerada pelo roteador Nexus. A pesquisa continuará antes da criação; a análise transformará cada referência em decisões explícitas de composição, materiais, enquadramento e acabamento. O Executor resolverá a empresa apenas por identificador recebido, restringirá o site à mesma empresa e devolverá no callback os identificadores da tarefa, empresa e conversa.
+O Chromium continuará exclusivamente no Nexus Runner existente. O aplicativo apenas despacha tarefas e recebe logs, screenshots, evidências e o resultado final.
