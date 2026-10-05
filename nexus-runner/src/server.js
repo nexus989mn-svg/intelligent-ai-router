@@ -10,7 +10,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
 import { simpleGit } from "simple-git";
-import { researchVisualReferences } from "./visual-research.js";
+import { researchVisualReferences, startVisualResearchPolling } from "./visual-research.js";
 
 const PORT = Number(process.env.RUNNER_PORT || 8787);
 const TOKEN = process.env.NEXUS_RUNNER_TOKEN || "";
@@ -166,6 +166,7 @@ let executorMod = null;
 try {
   executorMod = await import("./executor.js");
   executorMod.startPolling(app.log);
+  startVisualResearchPolling({ callbackUrl: CALLBACK, token: TOKEN, logger: app.log });
   app.log.info("Nexus Executor (Playwright) ativo");
 } catch (e) {
   app.log.warn({ err: String(e) }, "Executor Playwright indisponível — instale 'playwright'");

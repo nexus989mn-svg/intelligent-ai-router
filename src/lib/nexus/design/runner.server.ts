@@ -234,7 +234,7 @@ export async function runDesignJob(
       await step(admin, jobId, "resumed", "Direção aprovada pelo operador — produzindo peças");
     } else {
       await step(admin, jobId, "researching", "Pesquisando referências reais nas fontes de design");
-      const harvest = await gatherReferences(spec);
+      const harvest = await gatherReferences(spec, jobId);
       visualReferences = harvest.refs;
       const verifiedReferences = harvest.refs.filter((reference) => reference.verified === true).length;
       await step(
