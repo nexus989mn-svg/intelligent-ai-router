@@ -39,6 +39,7 @@ interface DesignerLiveWorkspaceProps {
   job: DesignJob | null | undefined;
   assets: DesignAsset[];
   progress: ProgressEvent[];
+  runnerOnline: boolean;
 }
 
 const ACTIVE = new Set(["queued", "running", "review"]);
@@ -55,7 +56,7 @@ function stagePosition(stage: string) {
   return index < 0 ? 0 : index;
 }
 
-export function DesignerLiveWorkspace({ job, assets, progress }: DesignerLiveWorkspaceProps) {
+export function DesignerLiveWorkspace({ job, assets, progress, runnerOnline }: DesignerLiveWorkspaceProps) {
   const [expanded, setExpanded] = useState(false);
   const [assetIndex, setAssetIndex] = useState(0);
 
@@ -197,7 +198,7 @@ export function DesignerLiveWorkspace({ job, assets, progress }: DesignerLiveWor
           <span className="mx-auto grid size-12 place-items-center rounded-md border border-primary/40 bg-primary/10 text-primary">
             {active ? <Activity className="size-5 animate-pulse" /> : <Sparkles className="size-5" />}
           </span>
-          <p className="mt-3 text-sm font-medium">Executor Designer ativo</p>
+          <p className="mt-3 text-sm font-medium">Runner do Designer {runnerOnline ? "online" : "offline"}</p>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             {latest?.message ?? "Aguardando o próximo pedido da fila."}
           </p>
@@ -213,9 +214,9 @@ export function DesignerLiveWorkspace({ job, assets, progress }: DesignerLiveWor
     >
       <header className="flex min-h-12 items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="nx-pulse-dot size-2 shrink-0 rounded-full bg-success text-success" />
+          <span className={`size-2 shrink-0 rounded-full ${runnerOnline ? "nx-pulse-dot bg-success text-success" : "bg-destructive"}`} />
           <div className="min-w-0">
-            <p className="truncate text-xs font-medium">Executor Designer · ativo</p>
+            <p className="truncate text-xs font-medium">Runner do Designer · {runnerOnline ? "online" : "offline"}</p>
             <p className="truncate text-[10px] text-muted-foreground">{latest?.message ?? "Aguardando pedido"}</p>
           </div>
         </div>

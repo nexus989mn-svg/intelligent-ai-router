@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import {
   designCompanies, designCreateJob, designDeleteJob, designGenerateTest, designGetJob,
-  designListJobs, designProcessQueue, designRegeneratePage, designRunJob, designSaveDirection,
+  designListJobs, designProcessQueue, designRegeneratePage, designRunJob, designRunnerHealth, designSaveDirection,
 } from "@/lib/nexus/design/design.functions";
 import { DESIGN_KINDS } from "@/lib/nexus/design/brief";
 import { DesignerLiveWorkspace } from "./DesignerLiveWorkspace";
@@ -179,9 +179,15 @@ export function DesignStudioPanel() {
   const saveDirection = useServerFn(designSaveDirection);
   const regenerate = useServerFn(designRegeneratePage);
   const generateTest = useServerFn(designGenerateTest);
+  const fetchRunnerHealth = useServerFn(designRunnerHealth);
 
   const jobs = useQuery({ queryKey: ["design-jobs"], queryFn: () => listJobs(), refetchInterval: 8000 });
   const companies = useQuery({ queryKey: ["design-companies"], queryFn: () => companiesFn() });
+  const runnerHealth = useQuery({
+    queryKey: ["design-runner-health"],
+    queryFn: () => fetchRunnerHealth(),
+    refetchInterval: 20_000,
+  });
   const detail = useQuery({
     queryKey: ["design-job", selected],
     queryFn: () => getJob({ data: { id: String(selected) } }),
@@ -565,14 +571,14 @@ export function DesignStudioPanel() {
         <div className="space-y-3 text-xs">
           {!selected ? (
             <div className="space-y-3">
-              <DesignerLiveWorkspace job={null} assets={[]} progress={[]} />
+              <DesignerLiveWorkspace job={null} assets={[]} progress={[]} runnerOnline={runnerHealth.data?.online === true} />
               <p className="text-center text-muted-foreground">Escolha um pedido na fila para abrir o trabalho neste ambiente.</p>
             </div>
           ) : (
             <>
               {/* Executor Designer aberto durante toda a criação */}
               <div className="space-y-3">
-                <DesignerLiveWorkspace job={job} assets={assets} progress={progress} />
+                <DesignerLiveWorkspace job={job} assets={assets} progress={progress} runnerOnline={runnerHealth.data?.online === true} />
                 <div className="nx-card space-y-2 p-3">
                   <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
                     <span className={`rounded px-1.5 py-0.5 ${STATUS_STYLE[job?.status] ?? "bg-muted"}`}>{job?.status}</span>
