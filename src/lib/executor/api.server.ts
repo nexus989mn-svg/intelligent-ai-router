@@ -316,14 +316,12 @@ export async function tryDispatch(taskId: string) {
   const plan = Array.isArray(task.plan) ? task.plan : [];
   if (!url) {
     if (!requiresBrowser) return await runInternal(taskId);
-    const error = "runner_not_configured";
-    await applyCallback(taskId, {
-      status: "failed",
-      current_action: "runner de navegador não configurado",
-      evidence: { engine: "playwright", stepsCompleted: 0, stepsTotal: plan.length, failedStep: null, error },
-      error,
-    });
-    return { dispatched: false, reason: error };
+    await supabaseAdmin.from("executor_tasks").update({
+      current_action: "aguardando o Runner buscar a tarefa",
+      error: null,
+    }).eq("id", taskId);
+    await log(taskId, "info", "Tarefa mantida na fila para coleta pelo Runner", "queue");
+    return { dispatched: false, reason: "awaiting_runner_pull" };
   }
   if (!token) {
     const error = "runner_token_not_configured";
@@ -351,13 +349,13 @@ export async function tryDispatch(taskId: string) {
     return { dispatched: true };
   } catch (e) {
     const error = String((e as Error).message || e).slice(0, 1000);
-    await applyCallback(taskId, {
-      status: "failed",
-      current_action: "falha ao enviar tarefa ao runner",
-      evidence: { engine: "playwright", stepsCompleted: 0, stepsTotal: plan.length, failedStep: null, error },
-      error,
-    });
-    return { dispatched: false, reason: "runner_dispatch_failed" };
+    await supabaseAdmin.from("executor_tasks").update({
+      status: "queued",
+      current_action: "envio direto indisponível; aguardando coleta pelo Runner",
+      error: null,
+    }).eq("id", taskId);
+    await log(taskId, "warn", `Envio direto indisponível; tarefa preservada na fila: ${error}`, "queue");
+    return { dispatched: false, reason: "awaiting_runner_pull" };
   }
 }
 
@@ -553,11 +551,21 @@ export async function listTasks(params: { company_id?: string; status?: string; 
 
 export async function runnerHealth() {
   const { url, token } = runnerConfig();
-  if (!url || !token) return { configured: false, online: false, engine: "playwright-runner" as const };
-  try {
-    const res = await fetch(`${url}/healthz`, { headers: { Authorization: `Bearer ${token}` } });
-    return { configured: true, online: res.ok, version: res.ok ? await res.json().catch(() => null) : null };
-  } catch {
-    return { configured: true, online: false };
+  if (url && token) {
+    try {
+      const res = await fetch(`${url}/healthz`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) return { configured: true, online: true, mode: "direct" as const, version: await res.json().catch(() => null) };
+    } catch {
+      // O Runner também opera por pull; o heartbeat abaixo é a fonte alternativa.
+    }
   }
+  const { data } = await supabaseAdmin.from("settings").select("value, updated_at").eq("key", "executor_runner_heartbeat").maybeSingle();
+  const age = data?.updated_at ? Date.now() - new Date(data.updated_at).getTime() : Number.POSITIVE_INFINITY;
+  return {
+    configured: Boolean(token),
+    online: age < 30_000,
+    mode: "pull" as const,
+    lastSeenAt: data?.updated_at ?? null,
+    version: data?.value ?? null,
+  };
 }

@@ -41,7 +41,7 @@ O script:
 | Nome                    | Descrição                                                              |
 |-------------------------|------------------------------------------------------------------------|
 | `NEXUS_RUNNER_TOKEN`    | Token compartilhado; **mesmo valor** cadastrado no secret da Nexus.    |
-| `LOVABLE_CALLBACK_URL`  | `https://intelligent-ai-router.lovable.app` (base do backend Nexus).   |
+| `LOVABLE_CALLBACK_URL`  | `https://intelligent-ai-router.lovable.app` (base do backend Nexus). O Executor usa esta conexão de saída para heartbeat, fila e callbacks; `NEXUS_RUNNER_URL` não é obrigatório no site. |
 | `RUNNER_PORT`           | Porta local (default `8787`).                                          |
 | `WORKSPACES_DIR`        | Diretório onde ficam os projetos (default `/var/lib/nexus-runner`).    |
 

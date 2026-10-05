@@ -59,6 +59,20 @@ export async function handleExecutorRequest(request: Request, splat: string) {
       return json({ companies: await listCompanyDirectory() });
     }
 
+    // POST /heartbeat — confirma que o Runner de navegador está conectado.
+    if (parts[0] === "heartbeat" && method === "POST") {
+      if (!runner) return json({ error: "runner_token_required" }, 403);
+      const heartbeat = await body(request);
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { error } = await supabaseAdmin.from("settings").upsert({
+        key: "executor_runner_heartbeat",
+        value: heartbeat as never,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw new Error(error.message);
+      return json({ ok: true });
+    }
+
     // POST /claim  (runner pull)
     if (parts[0] === "claim" && method === "POST") {
       if (!runner) return json({ error: "runner_token_required" }, 403);
