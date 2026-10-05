@@ -1,11 +1,12 @@
 # Nexus Runner — imagem de produção (inclui Chromium do Playwright)
-FROM mcr.microsoft.com/playwright:v1.49.0-jammy
+FROM mcr.microsoft.com/playwright:v1.63.0-noble
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git ca-certificates curl python3 build-essential xvfb x11vnc \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 COPY package.json ./
 RUN npm install --omit=dev && npm cache clean --force
 COPY src ./src

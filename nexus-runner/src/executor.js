@@ -1201,8 +1201,15 @@ export async function executeTask(task) {
   if (active.has(id)) return;
   active.set(id, { cancel: false });
 
-  const evidence = { stepsTotal: (task.plan || []).length, stepsCompleted: 0 };
+  const evidence = {
+    engine: "playwright",
+    stepsTotal: (task.plan || []).length,
+    stepsCompleted: 0,
+    failedStep: null,
+  };
   let browser = null;
+  let context = null;
+  let page = null;
   try {
     await sendStatus(id, { status: "running", current_action: "abrindo navegador", live_url: LIVE_URL || undefined });
     await sendLog(id, "info", `Abrindo Chromium para ${task.url}`, "browser");
@@ -1211,12 +1218,12 @@ export async function executeTask(task) {
       headless: HEADLESS,
       args: ["--no-sandbox", "--disable-dev-shm-usage", "--start-maximized"],
     });
-    const context = await browser.newContext({
+    context = await browser.newContext({
       viewport: { width: 1280, height: 800 },
       locale: "pt-BR",
       timezoneId: "America/Sao_Paulo",
     });
-    const page = await context.newPage();
+    page = await context.newPage();
 
     for (const step of task.plan || []) {
       if (isCancelled(id)) throw new Error("cancelled_by_operator");
@@ -1267,14 +1274,24 @@ export async function executeTask(task) {
     if (task.action === "availability") {
       const slots = evidence.slots ?? [];
 
+      const areaFound = Boolean(
+        evidence.discovered_dates?.length ||
+        evidence.availability?.dates?.length ||
+        /hor[áa]rio|disponibilidade|availability|time slot/i.test(String(evidence.text || ""))
+      );
       await sendStatus(id, {
-        status: slots.length ? "completed" : "needs_intervention",
-        current_action: "horários coletados",
+        status: "completed",
+        current_action: slots.length
+          ? "horários coletados"
+          : areaFound
+            ? "nenhum horário disponível"
+            : "área de horários não encontrada",
         evidence: {
           ...evidence,
           slots,
           available: slots.length > 0,
           count: slots.length,
+          availabilityAreaFound: areaFound,
         },
         result: {
           action: "availability",
@@ -1282,6 +1299,7 @@ export async function executeTask(task) {
           count: slots.length,
           slots,
           url: evidence.url ?? page.url(),
+          reason: slots.length ? null : areaFound ? "no_availability" : "availability_area_not_found",
         },
       });
       return;
@@ -1310,13 +1328,17 @@ export async function executeTask(task) {
     }
   } catch (e) {
     const cancelled = /cancelled_by_operator/.test(String(e?.message));
+    const error = String(e?.message || e).slice(0, 1000);
+    evidence.error = error;
     await sendStatus(id, {
       status: cancelled ? "cancelled" : "failed",
       current_action: cancelled ? "cancelado" : "erro de execução",
       evidence,
-      error: String(e?.message || e).slice(0, 500),
+      error,
     });
   } finally {
+    await page?.close().catch(() => null);
+    await context?.close().catch(() => null);
     await browser?.close().catch(() => null);
     active.delete(id);
   }
