@@ -30,6 +30,16 @@ export const KEYLESS_PROVIDERS: Record<string, string> = {
 export const MEDIA_MODELS: MediaModel[] = [
   // ---------------- IMAGEM ----------------
   {
+    provider: "lovable-ai",
+    kind: "image",
+    model: "openai/gpt-image-2.5-sunburst",
+    label: "Nexus Professional Image",
+    quality: 0.99,
+    speed: 0.7,
+    free: true,
+    notes: "Modelo visual profissional acessado pela fila Nexus.",
+  },
+  {
     provider: "pollinations",
     kind: "image",
     model: "flux",

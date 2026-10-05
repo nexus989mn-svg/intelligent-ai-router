@@ -229,8 +229,10 @@ function composeBarberPoster(
   const foreground = contrast(background);
   const brand = spec.brand ?? spec.niche;
   const margin = width * 0.07;
-  const brandSize = width * (brand.length > 20 ? 0.068 : brand.length > 11 ? 0.088 : 0.105);
   const brandLines = wrap(brand, 9);
+  const longestBrandLine = Math.max(...brandLines.map((line) => line.length), 1);
+  const preferredBrandSize = width * (brand.length > 20 ? 0.068 : brand.length > 11 ? 0.088 : 0.105);
+  const brandSize = Math.min(preferredBrandSize, (width * 0.48) / (longestBrandLine * 0.64));
   brandLines.forEach((line) => checkTextFit(line, margin, height * 0.175, brandSize, width * 0.48, height * 0.335));
   if (height * 0.175 + (brandLines.length - 1) * brandSize * 0.88 + brandSize > height * 0.335) {
     throw new Error("O nome da marca não cabe na área de destaque da peça");
@@ -342,9 +344,12 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const bodySize = Math.max(17, Math.round(width * (contentWeight > 420 ? 0.019 : contentWeight > 240 ? 0.023 : 0.027)));
   const smallSize = Math.max(17, Math.round(width * 0.019));
   const brand = spec.brand ?? spec.niche;
-  const brandLines = wrap(brand, Math.max(10, Math.round(width / titleSize * (isBarber ? 9 : 13))));
-  brandLines.forEach((line) => checkTextFit(line, margin, height * (isBarber ? 0.18 : 0.17), titleSize, width * 0.55, height * 0.35));
-  if (height * 0.17 + (brandLines.length - 1) * titleSize * 0.95 + titleSize > height * 0.35) throw new Error("O nome da marca não cabe na arte");
+  let brandLines = wrap(brand, Math.max(10, Math.round(width / titleSize * (isBarber ? 9 : 13))));
+  const longestBrandLine = Math.max(...brandLines.map((line) => line.length), 1);
+  const fittedTitleSize = Math.min(titleSize, (width * 0.55) / (longestBrandLine * 0.64));
+  brandLines = wrap(brand, Math.max(10, Math.floor((width * 0.55) / (fittedTitleSize * 0.64))));
+  brandLines.forEach((line) => checkTextFit(line, margin, height * (isBarber ? 0.18 : 0.17), fittedTitleSize, width * 0.55, height * 0.35));
+  if (height * 0.17 + (brandLines.length - 1) * fittedTitleSize * 0.95 + fittedTitleSize > height * 0.35) throw new Error("O nome da marca não cabe na arte");
   const contentStart = Math.round(height * 0.44);
   const itemHeight = Math.round(bodySize * 1.4);
   const isListing = spec.kind === "menu" || spec.kind === "catalog";
@@ -417,7 +422,7 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
    ${baseImageData ? "" : ornamental}
    ${baseImageData ? "" : isBarber ? "" : motif(spec, direction, accent, foreground, width, height)}
   ${isBarber ? badge(page.label.toUpperCase(), margin, margin, accent, background, smallSize * 0.72) : ""}
-  ${textBlock(brandLines, margin, Math.round(height * (isBarber ? 0.18 : 0.17)), { size: titleSize, fill: foreground, weight: 800, line: Math.round(titleSize * 0.95), family: isBarber ? "Georgia, serif" : direction.titleFamily, label: spec.brand })}
+  ${textBlock(brandLines, margin, Math.round(height * (isBarber ? 0.18 : 0.17)), { size: fittedTitleSize, fill: foreground, weight: 800, line: Math.round(fittedTitleSize * 0.95), family: isBarber ? "Georgia, serif" : direction.titleFamily, label: spec.brand })}
   <rect x="${margin}" y="${Math.round(height * 0.365)}" width="${Math.round(width * 0.22)}" height="${Math.max(7, width * 0.01)}" fill="${accent}"/>
   ${copyMarkup}
   ${itemMarkup}

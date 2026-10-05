@@ -82,6 +82,14 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
       secret_name: `__KEYLESS_${slug.toUpperCase()}`,
     } as ProviderRow);
   }
+  if (process.env["LOVABLE_API_KEY"]) {
+    map.set("lovable-ai", {
+      slug: "lovable-ai",
+      base_url: "https://ai.gateway.lovable.dev/v1",
+      default_model: "openai/gpt-image-2.5-sunburst",
+      secret_name: "LOVABLE_API_KEY",
+    } as ProviderRow);
+  }
   return map;
 }
 

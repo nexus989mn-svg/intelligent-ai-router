@@ -98,7 +98,14 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
         if (!sync) {
           const { processDesignQueue } = await import("@/lib/nexus/design/runner.server");
           // dispara a fila; se já estiver cheia, o pedido aguarda a vez
-          void processDesignQueue(supabaseAdmin).catch(() => {});
+          void processDesignQueue(supabaseAdmin).catch(async (queueError) => {
+            const message = queueError instanceof Error ? queueError.message : String(queueError);
+            await supabaseAdmin
+              .from("design_jobs")
+              .update({ error: `Falha ao iniciar a fila: ${message}`.slice(0, 1000) })
+              .eq("id", job.id)
+              .eq("status", "queued");
+          });
           return json({
             job_id: job.id,
             status: "queued",
