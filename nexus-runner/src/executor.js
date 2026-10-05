@@ -2,7 +2,6 @@
 // Rodando na VPS junto ao Xvfb/VNC existente: o navegador é visível no viewer noVNC.
 // Sem lógica de IA: apenas executa o plano estruturado recebido do Nexus.
 import { chromium } from "playwright";
-import { fetch } from "undici";
 
 const CALLBACK = (process.env.LOVABLE_CALLBACK_URL || "").replace(/\/+$/, "");
 const TOKEN = process.env.NEXUS_RUNNER_TOKEN || "";
