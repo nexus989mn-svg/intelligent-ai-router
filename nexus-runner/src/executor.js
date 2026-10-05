@@ -548,6 +548,9 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
     "choose date",
     "ver agenda",
     "open calendar",
+    "escolher outra data",
+    "outra data",
+    "change date",
   ];
 
   const blockedHints = [
@@ -669,13 +672,16 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
 
     for (const scope of allFrames(page)) {
       try {
-        const locator = scope.locator(
-          "[data-date]," +
-          "[aria-current='date']," +
-          "[aria-selected]," +
-          "[role='gridcell']," +
-          "input[type='date']"
-        );
+        const bodyText = await scope.locator("body").innerText().catch(() => "");
+        const isDateStage = /(escolha|selecione|choose|select).{0,20}(a\s+)?data|toque.{0,20}data|calendar|calend[aá]rio/i.test(bodyText);
+        const locator = scope.locator([
+          "[data-date]",
+          "[aria-current='date']",
+          "[aria-selected]",
+          "[role='gridcell']",
+          "input[type='date']",
+          ...(isDateStage ? ["button"] : []),
+        ].join(","));
 
         const count = Math.min(
           await locator.count(),
@@ -700,7 +706,14 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
             .join(" ")
             .trim();
 
-          if (!label) continue;
+          if (!label || /voltar|back|outra data|change date/i.test(label)) continue;
+
+          const dateLike =
+            /\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b/.test(label) ||
+            /\b(?:seg|ter|qua|qui|sex|s[aá]b|dom|mon|tue|wed|thu|fri|sat|sun)\b[\s\n]*\d{1,2}\b/i.test(label) ||
+            Boolean(await el.getAttribute("data-date").catch(() => null));
+
+          if (isDateStage && !dateLike) continue;
 
           found.push({
             element: el,
@@ -759,6 +772,20 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
     }
   };
 
+  const waitForAvailabilityResponse = async () => {
+    const loadingRx = /(consultando|buscando|carregando|verificando|loading|checking).{0,35}(disponibilidade|hor[aá]rio|availability|time)/i;
+    const startedAt = Date.now();
+    let latest = await record();
+
+    while (loadingRx.test(latest.text) && Date.now() - startedAt < 15_000) {
+      await page.waitForTimeout(750);
+      latest = await record();
+      if (latest.hasTimes) break;
+    }
+
+    return latest;
+  };
+
   /*
    * Exploração:
    *
@@ -769,7 +796,8 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
    * 5. se não houver calendário, avança pela etapa de agendamento;
    * 6. depois de cada ação, procura novamente.
    */
-  for (let attempt = 0; attempt < 30; attempt++) {
+  const searchStartedAt = Date.now();
+  for (let attempt = 0; attempt < 40 && Date.now() - searchStartedAt < 90_000; attempt++) {
     const blocker = await detectBlocker(page);
     if (blocker) {
       evidence.blocker = blocker;
@@ -783,10 +811,13 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
     }
     visitedStates.add(currentState);
 
-    const state = await record();
+    let state = await waitForAvailabilityResponse();
     if (state.dates.length || state.times.length) {
       evidence.availabilityAreaFound = true;
     }
+
+    // Disponibilidade é uma consulta: ao encontrar horários, não clique neles.
+    if (state.hasTimes) break;
 
     /*
      * Primeiro explora datas.
@@ -821,17 +852,14 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
         }).catch(() => null);
         await page.waitForTimeout(700);
 
-        await record();
+        state = await waitForAvailabilityResponse();
         evidence.availabilityAreaFound = true;
         await recordProgress("date", item.label);
 
         dateClicked = true;
-
-        /*
-         * Não retorna aqui.
-         *
-         * O objetivo é continuar explorando outras datas.
-         */
+        // Os controles anteriores pertencem à tela antiga. Releia a interface
+        // antes de tentar outra data ou avançar para outro estágio.
+        break;
       } catch {}
     }
 
@@ -840,6 +868,7 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
      * para encontrar os horários e outras datas.
      */
     if (dateClicked) {
+      if (state.hasTimes) break;
       continue;
     }
 
@@ -885,7 +914,7 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
         }).catch(() => null);
         await page.waitForTimeout(700);
 
-        await record();
+        state = await waitForAvailabilityResponse();
 
         await recordProgress("navigation", item.label);
         progressed = true;
