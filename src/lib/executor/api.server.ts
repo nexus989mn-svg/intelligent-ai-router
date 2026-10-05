@@ -5,10 +5,10 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { buildPlan, requiredCustomerFields } from "./planner";
 import { CreateTaskInput, normalizePhone } from "./validation";
 import { TERMINAL_STATUSES, type ExecutorStatus, type TaskContext } from "./types";
-import { runBrowserTask } from "./browser-runner.server";
 
 const SHOTS_BUCKET = "executor-shots";
 export const MAX_CONCURRENCY_DEFAULT = 3;
+const MAX_TASK_ATTEMPTS = 3;
 
 export function runnerConfig() {
   return {
@@ -241,7 +241,7 @@ async function activeCount(companyId: string) {
   return count ?? 0;
 }
 
-/** Executa a tarefa no motor interno do Nexus (sem máquina externa). */
+/** Executa somente ações HTTP não interativas no motor interno do Nexus. */
 export async function runInternal(taskId: string) {
   const { data: task } = await supabaseAdmin.from("executor_tasks").select("*").eq("id", taskId).maybeSingle();
   if (!task) throw new Error("task_not_found");
@@ -259,49 +259,23 @@ export async function runInternal(taskId: string) {
     const { data: site } = task.website_id
       ? await supabaseAdmin.from("executor_websites").select("hints").eq("id", task.website_id).maybeSingle()
       : { data: null };
-    const browserActions = ["book", "availability", "reschedule", "cancel"];
-    const useBrowser = browserActions.includes(String(task.action));
-
-    let outcome;
-
-    if (useBrowser) {
-      await log(
-        taskId,
-        "info",
-        `Executando tarefa interativa com Playwright (${task.action})`,
-        "browser_dispatch",
-      );
-
-      outcome = await runBrowserTask({
-        id: task.id,
-        plan: (task.plan ?? []) as never,
-        context: {
-          action: task.action as TaskContext["action"],
-          url: task.url,
-          service: task.service,
-          date: task.requested_date as string | null,
-          time: task.requested_time as string | null,
-          customer: (task.customer_data ?? {}) as Record<string, unknown>,
-          instructions: task.instructions,
-          hints: (site?.hints ?? {}) as Record<string, unknown>,
-        },
-      });
-    } else {
-      const { runInternalTask } = await import("./engine.server");
-
-      outcome = await runInternalTask({
-        id: task.id,
-        action: task.action as never,
-        url: task.url,
-        service: task.service,
-        date: task.requested_date as string | null,
-        time: task.requested_time as string | null,
-        customer: (task.customer_data ?? {}) as Record<string, unknown>,
-        instructions: task.instructions,
-        hints: (site?.hints ?? {}) as Record<string, unknown>,
-        plan: (task.plan ?? []) as never,
-      });
+    if (["book", "availability", "reschedule", "cancel"].includes(String(task.action))) {
+      throw new Error("runner_browser_required");
     }
+
+    const { runInternalTask } = await import("./engine.server");
+    const outcome = await runInternalTask({
+      id: task.id,
+      action: task.action as never,
+      url: task.url,
+      service: task.service,
+      date: task.requested_date as string | null,
+      time: task.requested_time as string | null,
+      customer: (task.customer_data ?? {}) as Record<string, unknown>,
+      instructions: task.instructions,
+      hints: (site?.hints ?? {}) as Record<string, unknown>,
+      plan: (task.plan ?? []) as never,
+    });
     await applyCallback(taskId, {
       status: outcome.status,
       current_action: outcome.current_action,
@@ -319,8 +293,8 @@ export async function runInternal(taskId: string) {
 }
 
 /**
- * Despacha a tarefa. Preferência: runner externo quando configurado; caso
- * contrário (padrão) o motor interno do Nexus executa a tarefa na hora.
+ * Despacha tarefas interativas exclusivamente ao runner Chromium existente.
+ * O motor interno permanece apenas para ações HTTP não interativas.
  */
 export async function tryDispatch(taskId: string) {
   const { data: task } = await supabaseAdmin.from("executor_tasks").select("*").eq("id", taskId).maybeSingle();
@@ -338,7 +312,28 @@ export async function tryDispatch(taskId: string) {
   }
 
   const { url, token } = runnerConfig();
-  if (!url) return await runInternal(taskId);
+  const requiresBrowser = ["book", "availability", "reschedule", "cancel"].includes(String(task.action));
+  if (!url) {
+    if (!requiresBrowser) return await runInternal(taskId);
+    const error = "runner_not_configured";
+    await applyCallback(taskId, {
+      status: "failed",
+      current_action: "runner de navegador não configurado",
+      evidence: { engine: "playwright", stepsCompleted: 0, stepsTotal: (task.plan ?? []).length, failedStep: null, error },
+      error,
+    });
+    return { dispatched: false, reason: error };
+  }
+  if (!token) {
+    const error = "runner_token_not_configured";
+    await applyCallback(taskId, {
+      status: "failed",
+      current_action: "credencial do runner não configurada",
+      evidence: { engine: "playwright", stepsCompleted: 0, stepsTotal: (task.plan ?? []).length, failedStep: null, error },
+      error,
+    });
+    return { dispatched: false, reason: error };
+  }
 
   try {
     const res = await fetch(`${url}/executor/tasks`, {
@@ -354,8 +349,14 @@ export async function tryDispatch(taskId: string) {
     await log(taskId, "info", "Tarefa enviada ao runner", "dispatch");
     return { dispatched: true };
   } catch (e) {
-    await log(taskId, "warn", `Runner externo indisponível (${String((e as Error).message)}) — usando motor interno.`, "dispatch");
-    return await runInternal(taskId);
+    const error = String((e as Error).message || e).slice(0, 1000);
+    await applyCallback(taskId, {
+      status: "failed",
+      current_action: "falha ao enviar tarefa ao runner",
+      evidence: { engine: "playwright", stepsCompleted: 0, stepsTotal: (task.plan ?? []).length, failedStep: null, error },
+      error,
+    });
+    return { dispatched: false, reason: "runner_dispatch_failed" };
   }
 }
 
@@ -524,6 +525,10 @@ export async function cancelTask(taskId: string) {
 export async function retryTask(taskId: string) {
   const { data: task } = await supabaseAdmin.from("executor_tasks").select("*").eq("id", taskId).maybeSingle();
   if (!task) throw new Error("task_not_found");
+  if ((task.attempts ?? 0) >= MAX_TASK_ATTEMPTS) {
+    await log(taskId, "warn", `Limite de ${MAX_TASK_ATTEMPTS} tentativas atingido`, "retry");
+    throw new Error("retry_limit_reached");
+  }
   const { data: upd, error } = await supabaseAdmin
     .from("executor_tasks")
     .update({ status: "queued", error: null, completed_at: null, current_action: null })
@@ -547,7 +552,7 @@ export async function listTasks(params: { company_id?: string; status?: string; 
 
 export async function runnerHealth() {
   const { url, token } = runnerConfig();
-  if (!url) return { configured: true, online: true, engine: "internal" as const };
+  if (!url || !token) return { configured: false, online: false, engine: "playwright-runner" as const };
   try {
     const res = await fetch(`${url}/healthz`, { headers: { Authorization: `Bearer ${token}` } });
     return { configured: true, online: res.ok, version: res.ok ? await res.json().catch(() => null) : null };

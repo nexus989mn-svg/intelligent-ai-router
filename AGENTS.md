@@ -10,3 +10,5 @@
 <!-- LOVABLE:END -->
 
 Designer: use Nexus routing for creative analysis and image generation; the SVG layer only typesets literal client copy over the returned image and rejects overflow, because deterministic artwork must not replace art direction or silently crop requested content.
+
+Executor: interactive browser tasks run only in the existing Nexus Runner container whose Playwright package exactly matches its Chromium image; the web runtime never launches a native browser.
