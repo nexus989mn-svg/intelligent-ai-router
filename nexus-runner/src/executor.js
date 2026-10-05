@@ -777,7 +777,7 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
     const startedAt = Date.now();
     let latest = await record();
 
-    while (loadingRx.test(latest.text) && Date.now() - startedAt < 15_000) {
+    while (loadingRx.test(latest.text) && Date.now() - startedAt < 30_000) {
       await page.waitForTimeout(750);
       latest = await record();
       if (latest.hasTimes) break;
@@ -818,6 +818,25 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
 
     // Disponibilidade é uma consulta: ao encontrar horários, não clique neles.
     if (state.hasTimes) break;
+
+    const onTimeStage = /(escolha|selecione|choose|select).{0,20}(o\s+)?hor[aá]rio|consultando disponibilidade|checking availability/i.test(state.text);
+    if (onTimeStage && Array.isArray(evidence.discovered_dates) && evidence.discovered_dates.length) {
+      const returnControl = await resolveVisible(page, [
+        "Escolher outra data",
+        "Outra data",
+        "Change date",
+        "Voltar",
+        "Back",
+      ]);
+      if (returnControl?.element) {
+        await returnControl.element.click({ timeout: Math.min(timeout, 8000) }).catch(async () => {
+          await returnControl.element.click({ timeout: Math.min(timeout, 8000), force: true });
+        });
+        await page.waitForTimeout(500);
+        await recordProgress("return_to_dates", "tentar próxima data");
+        continue;
+      }
+    }
 
     /*
      * Primeiro explora datas.
