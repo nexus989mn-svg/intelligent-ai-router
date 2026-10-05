@@ -74,15 +74,15 @@ function field(parsed: Record<string, unknown>, ...names: string[]) {
 function parseAnalysis(response: Extract<Awaited<ReturnType<typeof runGateway>>, { ok: true }>): NexusDesignAnalysis {
   const parsed = extractJson(response.text);
   return {
-    concept: String(field(parsed, "concept", "conceito") ?? "").trim(),
-    composition: String(field(parsed, "composition", "composicao", "composição") ?? "").trim(),
-    typography: String(field(parsed, "typography", "tipografia") ?? "").trim(),
-    paletteRationale: String(field(parsed, "paletteRationale", "palette_rationale", "justificativaPaleta", "justificativa_paleta") ?? "").trim(),
-    palette: validPalette(field(parsed, "palette", "paleta", "colors", "cores")),
-    referenceApplications: strings(field(parsed, "referenceApplications", "reference_applications", "aplicacoesReferencias", "aplicacoes_referencias"), 12),
-    visualDetails: strings(field(parsed, "visualDetails", "visual_details", "detalhesVisuais", "detalhes_visuais"), 12),
-    imagePrompt: String(field(parsed, "imagePrompt", "image_prompt", "promptImagem", "prompt_imagem") ?? "").trim(),
-    avoid: strings(field(parsed, "avoid", "evitar", "negative", "negativo"), 12),
+    concept: String(field(parsed, "concept", "conceito", "c") ?? "").trim(),
+    composition: String(field(parsed, "composition", "composicao", "composição", "o") ?? "").trim(),
+    typography: String(field(parsed, "typography", "tipografia", "t") ?? "").trim(),
+    paletteRationale: String(field(parsed, "paletteRationale", "palette_rationale", "justificativaPaleta", "justificativa_paleta", "h") ?? "").trim(),
+    palette: validPalette(field(parsed, "palette", "paleta", "colors", "cores", "p")),
+    referenceApplications: strings(field(parsed, "referenceApplications", "reference_applications", "aplicacoesReferencias", "aplicacoes_referencias", "r"), 12),
+    visualDetails: strings(field(parsed, "visualDetails", "visual_details", "detalhesVisuais", "detalhes_visuais", "d"), 12),
+    imagePrompt: String(field(parsed, "imagePrompt", "image_prompt", "promptImagem", "prompt_imagem", "i") ?? "").trim(),
+    avoid: strings(field(parsed, "avoid", "evitar", "negative", "negativo", "a"), 12),
     provider: response.provider_slug,
     model: response.model,
   };
@@ -157,7 +157,9 @@ export async function analyzeDesignWithNexus(
     "Referências com verified=false são consultas reais preparadas para o pedido, mas o conteúdo visual não pôde ser lido pelo servidor. Use os termos específicos da consulta, sem afirmar que viu uma imagem.",
     "O conteúdo obrigatório deve permanecer exatamente como recebido. Não invente textos, ofertas, preços, produtos, contatos ou dados.",
     "A imagem-base será criada sem texto; todo texto obrigatório será diagramado depois com fidelidade literal.",
-    "Responda somente JSON válido com: concept, composition, typography, paletteRationale, palette (array com 3 a 5 cores em hexadecimal), referenceApplications (array), visualDetails (array), imagePrompt e avoid (array).",
+    "Responda somente um objeto JSON compacto e completo, em uma linha, sem markdown nem comentários.",
+    "Use exatamente estas chaves curtas: c=conceito, o=composição, t=tipografia, h=justificativa da paleta, p=paleta, r=aplicações das referências, d=detalhes visuais, i=prompt da imagem, a=itens a evitar.",
+    "Limites obrigatórios: c até 120 caracteres; o até 180; t até 100; h até 100; p com 3 a 5 cores hexadecimais; r com exatamente 3 itens de 40 a 110 caracteres; d com exatamente 4 itens de 20 a 80 caracteres; i entre 120 e 350 caracteres; a com até 6 itens de até 35 caracteres. A resposta inteira deve ficar abaixo de 950 tokens.",
     `TIPO E NICHO: ${spec.kind} / ${spec.niche}`,
     `CONTEÚDO OBRIGATÓRIO: ${JSON.stringify(mandatory)}`,
     `ESTILOS ENCONTRADOS: ${harvest.styleWords.join(", ")}`,
@@ -169,21 +171,18 @@ export async function analyzeDesignWithNexus(
     { role: "system" as const, content: "Você transforma pesquisa visual real em direção de arte específica, detalhada e executável." },
     { role: "user" as const, content: prompt },
   ];
-  let previousOutput = "";
   let lastReason = "resposta vazia";
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const response = await runGateway(admin, {
       model: "nexus-auto",
       messages: attempt === 0 ? messages : [
         ...messages,
-        { role: "assistant" as const, content: previousOutput.slice(0, 8_000) },
-        { role: "user" as const, content: `A resposta anterior foi rejeitada. ${lastReason} Refaça somente o JSON completo, mantendo o que estava específico e corrigindo os campos indicados.` },
+        { role: "user" as const, content: `A tentativa anterior foi rejeitada e não será reenviada porque pode estar truncada. ${lastReason} Gere novamente o objeto JSON completo, compacto e dentro dos limites informados.` },
       ],
-      temperature: 0.35,
-      max_tokens: 2400,
+      temperature: 0.2,
+      max_tokens: 1000,
     });
     if (!response.ok) throw new Error(`A fila principal Nexus não conseguiu analisar o pedido: ${response.error}`);
-    previousOutput = response.text;
     try {
       const analysis = parseAnalysis(response);
       if (isSpecific(analysis, spec)) return analysis;

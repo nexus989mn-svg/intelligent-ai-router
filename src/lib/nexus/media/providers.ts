@@ -318,6 +318,7 @@ async function openaiImages(
       prompt: input.prompt,
       n: 1,
       size: `${input.width ?? 1024}x${input.height ?? 1024}`,
+      ...(model === "openai/gpt-image-2.5-sunburst" ? { quality: "high" } : {}),
     }),
   });
   return readBinaryOrJson(res, (json) => {
@@ -375,6 +376,9 @@ export async function callMedia(
     return { ok: false, status: 0, errorCode: "auth", message: `Segredo ${row.secret_name} ausente` };
 
   try {
+    if (m.provider === "lovable-ai" && m.kind === "image") {
+      return await openaiImages(key, base || "https://ai.gateway.lovable.dev/v1", m.model, input);
+    }
     if (m.provider === "cloudflare") {
       if (m.kind === "image")
         return await cloudflareRun(key, m.model, {
