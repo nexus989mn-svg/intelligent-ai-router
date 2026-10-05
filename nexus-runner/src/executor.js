@@ -233,7 +233,7 @@ const CODE_RX = /(?:protocolo|c[óo]digo|code|reserva|booking)[^\w]{0,12}([A-Z0-
 // Procura primeiro onde está, depois avança pelas etapas de agendamento,
 // procurando novamente após cada ação.
 
-async function collectAvailability(page, evidence, timeout = 15000) {
+async function collectAvailability(page, evidence, taskId, timeout = 15000) {
   /*
    * Descoberta adaptativa de disponibilidade.
    *
@@ -522,6 +522,25 @@ async function collectAvailability(page, evidence, timeout = 15000) {
     "available times",
     "time slots",
     "appointment time",
+    "serviço",
+    "servicos",
+    "service",
+    "procedimento",
+    "especialidade",
+    "profissional",
+    "professional",
+    "especialista",
+    "unidade",
+    "local",
+    "location",
+    "calendário",
+    "calendario",
+    "calendar",
+    "selecionar data",
+    "escolher data",
+    "choose date",
+    "ver agenda",
+    "open calendar",
   ];
 
   const blockedHints = [
@@ -659,11 +678,46 @@ async function collectAvailability(page, evidence, timeout = 15000) {
    * Guarda uma fotografia do estado atual antes de clicar.
    */
   const beforeState = await record();
+  evidence.availabilityAreaFound = Boolean(
+    beforeState.dates.length || beforeState.times.length
+  );
 
   /*
    * Evita repetir exatamente o mesmo controle.
    */
   const attempted = new Set();
+  const visitedStates = new Set();
+  const navigationTrail = [];
+  let screenshotsTaken = 0;
+
+  const stateKey = async () => {
+    const text = await page.locator("body").innerText().catch(() => "");
+    return `${page.url()}|${text.replace(/\s+/g, " ").slice(0, 500)}`;
+  };
+
+  const recordProgress = async (kind, label) => {
+    const entry = {
+      kind,
+      label: String(label).slice(0, 180),
+      url: page.url(),
+    };
+    navigationTrail.push(entry);
+    evidence.navigationTrail = navigationTrail.slice(-40);
+    await sendLog(
+      taskId,
+      "info",
+      `Explorando disponibilidade: ${entry.label}`,
+      "availability_navigation",
+      entry
+    );
+    if (screenshotsTaken < 8) {
+      const shot = await page.screenshot({ type: "png" }).catch(() => null);
+      if (shot) {
+        screenshotsTaken += 1;
+        await sendShot(taskId, `availability-${screenshotsTaken}`, shot);
+      }
+    }
+  };
 
   /*
    * Exploração:
@@ -676,7 +730,23 @@ async function collectAvailability(page, evidence, timeout = 15000) {
    * 6. depois de cada ação, procura novamente.
    */
   for (let attempt = 0; attempt < 30; attempt++) {
+    const blocker = await detectBlocker(page);
+    if (blocker) {
+      evidence.blocker = blocker;
+      evidence.availabilitySearchStopped = "site_intervention_required";
+      break;
+    }
+
+    const currentState = await stateKey();
+    if (visitedStates.has(currentState) && attempt > 0) {
+      evidence.repeatedState = true;
+    }
+    visitedStates.add(currentState);
+
     const state = await record();
+    if (state.dates.length || state.times.length) {
+      evidence.availabilityAreaFound = true;
+    }
 
     /*
      * Primeiro explora datas.
@@ -709,6 +779,8 @@ async function collectAvailability(page, evidence, timeout = 15000) {
         await page.waitForTimeout(700);
 
         await record();
+        evidence.availabilityAreaFound = true;
+        await recordProgress("date", item.label);
 
         dateClicked = true;
 
@@ -733,6 +805,9 @@ async function collectAvailability(page, evidence, timeout = 15000) {
      * procura o próximo passo do agendamento.
      */
     const controls = await findNavigationControls();
+    if (controls.length) {
+      evidence.availabilityAreaFound = true;
+    }
 
     let progressed = false;
 
@@ -761,6 +836,7 @@ async function collectAvailability(page, evidence, timeout = 15000) {
 
         await record();
 
+        await recordProgress("navigation", item.label);
         progressed = true;
         break;
       } catch {}
@@ -797,6 +873,19 @@ async function collectAvailability(page, evidence, timeout = 15000) {
         .filter(Boolean)
     )
   );
+
+  evidence.availabilityAreaFound = Boolean(
+    evidence.availabilityAreaFound ||
+    evidence.dates.length ||
+    evidence.slots.length
+  );
+  evidence.availabilitySearch = {
+    controlsTried: attempted.size,
+    statesVisited: visitedStates.size,
+    screenshotsTaken,
+    initialDates: beforeState.dates,
+    initialTimes: beforeState.times,
+  };
 
   return evidence.slots || [];
 }
@@ -1147,6 +1236,7 @@ async function runStep(page, step, task, evidence) {
         const slots = await collectAvailability(
           page,
           evidence,
+          task.id,
           timeout
         );
 
@@ -1273,14 +1363,26 @@ export async function executeTask(task) {
 
     if (task.action === "availability") {
       const slots = evidence.slots ?? [];
+      const blocker = evidence.blocker || await detectBlocker(page);
+
+      if (blocker) {
+        await sendStatus(id, {
+          status: "needs_intervention",
+          current_action: `bloqueio: ${blocker}`,
+          evidence: { ...evidence, blocker },
+          error: `blocked_by_${blocker}`,
+        });
+        return;
+      }
 
       const areaFound = Boolean(
+        evidence.availabilityAreaFound ||
         evidence.discovered_dates?.length ||
         evidence.availability?.dates?.length ||
         /hor[áa]rio|disponibilidade|availability|time slot/i.test(String(evidence.text || ""))
       );
       await sendStatus(id, {
-        status: "completed",
+        status: areaFound ? "completed" : "failed",
         current_action: slots.length
           ? "horários coletados"
           : areaFound
@@ -1301,6 +1403,7 @@ export async function executeTask(task) {
           url: evidence.url ?? page.url(),
           reason: slots.length ? null : areaFound ? "no_availability" : "availability_area_not_found",
         },
+        error: areaFound ? null : "availability_area_not_found",
       });
       return;
     }
