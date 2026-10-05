@@ -20,4 +20,4 @@
 - [x] Corrigir a rejeição indevida da análise criativa, aceitar JSON equivalente em português/snake_case e preservar o estágio real após o callback.
 - [x] Isolar o Chromium no Nexus Runner existente, remover o fallback incompatível do site e limitar retries técnicos.
 - [x] Fazer a disponibilidade explorar links, serviços, profissionais, unidades, calendários e frames antes de concluir o resultado.
-- [ ] Corrigir a análise compacta do Designer, usar a imagem profissional na fila Nexus e validar criação e entrega completas.
+- [x] Corrigir a análise compacta do Designer, usar a imagem profissional na fila Nexus e validar criação e entrega completas.
