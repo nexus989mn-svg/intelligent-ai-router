@@ -25,6 +25,15 @@ export const designListJobs = createServerFn({ method: "GET" })
     return data ?? [];
   });
 
+export const designRunnerHealth = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { runnerHealth } = await import("@/lib/executor/api.server");
+    const health = await runnerHealth();
+    return { ...health, capability: "visual-research" as const };
+  });
+
 export const designGetJob = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { id: string }) => ({ id: String(d.id) }))
