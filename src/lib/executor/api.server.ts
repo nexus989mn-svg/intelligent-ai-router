@@ -1,6 +1,5 @@
 // Nexus Executor — lógica de servidor (server-only).
-// Cria/gerencia tarefas, valida multiempresa, despacha para o runner no VPS
-// e aceita callbacks do runner (status, logs, screenshots).
+// Cria/gerencia tarefas, valida multiempresa e despacha para o navegador gerenciado.
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { buildPlan, requiredCustomerFields } from "./planner";
 import { CreateTaskInput, normalizePhone } from "./validation";
@@ -311,52 +310,41 @@ export async function tryDispatch(taskId: string) {
     return { dispatched: false, reason: "concurrency_limit" };
   }
 
-  const { url, token } = runnerConfig();
   const requiresBrowser = ["book", "availability", "reschedule", "cancel"].includes(String(task.action));
   const plan = Array.isArray(task.plan) ? task.plan : [];
-  if (!url) {
-    if (!requiresBrowser) return await runInternal(taskId);
+  if (requiresBrowser) {
+    const { browserRunConfigured } = await import("@/lib/browser/cloudflare.server");
+    if (!browserRunConfigured()) {
+      await supabaseAdmin.from("executor_tasks").update({
+        current_action: "aguardando navegador gerenciado",
+        error: null,
+      }).eq("id", taskId);
+      await log(taskId, "info", "Tarefa preservada na fila até o navegador gerenciado estar disponível", "queue");
+      return { dispatched: false, reason: "managed_browser_unavailable" };
+    }
     await supabaseAdmin.from("executor_tasks").update({
-      current_action: "aguardando o Runner buscar a tarefa",
+      status: "starting",
+      started_at: new Date().toISOString(),
+      attempts: (task.attempts ?? 0) + 1,
+      current_action: "iniciando navegador gerenciado",
       error: null,
     }).eq("id", taskId);
-    await log(taskId, "info", "Tarefa mantida na fila para coleta pelo Runner", "queue");
-    return { dispatched: false, reason: "awaiting_runner_pull" };
+    try {
+      const { executeManagedTask } = await import("./managed-runner.server");
+      await executeManagedTask(task);
+      return { dispatched: true, engine: "cloudflare-browser-run" };
+    } catch (e) {
+      const error = String((e as Error).message || e).slice(0, 1000);
+      await applyCallback(taskId, {
+        status: "failed",
+        current_action: "falha no navegador gerenciado",
+        evidence: { engine: "cloudflare-browser-run", stepsCompleted: 0, stepsTotal: plan.length, failedStep: null, error },
+        error,
+      });
+      return { dispatched: false, reason: error };
+    }
   }
-  if (!token) {
-    const error = "runner_token_not_configured";
-    await applyCallback(taskId, {
-      status: "failed",
-      current_action: "credencial do runner não configurada",
-      evidence: { engine: "playwright", stepsCompleted: 0, stepsTotal: plan.length, failedStep: null, error },
-      error,
-    });
-    return { dispatched: false, reason: error };
-  }
-
-  try {
-    const res = await fetch(`${url}/executor/tasks`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ task }),
-    });
-    if (!res.ok) throw new Error(`runner ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    await supabaseAdmin
-      .from("executor_tasks")
-      .update({ status: "starting", started_at: new Date().toISOString(), attempts: (task.attempts ?? 0) + 1 })
-      .eq("id", taskId);
-    await log(taskId, "info", "Tarefa enviada ao runner", "dispatch");
-    return { dispatched: true };
-  } catch (e) {
-    const error = String((e as Error).message || e).slice(0, 1000);
-    await supabaseAdmin.from("executor_tasks").update({
-      status: "queued",
-      current_action: "envio direto indisponível; aguardando coleta pelo Runner",
-      error: null,
-    }).eq("id", taskId);
-    await log(taskId, "warn", `Envio direto indisponível; tarefa preservada na fila: ${error}`, "queue");
-    return { dispatched: false, reason: "awaiting_runner_pull" };
-  }
+  return await runInternal(taskId);
 }
 
 
@@ -550,22 +538,13 @@ export async function listTasks(params: { company_id?: string; status?: string; 
 }
 
 export async function runnerHealth() {
-  const { url, token } = runnerConfig();
-  if (url && token) {
-    try {
-      const res = await fetch(`${url}/healthz`, { headers: { Authorization: `Bearer ${token}` } });
-      if (res.ok) return { configured: true, online: true, mode: "direct" as const, version: await res.json().catch(() => null) };
-    } catch {
-      // O Runner também opera por pull; o heartbeat abaixo é a fonte alternativa.
-    }
-  }
-  const { data } = await supabaseAdmin.from("settings").select("value, updated_at").eq("key", "executor_runner_heartbeat").maybeSingle();
-  const age = data?.updated_at ? Date.now() - new Date(data.updated_at).getTime() : Number.POSITIVE_INFINITY;
+  const { browserRunConfigured } = await import("@/lib/browser/cloudflare.server");
+  const configured = browserRunConfigured();
   return {
-    configured: Boolean(token),
-    online: age < 30_000,
-    mode: "pull" as const,
-    lastSeenAt: data?.updated_at ?? null,
-    version: data?.value ?? null,
+    configured,
+    online: configured,
+    mode: "cloudflare-browser-run" as const,
+    lastSeenAt: configured ? new Date().toISOString() : null,
+    version: configured ? { browser: "cloudflare-playwright", managed: true } : null,
   };
 }

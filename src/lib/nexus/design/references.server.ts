@@ -92,6 +92,22 @@ type RunnerReference = {
 };
 
 async function gatherWithRunner(spec: DesignSpec, topic: string, jobId: string): Promise<DesignReference[]> {
+  const { browserRunConfigured } = await import("@/lib/browser/cloudflare.server");
+  if (browserRunConfigured()) {
+    const { researchWithManagedBrowser } = await import("./cloudflare-research.server");
+    const references = await researchWithManagedBrowser({ query: topic, niche: spec.niche, kind: spec.kind });
+    return references.map((item) => ({
+      source: item.source,
+      url: item.pageUrl,
+      title: item.title,
+      keywords: [spec.niche, spec.kind, item.title],
+      notes: [item.title],
+      verified: true,
+      imageUrl: item.imageUrl,
+      imageData: item.imageData,
+      mime: item.mime,
+    }));
+  }
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   await supabaseAdmin.from("design_jobs").update({
     stage: "research_queued",
@@ -126,12 +142,12 @@ async function gatherWithRunner(spec: DesignSpec, topic: string, jobId: string):
     }
     await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
-  throw new Error("Pesquisa visual demorou além do limite no Executor");
+  throw new Error("Pesquisa visual demorou além do limite no navegador gerenciado");
   /* c8 ignore next */
   return [];
 }
 
-/** Pesquisa referências visuais reais no Nexus Runner antes de criar. */
+/** Pesquisa referências visuais reais no navegador gerenciado antes de criar. */
 export async function gatherReferences(spec: DesignSpec, jobId: string): Promise<ReferenceHarvest> {
   const { topic } = queriesFor(spec);
   const refs = await gatherWithRunner(spec, topic, jobId);

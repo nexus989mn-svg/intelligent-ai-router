@@ -15,6 +15,6 @@ Designer analysis responses must stay compact and bounded so free-tier Nexus pro
 
 Designer reference research runs in the existing Nexus Runner with Playwright; only verified visual pixels may guide multimodal analysis and generation, because search-page text is not visual evidence.
 
-Executor: interactive browser tasks run only in the existing Nexus Runner container whose Playwright package exactly matches its Chromium image; the web runtime never launches a native browser.
+Executor: interactive browser tasks use the Cloudflare Browser Run binding with @cloudflare/playwright; never launch or bundle a local Chromium binary.
 
-Executor connectivity: the existing Nexus Runner pulls scheduling and Designer research work through LOVABLE_CALLBACK_URL and emits a heartbeat; direct NEXUS_RUNNER_URL dispatch is optional and must never fail a queued browser task.
+Executor and Designer reuse one managed Browser Run integration; each task gets an isolated browser context, closes it in finally, and persists only verified evidence.
