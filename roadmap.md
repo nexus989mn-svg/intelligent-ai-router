@@ -24,5 +24,6 @@
 - [x] Exigir referências visuais reais coletadas pelo Runner e analisadas pela Nexus antes de qualquer criação.
 - [x] Revisar visualmente cada imagem gerada, com uma correção controlada e bloqueio de entrega genérica.
 - [x] Adicionar geração inteligente de testes por nicho/logo e tamanhos de vídeo na fila de mídia.
-- [x] Integrar o navegador gerenciado da Cloudflare ao próprio app, sem conta externa, para agendamentos e pesquisa visual.
-- [ ] Validar agendamento real, pesquisa visual e callback n8n após publicar, pois o navegador gerenciado só existe na publicação e não no preview local.
+- [ ] Integrar um navegador remoto suportado para agendamentos e pesquisa visual; o Browser Run não pode ser provisionado pela hospedagem Lovable.
+- [ ] Validar agendamento real, pesquisa visual e callback n8n depois que houver um navegador remoto conectado.
+- [ ] Ativar o navegador do Executor e Designer; bloqueado porque a hospedagem Lovable não provisiona o binding Cloudflare Browser Run declarado pelo projeto.
