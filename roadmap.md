@@ -24,4 +24,4 @@
 - [x] Exigir referências visuais reais coletadas pelo Runner e analisadas pela Nexus antes de qualquer criação.
 - [x] Revisar visualmente cada imagem gerada, com uma correção controlada e bloqueio de entrega genérica.
 - [x] Adicionar geração inteligente de testes por nicho/logo e tamanhos de vídeo na fila de mídia.
-- [ ] Validar ao vivo a pesquisa, imagem, vídeo e callback n8n após configurar a URL/token do Nexus Runner no ambiente publicado.
+- [ ] Atualizar/reiniciar o container existente do Nexus Runner na VPS para ativar heartbeat, coleta de agendamentos e pesquisa visual; depois validar callback n8n ao vivo.
