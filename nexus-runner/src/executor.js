@@ -233,7 +233,7 @@ const CODE_RX = /(?:protocolo|c[óo]digo|code|reserva|booking)[^\w]{0,12}([A-Z0-
 // Procura primeiro onde está, depois avança pelas etapas de agendamento,
 // procurando novamente após cada ação.
 
-async function collectAvailability(page, evidence, taskId, timeout = 15000) {
+export async function collectAvailability(page, evidence, taskId, timeout = 15000) {
   /*
    * Descoberta adaptativa de disponibilidade.
    *
@@ -621,6 +621,39 @@ async function collectAvailability(page, evidence, taskId, timeout = 15000) {
     return found;
   };
 
+  const findContextualChoiceControls = async () => {
+    const found = [];
+    const contextRx = /(escolh|selecione|selecione um|choose|select).{0,45}(servi|service|profission|professional|especialista|unidade|location|local)|(?:servi|service|profission|professional|especialista|unidade|location).{0,45}(escolh|selecione|choose|select)/i;
+    const unsafeRx = /(cancel|cancelar|excluir|delete|remover|logout|sair|voltar|back|fechar|close)/i;
+
+    for (const scope of allFrames(page)) {
+      try {
+        const body = await scope.locator("body").innerText().catch(() => "");
+        if (!contextRx.test(body)) continue;
+
+        const locator = scope.locator(
+          "button,a,[role='button'],[role='option'],[role='radio'],[role='tab'],[data-value]"
+        );
+        const count = Math.min(await locator.count(), 100);
+
+        for (let i = 0; i < count; i++) {
+          const element = locator.nth(i);
+          if (!(await element.isVisible().catch(() => false))) continue;
+          const label = [
+            await element.innerText().catch(() => ""),
+            await element.getAttribute("aria-label").catch(() => ""),
+            await element.getAttribute("title").catch(() => ""),
+            await element.getAttribute("data-value").catch(() => ""),
+          ].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+          if (!label || label.length > 180 || unsafeRx.test(label)) continue;
+          found.push({ element, label, href: await element.getAttribute("href").catch(() => "") || "" });
+        }
+      } catch {}
+    }
+
+    return found;
+  };
+
   /*
    * Datas de calendário.
    */
@@ -804,8 +837,13 @@ async function collectAvailability(page, evidence, taskId, timeout = 15000) {
      * Se não existe calendário/data evidente,
      * procura o próximo passo do agendamento.
      */
-    const controls = await findNavigationControls();
-    if (controls.length) {
+    const directControls = await findNavigationControls();
+    const contextualControls = await findContextualChoiceControls();
+    const controls = [...directControls, ...contextualControls];
+    if (directControls.some((item) =>
+      /(agenda|agend|booking|appointment|availability|available|schedule|hor[áa]r|time slot|reserv|calend)/i
+        .test(`${item.label} ${item.href}`)
+    )) {
       evidence.availabilityAreaFound = true;
     }
 
