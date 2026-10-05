@@ -1588,6 +1588,13 @@ export function canAccept() {
 export function startPolling(logger) {
   if (!CALLBACK) return;
   const tick = async () => {
+    await api("heartbeat", {
+      online: true,
+      capacity: MAX_CONCURRENCY,
+      active: active.size,
+      headless: HEADLESS,
+      chromium: "playwright",
+    });
     if (!canAccept()) return;
     const data = await api("claim", { limit: MAX_CONCURRENCY - active.size });
     for (const task of data?.tasks ?? []) {
