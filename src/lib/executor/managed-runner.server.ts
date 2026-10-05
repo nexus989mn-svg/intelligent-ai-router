@@ -1,6 +1,5 @@
 // @ts-nocheck — ported browser executor; runtime behavior is validated end-to-end.
-// Nexus Executor Runner — execução real de agendamentos com Playwright/Chromium.
-// Rodando na VPS junto ao Xvfb/VNC existente: o navegador é visível no viewer noVNC.
+// Nexus Executor — execução real de agendamentos no Cloudflare Browser Run.
 // Sem lógica de IA: apenas executa o plano estruturado recebido do Nexus.
 import { openManagedBrowser } from "@/lib/browser/cloudflare.server";
 import { applyCallback, log, saveScreenshotBytes } from "./api.server";
@@ -1416,7 +1415,7 @@ export async function executeManagedTask(task: any) {
   active.set(id, { cancel: false });
 
   const evidence = {
-    engine: "playwright",
+    engine: "cloudflare-browser-run",
     stepsTotal: (task.plan || []).length,
     stepsCompleted: 0,
     failedStep: null,

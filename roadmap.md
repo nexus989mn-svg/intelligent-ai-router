@@ -24,4 +24,4 @@
 - [x] Exigir referências visuais reais coletadas pelo Runner e analisadas pela Nexus antes de qualquer criação.
 - [x] Revisar visualmente cada imagem gerada, com uma correção controlada e bloqueio de entrega genérica.
 - [x] Adicionar geração inteligente de testes por nicho/logo e tamanhos de vídeo na fila de mídia.
-- [ ] Usar o navegador gerenciado da Cloudflare já disponível no projeto, sem exigir conta externa, para agendamentos e pesquisa visual; validar os dois fluxos e o callback n8n.
+- [ ] Usar o navegador gerenciado da Cloudflare já disponível no projeto, sem exigir conta externa, para agendamentos e pesquisa visual; integração em andamento, falta validar os dois fluxos e o callback n8n após a publicação disponibilizar o binding.
