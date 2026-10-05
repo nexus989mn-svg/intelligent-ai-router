@@ -38,6 +38,10 @@ function isCancelled(id) {
   return active.get(id)?.cancel === true;
 }
 
+function interventionBlocker(blocker) {
+  return blocker === "captcha" || blocker === "mfa";
+}
+
 // ─────────────────────────── resolução de elementos ───────────────────────────
 
 const escapeRx = (s) =>
@@ -1454,7 +1458,7 @@ export async function executeManagedTask(task: any) {
         evidence.failedStep = step.id;
         evidence.url = page.url();
         evidence.blocker = blocker;
-        if (blocker) {
+        if (interventionBlocker(blocker)) {
           await sendLog(id, "warn", `Interrompido com segurança: ${blocker}`, "blocker");
           await sendStatus(id, {
             status: "needs_intervention",
@@ -1485,7 +1489,7 @@ export async function executeManagedTask(task: any) {
       const slots = evidence.slots ?? [];
       const blocker = evidence.blocker || await detectBlocker(page);
 
-      if (blocker) {
+      if (interventionBlocker(blocker)) {
         await sendStatus(id, {
           status: "needs_intervention",
           current_action: `bloqueio: ${blocker}`,
