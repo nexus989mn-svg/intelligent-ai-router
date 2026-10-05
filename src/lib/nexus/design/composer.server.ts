@@ -392,7 +392,7 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
     if (lines.length > 1 && rowHeight < itemHeight * lines.length) throw new Error(`Item não cabe sem sobreposição: ${value}`);
     return `<g>${marker}${textBlock(lines, textX, y, { size: bodySize, fill: foreground, weight: 700, line: itemHeight, family: direction.bodyFamily, label: value })}${price ? `<text x="${x + columnWidth}" y="${y}" fill="${accent}" font-family="${xml(direction.bodyFamily ?? "Arial, sans-serif")}" font-size="${bodySize}" font-weight="900" text-anchor="end">${xml(price)}</text>` : ""}<path d="M${textX} ${y + bodySize * 0.65} H${x + columnWidth}" stroke="${foreground}" stroke-width="1" opacity="0.18"/></g>`;
   }).join("");
-  const identityMarkup = isIdentity ? `<g>
+  const identityMarkup = isIdentity && !baseImageData ? `<g>
     <circle cx="${width * 0.72}" cy="${height * 0.61}" r="${width * 0.105}" fill="none" stroke="${accent}" stroke-width="${Math.max(3, width * 0.006)}"/>
     <text x="${width * 0.72}" y="${height * 0.635}" fill="${foreground}" font-family="${xml(direction.titleFamily ?? "Arial Black, sans-serif")}" font-size="${width * 0.1}" font-weight="900" text-anchor="middle">${xml(brand.slice(0, 1).toUpperCase())}</text>
     ${direction.palette.slice(0, 4).map((value, index) => `<rect x="${margin + index * width * 0.105}" y="${height * 0.73}" width="${width * 0.085}" height="${width * 0.085}" rx="${width * 0.01}" fill="${color(value, accent)}"/><text x="${margin + index * width * 0.105}" y="${height * 0.73 + width * 0.115}" fill="${foreground}" font-family="Arial, sans-serif" font-size="${smallSize * 0.72}">${xml(color(value, accent).toUpperCase())}</text>`).join("")}

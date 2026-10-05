@@ -10,7 +10,7 @@ import {
   Hand, Save, Wand2, Activity,
 } from "lucide-react";
 import {
-  designCompanies, designCreateJob, designDeleteJob, designGetJob,
+  designCompanies, designCreateJob, designDeleteJob, designGenerateTest, designGetJob,
   designListJobs, designProcessQueue, designRegeneratePage, designRunJob, designSaveDirection,
 } from "@/lib/nexus/design/design.functions";
 import { DESIGN_KINDS } from "@/lib/nexus/design/brief";
@@ -178,6 +178,7 @@ export function DesignStudioPanel() {
   const companiesFn = useServerFn(designCompanies);
   const saveDirection = useServerFn(designSaveDirection);
   const regenerate = useServerFn(designRegeneratePage);
+  const generateTest = useServerFn(designGenerateTest);
 
   const jobs = useQuery({ queryKey: ["design-jobs"], queryFn: () => listJobs(), refetchInterval: 8000 });
   const companies = useQuery({ queryKey: ["design-companies"], queryFn: () => companiesFn() });
@@ -241,6 +242,24 @@ export function DesignStudioPanel() {
       run.mutate({ id });
     },
     onError: (e: any) => toast.error(e?.message ?? "Falha ao criar pedido"),
+  });
+
+  const aiTest = useMutation({
+    mutationFn: () => generateTest({ data: { niche: form.niche || "barbearia", kind: form.kind } }),
+    onSuccess: (test: any) => {
+      setForm((current) => ({
+        ...current,
+        brand: test.brand ?? current.brand,
+        niche: test.niche ?? current.niche,
+        brief: test.brief ?? current.brief,
+        items: Array.isArray(test.items) ? test.items.join("\n") : current.items,
+        copy: Array.isArray(test.copy) ? test.copy.join("\n") : current.copy,
+        contacts: Array.isArray(test.contacts) ? test.contacts.join("\n") : current.contacts,
+        palette: Array.isArray(test.palette) ? test.palette.join(", ") : current.palette,
+      }));
+      toast.success("Teste preenchido pela Nexus");
+    },
+    onError: (error: any) => toast.error(error?.message ?? "Falha ao gerar teste"),
   });
 
   const run = useMutation({
@@ -461,6 +480,16 @@ export function DesignStudioPanel() {
               placeholder="Ex.: catálogo de 3 páginas para pizzaria artesanal, estilo rústico premium, destacar 6 sabores com preço…"
               className={inputCls} />
           </label>
+
+          <button
+            type="button"
+            disabled={aiTest.isPending || !form.niche.trim()}
+            onClick={() => aiTest.mutate()}
+            className="flex w-full items-center justify-center gap-1 rounded border border-primary px-3 py-2 font-medium text-primary disabled:opacity-60"
+          >
+            {aiTest.isPending ? <Loader2 className="size-3 animate-spin" /> : <Wand2 className="size-3" />}
+            Gerar teste completo deste nicho com a Nexus
+          </button>
 
           <label className="flex items-center gap-2 rounded border border-border p-2">
             <input type="checkbox" checked={form.intercept} onChange={(e) => setForm({ ...form, intercept: e.target.checked })} />

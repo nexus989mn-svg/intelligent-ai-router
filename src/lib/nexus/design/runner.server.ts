@@ -8,6 +8,7 @@
 import { checklist, parseBrief, type DesignSpec } from "./brief";
 import { buildArtDirection, type ArtDirection } from "./director.server";
 import { gatherReferences } from "./references.server";
+import type { DesignReference } from "./references.server";
 import { analyzeDesignWithNexus } from "./analyst.server";
 
 export const MAX_CONCURRENT = 2;
@@ -28,7 +29,7 @@ export interface DesignRunResult {
   conversationId: string | null;
   assets: { page: number; label: string; url: string | null; mime?: string | null; model?: string; provider?: string }[];
   artDirection: Record<string, any> | null;
-  references: { source: string; url: string; title: string }[];
+  references: { source: string; url: string; title: string; image_url?: string }[];
   checklist: string[];
   callback?: { delivered: boolean; status?: number; error?: string };
   error?: string;
@@ -73,6 +74,7 @@ async function step(admin: any, jobId: string, stage: string, message: string, e
 }
 
 function buildPrompt(spec: DesignSpec, direction: ArtDirection, page: { prompt: string }) {
+  const requestedSymbols = direction.visualDetails?.join("; ") ?? "";
   return [
     page.prompt,
     `Create only the photographic or illustrative background for a ${spec.kind} in the ${spec.niche} market`,
@@ -80,6 +82,8 @@ function buildPrompt(spec: DesignSpec, direction: ArtDirection, page: { prompt: 
     `layout ${direction.layout}`,
     (direction.recipe ?? []).length ? `art direction decisions: ${direction.recipe.join("; ")}` : "",
     `professional ${direction.styleWords.join(" ")} art direction, original scene informed by references but never copied from a template`,
+    requestedSymbols ? `specific visual symbols and craft details: ${requestedSymbols}` : "",
+    direction.referenceSummary ? `reference-derived visual decisions: ${direction.referenceSummary}` : "",
     "ABSOLUTELY NO TEXT, letters, words, numbers, typography, logos, watermarks, signatures, template badges, interface elements, UI, buttons, browser frames, stock-photo overlays, Canva-style clipart, Pinterest marks, or AI-generator marks. Produce only a raw photographic or artistic background",
     "Leave the planned negative space unobstructed because exact client content will be typeset separately",
     `avoid: ${direction.negative}`,
@@ -95,6 +99,7 @@ async function produce(
   direction: ArtDirection,
   page: { page: number; label: string; prompt: string },
   promptOverride?: string,
+  references: DesignReference[] = [],
 ) {
   const size = SIZE[spec.format];
   const kind = spec.kind === "video" ? "video" : "image";
@@ -103,32 +108,44 @@ async function produce(
 
   if (kind === "image") {
     const { runMedia } = await import("../media/router");
-    const generated = await runMedia(admin, {
-      kind: "image",
-      prompt,
-      width: size.width,
-      height: size.height,
-      source: `design:${job.id}`,
-      createdBy: job.created_by ?? null,
-      maxAttempts: 6,
-      minQuality: 0.9,
-      preferQuality: true,
-      allowKeyless: false,
-    });
-    if (!generated.ok || !generated.url) {
-      throw new Error(`A fila de imagem Nexus não conseguiu criar a base visual: ${generated.error ?? "sem imagem"}`);
+    const { reviewGeneratedVisual } = await import("./reviewer.server");
+    let correction = "";
+    for (let visualAttempt = 0; visualAttempt < 2; visualAttempt += 1) {
+      const generated = await runMedia(admin, {
+        kind: "image",
+        prompt: correction ? `${prompt}. CORREÇÃO OBRIGATÓRIA DA REVISÃO: ${correction}` : prompt,
+        width: size.width,
+        height: size.height,
+        source: `design:${job.id}`,
+        createdBy: job.created_by ?? null,
+        maxAttempts: 6,
+        minQuality: 0.9,
+        preferQuality: true,
+        allowKeyless: false,
+        referenceImages: references.map((reference) => reference.imageData ?? reference.imageUrl).filter((value): value is string => Boolean(value)),
+      });
+      if (!generated.ok || !generated.url) {
+        throw new Error(`A fila de imagem Nexus não conseguiu criar a base visual: ${generated.error ?? "sem imagem"}`);
+      }
+      const review = await reviewGeneratedVisual({ imageUrl: generated.url, spec, direction });
+      if (!review.approved) {
+        correction = `${review.problems.join("; ")}. ${review.correction}`.slice(0, 900);
+        if (visualAttempt === 0) continue;
+        throw new Error(`A revisão visual recusou a imagem (nota ${review.score}): ${review.problems.join("; ")}`);
+      }
+      const { composeDesignAsset } = await import("./composer.server");
+      media = await composeDesignAsset(admin, {
+        spec,
+        direction,
+        page,
+        width: size.width,
+        height: size.height,
+        baseImageUrl: generated.url,
+        sourceModel: generated.model,
+        sourceProvider: generated.provider,
+      });
+      break;
     }
-    const { composeDesignAsset } = await import("./composer.server");
-    media = await composeDesignAsset(admin, {
-      spec,
-      direction,
-      page,
-      width: size.width,
-      height: size.height,
-      baseImageUrl: generated.url,
-      sourceModel: generated.model,
-      sourceProvider: generated.provider,
-    });
   }
 
   if (!media && kind === "video") {
@@ -199,20 +216,32 @@ export async function runDesignJob(
 
   try {
     let direction: ArtDirection;
+    let visualReferences: DesignReference[] = [];
 
     if (opts.resume && job.art_direction) {
       direction = job.art_direction as ArtDirection;
       result.references = Array.isArray(job.refs) ? (job.refs as any) : [];
+      visualReferences = (Array.isArray(job.refs) ? job.refs : [])
+        .filter((reference: any) => reference?.image_url)
+        .map((reference: any) => ({
+          source: String(reference.source ?? "reference"),
+          url: String(reference.url ?? reference.image_url),
+          title: String(reference.title ?? spec.niche),
+          keywords: [spec.niche, spec.kind],
+          verified: true,
+          imageUrl: String(reference.image_url),
+        }));
       await step(admin, jobId, "resumed", "Direção aprovada pelo operador — produzindo peças");
     } else {
       await step(admin, jobId, "researching", "Pesquisando referências reais nas fontes de design");
       const harvest = await gatherReferences(spec);
+      visualReferences = harvest.refs;
       const verifiedReferences = harvest.refs.filter((reference) => reference.verified === true).length;
       await step(
         admin,
         jobId,
         "references",
-        `${verifiedReferences} referência(s) verificadas e ${harvest.refs.length - verifiedReferences} pesquisa(s) específica(s) preparadas · estilos: ${harvest.styleWords.join(", ")}`,
+        `${verifiedReferences} referência(s) visuais verificadas no navegador · estilos: ${harvest.styleWords.join(", ")}`,
       );
 
       await step(admin, jobId, "art_direction", "Montando direção de arte a partir das referências");
@@ -232,7 +261,7 @@ export async function runDesignJob(
         nexusAnalysis,
       );
       direction.checklist = checklist(spec);
-      result.references = harvest.refs.map((r) => ({ source: r.source, url: r.url, title: r.title }));
+      result.references = harvest.refs.map((r) => ({ source: r.source, url: r.url, title: r.title, image_url: r.imageUrl }));
 
       await admin
         .from("design_jobs")
@@ -257,7 +286,7 @@ export async function runDesignJob(
     for (const page of direction.pages) {
       await step(admin, jobId, "producing", `Criando ${page.label} (${page.page}/${direction.pages.length})`);
       try {
-        const { media } = await produce(admin, job, spec, direction, page);
+        const { media } = await produce(admin, job, spec, direction, page, undefined, visualReferences);
         result.assets.push({
           page: page.page,
           label: page.label,

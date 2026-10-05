@@ -103,6 +103,8 @@ export async function handleMediaRequest(request: Request, forcedKind?: (typeof 
     seconds: body.seconds ?? body.duration,
     width: body.width,
     height: body.height,
+    resolution: body.resolution,
+    aspectRatio: body.aspect_ratio ?? body.aspectRatio,
     source: caller === "unknown" ? "api" : caller,
   });
 

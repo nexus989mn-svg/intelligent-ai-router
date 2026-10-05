@@ -28,6 +28,10 @@ export interface MediaInput {
   seconds?: number;
   width?: number;
   height?: number;
+  resolution?: "360p" | "720p" | "1080p" | "4k";
+  aspectRatio?: "16:9" | "9:16";
+  /** referências visuais reais, em data URL ou URL HTTPS, para geração guiada */
+  referenceImages?: string[];
   /** qualidade mínima do catálogo, usada por fluxos profissionais */
   minQuality?: number;
   /** prioriza qualidade em vez da posição circular dentro dos candidatos aptos */
@@ -310,7 +314,48 @@ async function openaiImages(
   model: string,
   input: MediaInput,
 ): Promise<MediaCallResult> {
-  const res = await req(`${baseUrl.replace(/\/$/, "")}/images/generations`, {
+  const references = (input.referenceImages ?? []).filter((value) => value.startsWith("data:image/") || value.startsWith("https://")).slice(0, 6);
+  if (references.length) {
+    const form = new FormData();
+    form.set("model", model);
+    form.set("prompt", input.prompt ?? "");
+    form.set("n", "1");
+    form.set("size", `${input.width ?? 1024}x${input.height ?? 1024}`);
+    if (model === "openai/gpt-image-2.5-sunburst") {
+      form.set("quality", "max");
+      form.set("output_format", "png");
+    }
+    for (const [index, reference] of references.entries()) {
+      let mime = "image/png";
+      let bytes: Uint8Array;
+      const match = /^data:([^;]+);base64,(.+)$/s.exec(reference);
+      if (match) {
+        mime = match[1];
+        bytes = b64ToBytes(match[2]);
+      } else {
+        const downloaded = await req(reference, { headers: { Accept: "image/*" } });
+        mime = downloaded.headers.get("content-type") || "";
+        if (!downloaded.ok || !mime.startsWith("image/")) continue;
+        bytes = new Uint8Array(await downloaded.arrayBuffer());
+      }
+      if (bytes.length < 12_000) continue;
+      const copy = new Uint8Array(bytes.length);
+      copy.set(bytes);
+      form.append("image[]", new Blob([copy.buffer], { type: mime }), `reference-${index + 1}.png`);
+    }
+    const edited = await fetch(`${baseUrl.replace(/\/$/, "")}/images/edits`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}` },
+      body: form,
+    });
+    return readBinaryOrJson(edited, (json) => {
+      const item = json?.data?.[0];
+      if (item?.b64_json) return { data: item.b64_json, mime: "image/png" };
+      if (item?.url) return { url: item.url, mime: "image/png" };
+      return pickGeneric(json);
+    });
+  }
+  const res = await fetch(`${baseUrl.replace(/\/$/, "")}/images/generations`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
     body: JSON.stringify({
@@ -318,7 +363,7 @@ async function openaiImages(
       prompt: input.prompt,
       n: 1,
       size: `${input.width ?? 1024}x${input.height ?? 1024}`,
-      ...(model === "openai/gpt-image-2.5-sunburst" ? { quality: "high" } : {}),
+      ...(model === "openai/gpt-image-2.5-sunburst" ? { quality: "max", output_format: "png" } : {}),
     }),
   });
   return readBinaryOrJson(res, (json) => {
@@ -327,6 +372,37 @@ async function openaiImages(
     if (d?.url) return { url: d.url, mime: "image/png" };
     return pickGeneric(json);
   });
+}
+
+async function lovableVideo(key: string, input: MediaInput): Promise<MediaCallResult> {
+  const resolution = input.resolution ?? "720p";
+  const duration = `${Math.min(10, Math.max(3, input.seconds ?? 5))}s`;
+  const aspectRatio = input.aspectRatio ?? ((input.height ?? 0) > (input.width ?? 0) ? "9:16" : "16:9");
+  const create = await fetch("https://ai.gateway.lovable.dev/v1/videos", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model: "google/gemini-omni-1.1-flash",
+      input: input.prompt,
+      response_format: { type: "video", resolution, duration, aspect_ratio: aspectRatio },
+    }),
+  });
+  if (!create.ok) return classify(create.status, await create.text().catch(() => ""));
+  const created = await create.json().catch(() => null) as any;
+  if (!created?.id) return { ok: false, status: 502, errorCode: "unavailable", message: "Job de vídeo sem identificador" };
+  let job = created;
+  while (job.status === "queued" || job.status === "in_progress") {
+    await new Promise((resolve) => setTimeout(resolve, 7000));
+    const poll = await req(`https://ai.gateway.lovable.dev/v1/videos/${encodeURIComponent(job.id)}`, { headers: { Authorization: `Bearer ${key}` } });
+    if (!poll.ok) return classify(poll.status, await poll.text().catch(() => ""));
+    job = await poll.json().catch(() => null);
+  }
+  if (job?.status !== "completed") return { ok: false, status: 502, errorCode: "unavailable", message: job?.error?.message ?? "Geração de vídeo falhou" };
+  const content = await req(`https://ai.gateway.lovable.dev/v1/videos/${encodeURIComponent(job.id)}/content`, { headers: { Authorization: `Bearer ${key}` } });
+  if (!content.ok) return classify(content.status, await content.text().catch(() => ""));
+  const bytes = new Uint8Array(await content.arrayBuffer());
+  if (bytes.length < 50_000) return { ok: false, status: 502, errorCode: "unavailable", message: "Vídeo gerado vazio ou inválido" };
+  return { ok: true, bytes, mime: content.headers.get("content-type") || "video/mp4" };
 }
 
 async function openaiSpeech(
@@ -379,6 +455,7 @@ export async function callMedia(
     if (m.provider === "lovable-ai" && m.kind === "image") {
       return await openaiImages(key, base || "https://ai.gateway.lovable.dev/v1", m.model, input);
     }
+    if (m.provider === "lovable-ai" && m.kind === "video") return await lovableVideo(key, input);
     if (m.provider === "cloudflare") {
       if (m.kind === "image")
         return await cloudflareRun(key, m.model, {
