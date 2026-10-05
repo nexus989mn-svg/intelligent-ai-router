@@ -898,7 +898,30 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
   /*
    * Última leitura.
    */
-  await record();
+  const finalState = await record();
+
+  // A última ação pode navegar do calendário para uma página que contém apenas
+  // horários, sem repetir a data. Preserve esses horários sem inventar uma data.
+  if (finalState.times.length) {
+    const knownDate = finalState.selectedDate ||
+      (Array.isArray(evidence.discovered_dates) && evidence.discovered_dates.length === 1
+        ? evidence.discovered_dates[0]
+        : null);
+    const existing = evidence.availability.dates.find(
+      (item) => item.date === knownDate
+    );
+    if (existing) {
+      existing.times = Array.from(new Set([
+        ...(existing.times || []),
+        ...finalState.times,
+      ])).slice(0, 60);
+    } else {
+      evidence.availability.dates.push({
+        date: knownDate,
+        times: finalState.times,
+      });
+    }
+  }
 
   evidence.url = page.url();
   evidence.title = await page.title().catch(() => "");
