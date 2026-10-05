@@ -253,7 +253,9 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
    * }
    */
 
-  const SLOT_RX = /\b([01]?\d|2[0-3]):([0-5]\d)\b/g;
+  // Widgets frequentemente concatenam o texto de botões adjacentes no DOM
+  // (por exemplo, "09:3014:00"). Não dependa de limites de palavra.
+  const SLOT_RX = /(?:[01]?\d|2[0-3]):[0-5]\d/g;
 
   const DATE_RX = [
     /\b\d{2}\/\d{2}\/\d{4}\b/g,
@@ -315,10 +317,11 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
         );
 
         const attrs = await scope.locator(
-          "[aria-label],[title],[data-date],[data-time],[data-value],[value]"
+          "button,a,[role='button'],[role='option'],[role='gridcell'],[aria-label],[title],[data-date],[data-time],[data-value],[value]"
         ).evaluateAll((els) =>
           els.map((el) =>
             [
+              el.textContent,
               el.getAttribute("aria-label"),
               el.getAttribute("title"),
               el.getAttribute("data-date"),
