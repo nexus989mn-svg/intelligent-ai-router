@@ -66,6 +66,8 @@ export function MediaQueuePanel() {
   const [kind, setKind] = useState<"image" | "video">("image");
   const [prompt, setPrompt] = useState("");
   const [seconds, setSeconds] = useState(5);
+  const [resolution, setResolution] = useState<"360p" | "720p" | "1080p" | "4k">("720p");
+  const [aspectRatio, setAspectRatio] = useState<"16:9" | "9:16">("9:16");
   const [result, setResult] = useState<any>(null);
 
   const generate = useServerFn(mqGenerate);
@@ -88,7 +90,7 @@ export function MediaQueuePanel() {
 
   const run = useMutation({
     mutationFn: () =>
-      generate({ data: { kind, prompt, seconds: kind === "video" ? seconds : undefined } }),
+      generate({ data: { kind, prompt, seconds: kind === "video" ? seconds : undefined, resolution: kind === "video" ? resolution : undefined, aspectRatio: kind === "video" ? aspectRatio : undefined } }),
     onSuccess: (r: any) => {
       setResult(r);
       if (r.ok) toast.success(`Gerado por ${r.model}`);
@@ -158,17 +160,11 @@ export function MediaQueuePanel() {
               className="mt-3 w-full rounded-md border border-border bg-background p-3 text-sm outline-none focus:border-primary/50"
             />
             {kind === "video" && (
-              <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                Duração (s)
-                <input
-                  type="number"
-                  min={2}
-                  max={10}
-                  value={seconds}
-                  onChange={(e) => setSeconds(Number(e.target.value))}
-                  className="w-20 rounded-md border border-border bg-background px-2 py-1 text-sm"
-                />
-              </label>
+              <div className="mt-2 grid grid-cols-3 gap-2 text-xs text-muted-foreground">
+                <label className="space-y-1"><span>Duração</span><input type="number" min={3} max={10} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))} className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm" /></label>
+                <label className="space-y-1"><span>Qualidade</span><select value={resolution} onChange={(e) => setResolution(e.target.value as typeof resolution)} className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"><option value="360p">360p</option><option value="720p">720p</option><option value="1080p">1080p</option><option value="4k">4K</option></select></label>
+                <label className="space-y-1"><span>Formato</span><select value={aspectRatio} onChange={(e) => setAspectRatio(e.target.value as typeof aspectRatio)} className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"><option value="9:16">Vertical</option><option value="16:9">Horizontal</option></select></label>
+              </div>
             )}
             <button
               onClick={() => run.mutate()}
@@ -369,7 +365,8 @@ Authorization: Bearer <NEXUS_GATEWAY_TOKEN>
 {
   "kind": "image",          // image | video | tts | voice_clone
   "prompt": "logo futurista",
-  "width": 1024, "height": 1024
+  "width": 1024, "height": 1024,
+  "resolution": "720p", "aspect_ratio": "9:16"
 }`}
             </pre>
           </div>

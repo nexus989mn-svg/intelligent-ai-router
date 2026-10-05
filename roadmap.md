@@ -21,3 +21,7 @@
 - [x] Isolar o Chromium no Nexus Runner existente, remover o fallback incompatível do site e limitar retries técnicos.
 - [x] Fazer a disponibilidade explorar links, serviços, profissionais, unidades, calendários e frames antes de concluir o resultado.
 - [x] Corrigir a análise compacta do Designer, usar a imagem profissional na fila Nexus e validar criação e entrega completas.
+- [x] Exigir referências visuais reais coletadas pelo Runner e analisadas pela Nexus antes de qualquer criação.
+- [x] Revisar visualmente cada imagem gerada, com uma correção controlada e bloqueio de entrega genérica.
+- [x] Adicionar geração inteligente de testes por nicho/logo e tamanhos de vídeo na fila de mídia.
+- [ ] Validar ao vivo a pesquisa, imagem, vídeo e callback n8n após configurar a URL/token do Nexus Runner no ambiente publicado.

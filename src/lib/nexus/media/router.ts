@@ -143,6 +143,8 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
         voice: input.voice ?? null,
         language: input.language ?? null,
         sample_url: input.sampleUrl ?? null,
+        resolution: input.resolution ?? null,
+        aspect_ratio: input.aspectRatio ?? null,
         queue,
       },
     })

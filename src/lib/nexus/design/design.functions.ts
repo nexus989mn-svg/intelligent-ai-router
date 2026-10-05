@@ -158,3 +158,16 @@ export const designCompanies = createServerFn({ method: "GET" })
       .limit(100);
     return data ?? [];
   });
+
+export const designGenerateTest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { niche: string; kind: string }) => ({
+    niche: String(d?.niche ?? "").trim().slice(0, 100),
+    kind: String(d?.kind ?? "logo").trim().slice(0, 40),
+  }))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    if (!data.niche) throw new Error("Informe o nicho do teste");
+    const { createDesignTestBrief } = await import("./test-brief.server");
+    return await createDesignTestBrief(data.niche, data.kind);
+  });

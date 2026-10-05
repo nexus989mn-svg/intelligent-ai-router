@@ -129,6 +129,16 @@ export const MEDIA_MODELS: MediaModel[] = [
 
   // ---------------- VÍDEO ----------------
   {
+    provider: "lovable-ai",
+    kind: "video",
+    model: "google/gemini-omni-1.1-flash",
+    label: "Nexus Intelligent Video",
+    quality: 0.99,
+    speed: 0.72,
+    free: true,
+    notes: "Modelo de vídeo acessado pela fila Nexus.",
+  },
+  {
     provider: "deepinfra",
     kind: "video",
     model: "Lightricks/LTX-Video",

@@ -62,6 +62,7 @@ Depois cadastre a URL no painel **Nexus Bolt → Runners** da Nexus.
 | GET    | `/healthz`           | Healthcheck público                             |
 | GET    | `/version`           | Versão + capacidades                            |
 | POST   | `/actions/dispatch`  | Executa ação (autenticado)                      |
+| POST   | `/designer/research` | Coleta referências visuais reais com Chromium  |
 | GET    | `/actions/:id`       | Status + resultado                              |
 | WS     | `/terminal`          | PTY interativo por projeto (autenticado)        |
 

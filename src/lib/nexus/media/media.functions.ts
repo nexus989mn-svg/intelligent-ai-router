@@ -53,6 +53,7 @@ export const mqRefreshQueue = createServerFn({ method: "POST" })
     const allowed = new Set(
       (provs ?? []).filter((p: any) => process.env[p.secret_name]).map((p: any) => p.slug),
     );
+    if (process.env["LOVABLE_API_KEY"]) allowed.add("lovable-ai");
     const state = await loadMediaRotation(supabaseAdmin, data.queue);
     const { state: next, added, removed } = syncMediaRotation(state, data.queue, allowed);
     await saveMediaRotation(supabaseAdmin, data.queue, next);
@@ -126,6 +127,10 @@ export const mqGenerate = createServerFn({ method: "POST" })
       language?: string;
       sampleUrl?: string;
       seconds?: number;
+      width?: number;
+      height?: number;
+      resolution?: "360p" | "720p" | "1080p" | "4k";
+      aspectRatio?: "16:9" | "9:16";
       forceKey?: string;
     }) => {
       if (!["image", "video", "tts", "voice_clone"].includes(d?.kind))
@@ -149,6 +154,10 @@ export const mqGenerate = createServerFn({ method: "POST" })
       language: data.language,
       sampleUrl: data.sampleUrl,
       seconds: data.seconds,
+      width: data.width,
+      height: data.height,
+      resolution: data.resolution,
+      aspectRatio: data.aspectRatio,
       forceKey: data.forceKey,
       source: "panel",
       createdBy: context.userId,

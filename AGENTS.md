@@ -13,4 +13,6 @@ Designer: use Nexus routing for creative analysis and image generation; the SVG 
 
 Designer analysis responses must stay compact and bounded so free-tier Nexus providers can return complete JSON without truncation.
 
+Designer reference research runs in the existing Nexus Runner with Playwright; only verified visual pixels may guide multimodal analysis and generation, because search-page text is not visual evidence.
+
 Executor: interactive browser tasks run only in the existing Nexus Runner container whose Playwright package exactly matches its Chromium image; the web runtime never launches a native browser.

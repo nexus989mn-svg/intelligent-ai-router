@@ -10,6 +10,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { randomUUID, createHash } from "node:crypto";
 import { simpleGit } from "simple-git";
+import { researchVisualReferences } from "./visual-research.js";
 
 const PORT = Number(process.env.RUNNER_PORT || 8787);
 const TOKEN = process.env.NEXUS_RUNNER_TOKEN || "";
@@ -196,6 +197,16 @@ app.get("/executor/status", async (req, reply) => {
   if (!authOk(req)) return reply.code(401).send({ error: "unauthorized" });
   return executorMod ? executorMod.executorStatus() : { available: false };
 });
+
+app.post("/designer/research", async (req, reply) => {
+  if (!authOk(req)) return reply.code(401).send({ error: "unauthorized" });
+  try {
+    return await researchVisualReferences(req.body ?? {});
+  } catch (error) {
+    return reply.code(422).send({ error: String(error?.message || error) });
+  }
+});
+
 app.get("/version", async () => ({
   version: VERSION,
   capabilities: Object.keys(executors),
