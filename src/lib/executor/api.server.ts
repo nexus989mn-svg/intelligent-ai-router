@@ -313,13 +313,14 @@ export async function tryDispatch(taskId: string) {
 
   const { url, token } = runnerConfig();
   const requiresBrowser = ["book", "availability", "reschedule", "cancel"].includes(String(task.action));
+  const plan = Array.isArray(task.plan) ? task.plan : [];
   if (!url) {
     if (!requiresBrowser) return await runInternal(taskId);
     const error = "runner_not_configured";
     await applyCallback(taskId, {
       status: "failed",
       current_action: "runner de navegador não configurado",
-      evidence: { engine: "playwright", stepsCompleted: 0, stepsTotal: (task.plan ?? []).length, failedStep: null, error },
+      evidence: { engine: "playwright", stepsCompleted: 0, stepsTotal: plan.length, failedStep: null, error },
       error,
     });
     return { dispatched: false, reason: error };
@@ -329,7 +330,7 @@ export async function tryDispatch(taskId: string) {
     await applyCallback(taskId, {
       status: "failed",
       current_action: "credencial do runner não configurada",
-      evidence: { engine: "playwright", stepsCompleted: 0, stepsTotal: (task.plan ?? []).length, failedStep: null, error },
+      evidence: { engine: "playwright", stepsCompleted: 0, stepsTotal: plan.length, failedStep: null, error },
       error,
     });
     return { dispatched: false, reason: error };
@@ -353,7 +354,7 @@ export async function tryDispatch(taskId: string) {
     await applyCallback(taskId, {
       status: "failed",
       current_action: "falha ao enviar tarefa ao runner",
-      evidence: { engine: "playwright", stepsCompleted: 0, stepsTotal: (task.plan ?? []).length, failedStep: null, error },
+      evidence: { engine: "playwright", stepsCompleted: 0, stepsTotal: plan.length, failedStep: null, error },
       error,
     });
     return { dispatched: false, reason: "runner_dispatch_failed" };

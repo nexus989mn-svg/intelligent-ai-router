@@ -2,7 +2,6 @@
 // Rodando na VPS junto ao Xvfb/VNC existente: o navegador é visível no viewer noVNC.
 // Sem lógica de IA: apenas executa o plano estruturado recebido do Nexus.
 import { chromium } from "playwright";
-import { fetch } from "undici";
 
 const CALLBACK = (process.env.LOVABLE_CALLBACK_URL || "").replace(/\/+$/, "");
 const TOKEN = process.env.NEXUS_RUNNER_TOKEN || "";
@@ -233,7 +232,7 @@ const CODE_RX = /(?:protocolo|c[óo]digo|code|reserva|booking)[^\w]{0,12}([A-Z0-
 // Procura primeiro onde está, depois avança pelas etapas de agendamento,
 // procurando novamente após cada ação.
 
-async function collectAvailability(page, evidence, timeout = 15000) {
+export async function collectAvailability(page, evidence, taskId, timeout = 15000) {
   /*
    * Descoberta adaptativa de disponibilidade.
    *
@@ -254,7 +253,9 @@ async function collectAvailability(page, evidence, timeout = 15000) {
    * }
    */
 
-  const SLOT_RX = /\b([01]?\d|2[0-3]):([0-5]\d)\b/g;
+  // Widgets frequentemente concatenam o texto de botões adjacentes no DOM
+  // (por exemplo, "09:3014:00"). Não dependa de limites de palavra.
+  const SLOT_RX = /(?:[01]?\d|2[0-3]):[0-5]\d/g;
 
   const DATE_RX = [
     /\b\d{2}\/\d{2}\/\d{4}\b/g,
@@ -316,10 +317,11 @@ async function collectAvailability(page, evidence, timeout = 15000) {
         );
 
         const attrs = await scope.locator(
-          "[aria-label],[title],[data-date],[data-time],[data-value],[value]"
+          "button,a,[role='button'],[role='option'],[role='gridcell'],[aria-label],[title],[data-date],[data-time],[data-value],[value]"
         ).evaluateAll((els) =>
           els.map((el) =>
             [
+              el.textContent,
               el.getAttribute("aria-label"),
               el.getAttribute("title"),
               el.getAttribute("data-date"),
@@ -518,10 +520,34 @@ async function collectAvailability(page, evidence, timeout = 15000) {
     "avancar",
     "next",
     "continue",
+    "começar",
+    "comecar",
+    "iniciar",
+    "start",
+    "get started",
     "availability",
     "available times",
     "time slots",
     "appointment time",
+    "serviço",
+    "servicos",
+    "service",
+    "procedimento",
+    "especialidade",
+    "profissional",
+    "professional",
+    "especialista",
+    "unidade",
+    "local",
+    "location",
+    "calendário",
+    "calendario",
+    "calendar",
+    "selecionar data",
+    "escolher data",
+    "choose date",
+    "ver agenda",
+    "open calendar",
   ];
 
   const blockedHints = [
@@ -602,6 +628,39 @@ async function collectAvailability(page, evidence, timeout = 15000) {
     return found;
   };
 
+  const findContextualChoiceControls = async () => {
+    const found = [];
+    const contextRx = /(escolh|selecione|selecione um|choose|select).{0,45}(servi|service|profission|professional|especialista|unidade|location|local)|(?:servi|service|profission|professional|especialista|unidade|location).{0,45}(escolh|selecione|choose|select)/i;
+    const unsafeRx = /(cancel|cancelar|excluir|delete|remover|logout|sair|voltar|back|fechar|close)/i;
+
+    for (const scope of allFrames(page)) {
+      try {
+        const body = await scope.locator("body").innerText().catch(() => "");
+        if (!contextRx.test(body)) continue;
+
+        const locator = scope.locator(
+          "button,a,[role='button'],[role='option'],[role='radio'],[role='tab'],[data-value]"
+        );
+        const count = Math.min(await locator.count(), 100);
+
+        for (let i = 0; i < count; i++) {
+          const element = locator.nth(i);
+          if (!(await element.isVisible().catch(() => false))) continue;
+          const label = [
+            await element.innerText().catch(() => ""),
+            await element.getAttribute("aria-label").catch(() => ""),
+            await element.getAttribute("title").catch(() => ""),
+            await element.getAttribute("data-value").catch(() => ""),
+          ].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+          if (!label || label.length > 180 || unsafeRx.test(label)) continue;
+          found.push({ element, label, href: await element.getAttribute("href").catch(() => "") || "" });
+        }
+      } catch {}
+    }
+
+    return found;
+  };
+
   /*
    * Datas de calendário.
    */
@@ -659,11 +718,46 @@ async function collectAvailability(page, evidence, timeout = 15000) {
    * Guarda uma fotografia do estado atual antes de clicar.
    */
   const beforeState = await record();
+  evidence.availabilityAreaFound = Boolean(
+    beforeState.dates.length || beforeState.times.length
+  );
 
   /*
    * Evita repetir exatamente o mesmo controle.
    */
   const attempted = new Set();
+  const visitedStates = new Set();
+  const navigationTrail = [];
+  let screenshotsTaken = 0;
+
+  const stateKey = async () => {
+    const text = await page.locator("body").innerText().catch(() => "");
+    return `${page.url()}|${text.replace(/\s+/g, " ").slice(0, 500)}`;
+  };
+
+  const recordProgress = async (kind, label) => {
+    const entry = {
+      kind,
+      label: String(label).slice(0, 180),
+      url: page.url(),
+    };
+    navigationTrail.push(entry);
+    evidence.navigationTrail = navigationTrail.slice(-40);
+    await sendLog(
+      taskId,
+      "info",
+      `Explorando disponibilidade: ${entry.label}`,
+      "availability_navigation",
+      entry
+    );
+    if (screenshotsTaken < 8) {
+      const shot = await page.screenshot({ type: "png" }).catch(() => null);
+      if (shot) {
+        screenshotsTaken += 1;
+        await sendShot(taskId, `availability-${screenshotsTaken}`, shot);
+      }
+    }
+  };
 
   /*
    * Exploração:
@@ -676,7 +770,23 @@ async function collectAvailability(page, evidence, timeout = 15000) {
    * 6. depois de cada ação, procura novamente.
    */
   for (let attempt = 0; attempt < 30; attempt++) {
+    const blocker = await detectBlocker(page);
+    if (blocker) {
+      evidence.blocker = blocker;
+      evidence.availabilitySearchStopped = "site_intervention_required";
+      break;
+    }
+
+    const currentState = await stateKey();
+    if (visitedStates.has(currentState) && attempt > 0) {
+      evidence.repeatedState = true;
+    }
+    visitedStates.add(currentState);
+
     const state = await record();
+    if (state.dates.length || state.times.length) {
+      evidence.availabilityAreaFound = true;
+    }
 
     /*
      * Primeiro explora datas.
@@ -706,9 +816,14 @@ async function collectAvailability(page, evidence, timeout = 15000) {
           });
         });
 
+        await page.waitForLoadState("domcontentloaded", {
+          timeout: Math.min(timeout, 8000),
+        }).catch(() => null);
         await page.waitForTimeout(700);
 
         await record();
+        evidence.availabilityAreaFound = true;
+        await recordProgress("date", item.label);
 
         dateClicked = true;
 
@@ -732,7 +847,15 @@ async function collectAvailability(page, evidence, timeout = 15000) {
      * Se não existe calendário/data evidente,
      * procura o próximo passo do agendamento.
      */
-    const controls = await findNavigationControls();
+    const directControls = await findNavigationControls();
+    const contextualControls = await findContextualChoiceControls();
+    const controls = [...directControls, ...contextualControls];
+    if (directControls.some((item) =>
+      /(agenda|agend|booking|appointment|availability|available|schedule|hor[áa]r|time slot|reserv|calend)/i
+        .test(`${item.label} ${item.href}`)
+    )) {
+      evidence.availabilityAreaFound = true;
+    }
 
     let progressed = false;
 
@@ -757,10 +880,14 @@ async function collectAvailability(page, evidence, timeout = 15000) {
           });
         });
 
+        await page.waitForLoadState("domcontentloaded", {
+          timeout: Math.min(timeout, 8000),
+        }).catch(() => null);
         await page.waitForTimeout(700);
 
         await record();
 
+        await recordProgress("navigation", item.label);
         progressed = true;
         break;
       } catch {}
@@ -774,7 +901,30 @@ async function collectAvailability(page, evidence, timeout = 15000) {
   /*
    * Última leitura.
    */
-  await record();
+  const finalState = await record();
+
+  // A última ação pode navegar do calendário para uma página que contém apenas
+  // horários, sem repetir a data. Preserve esses horários sem inventar uma data.
+  if (finalState.times.length) {
+    const knownDate = finalState.selectedDate ||
+      (Array.isArray(evidence.discovered_dates) && evidence.discovered_dates.length === 1
+        ? evidence.discovered_dates[0]
+        : null);
+    const existing = evidence.availability.dates.find(
+      (item) => item.date === knownDate
+    );
+    if (existing) {
+      existing.times = Array.from(new Set([
+        ...(existing.times || []),
+        ...finalState.times,
+      ])).slice(0, 60);
+    } else {
+      evidence.availability.dates.push({
+        date: knownDate,
+        times: finalState.times,
+      });
+    }
+  }
 
   evidence.url = page.url();
   evidence.title = await page.title().catch(() => "");
@@ -797,6 +947,19 @@ async function collectAvailability(page, evidence, timeout = 15000) {
         .filter(Boolean)
     )
   );
+
+  evidence.availabilityAreaFound = Boolean(
+    evidence.availabilityAreaFound ||
+    evidence.dates.length ||
+    evidence.slots.length
+  );
+  evidence.availabilitySearch = {
+    controlsTried: attempted.size,
+    statesVisited: visitedStates.size,
+    screenshotsTaken,
+    initialDates: beforeState.dates,
+    initialTimes: beforeState.times,
+  };
 
   return evidence.slots || [];
 }
@@ -1147,6 +1310,7 @@ async function runStep(page, step, task, evidence) {
         const slots = await collectAvailability(
           page,
           evidence,
+          task.id,
           timeout
         );
 
@@ -1273,14 +1437,26 @@ export async function executeTask(task) {
 
     if (task.action === "availability") {
       const slots = evidence.slots ?? [];
+      const blocker = evidence.blocker || await detectBlocker(page);
+
+      if (blocker) {
+        await sendStatus(id, {
+          status: "needs_intervention",
+          current_action: `bloqueio: ${blocker}`,
+          evidence: { ...evidence, blocker },
+          error: `blocked_by_${blocker}`,
+        });
+        return;
+      }
 
       const areaFound = Boolean(
+        evidence.availabilityAreaFound ||
         evidence.discovered_dates?.length ||
         evidence.availability?.dates?.length ||
         /hor[áa]rio|disponibilidade|availability|time slot/i.test(String(evidence.text || ""))
       );
       await sendStatus(id, {
-        status: "completed",
+        status: areaFound ? "completed" : "failed",
         current_action: slots.length
           ? "horários coletados"
           : areaFound
@@ -1301,6 +1477,7 @@ export async function executeTask(task) {
           url: evidence.url ?? page.url(),
           reason: slots.length ? null : areaFound ? "no_availability" : "availability_area_not_found",
         },
+        error: areaFound ? null : "availability_area_not_found",
       });
       return;
     }

@@ -45,7 +45,9 @@ export function buildPlan(ctx: TaskContext): PlanStep[] {
   });
 
   if (ctx.action === "availability") {
-    steps.push(openBooking);
+    // Alguns sites não expõem um botão inicial de agendamento. O runner deve
+    // continuar e descobrir o caminho em links, menus, widgets e frames.
+    steps.push({ ...openBooking, optional: true });
     if (ctx.service) {
       steps.push(step({ label: `Selecionar serviço: ${ctx.service}`, kind: "select", value: ctx.service, hints: hintList(h, "service", []), optional: true }));
     }
