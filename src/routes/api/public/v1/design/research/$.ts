@@ -29,7 +29,13 @@ export const Route = createFileRoute("/api/public/v1/design/research/$")({
             .limit(1);
           const job = jobs?.[0];
           if (!job) return response({ task: null });
-          const requestData = (job.review_notes as { research_request?: Record<string, unknown> } | null)?.research_request;
+          let requestData: Record<string, unknown> | undefined;
+          try {
+            const notes = typeof job.review_notes === "string" ? JSON.parse(job.review_notes) : job.review_notes;
+            requestData = (notes as { research_request?: Record<string, unknown> } | null)?.research_request;
+          } catch {
+            requestData = undefined;
+          }
           if (!requestData) return response({ task: null });
           const { data: claimed } = await supabaseAdmin
             .from("design_jobs")

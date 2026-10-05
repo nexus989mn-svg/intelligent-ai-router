@@ -96,7 +96,7 @@ async function gatherWithRunner(spec: DesignSpec, topic: string, jobId: string):
   await supabaseAdmin.from("design_jobs").update({
     stage: "research_queued",
     refs: [],
-    review_notes: { research_request: { query: topic, niche: spec.niche, kind: spec.kind } },
+    review_notes: JSON.stringify({ research_request: { query: topic, niche: spec.niche, kind: spec.kind } }),
   }).eq("id", jobId);
 
   const started = Date.now();
