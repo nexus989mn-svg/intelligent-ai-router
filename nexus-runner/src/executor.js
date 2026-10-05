@@ -813,6 +813,9 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
           });
         });
 
+        await page.waitForLoadState("domcontentloaded", {
+          timeout: Math.min(timeout, 8000),
+        }).catch(() => null);
         await page.waitForTimeout(700);
 
         await record();
@@ -874,6 +877,9 @@ export async function collectAvailability(page, evidence, taskId, timeout = 1500
           });
         });
 
+        await page.waitForLoadState("domcontentloaded", {
+          timeout: Math.min(timeout, 8000),
+        }).catch(() => null);
         await page.waitForTimeout(700);
 
         await record();
