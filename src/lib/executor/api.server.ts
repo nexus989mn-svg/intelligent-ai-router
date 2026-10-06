@@ -313,32 +313,23 @@ export async function tryDispatch(taskId: string) {
   const requiresBrowser = ["book", "availability", "reschedule", "cancel"].includes(String(task.action));
   const plan = Array.isArray(task.plan) ? task.plan : [];
   if (requiresBrowser) {
-    const { browserRunConfigured } = await import("@/lib/browser/cloudflare.server");
-    if (!browserRunConfigured()) {
-      await supabaseAdmin.from("executor_tasks").update({
-        current_action: "aguardando navegador gerenciado",
-        error: null,
-      }).eq("id", taskId);
-      await log(taskId, "info", "Tarefa preservada na fila até o navegador gerenciado estar disponível", "queue");
-      return { dispatched: false, reason: "managed_browser_unavailable" };
-    }
     await supabaseAdmin.from("executor_tasks").update({
       status: "starting",
       started_at: new Date().toISOString(),
       attempts: (task.attempts ?? 0) + 1,
-      current_action: "iniciando navegador gerenciado",
+      current_action: "iniciando Runner externo",
       error: null,
     }).eq("id", taskId);
     try {
-      const { executeManagedTask } = await import("./managed-runner.server");
-      await executeManagedTask(task);
-      return { dispatched: true, engine: "cloudflare-browser-run" };
+      const { executeExternalTask } = await import("./external-runner.server");
+      await executeExternalTask(task);
+      return { dispatched: true, engine: "nexus-external-chromium" };
     } catch (e) {
       const error = String((e as Error).message || e).slice(0, 1000);
       await applyCallback(taskId, {
         status: "failed",
-        current_action: "falha no navegador gerenciado",
-        evidence: { engine: "cloudflare-browser-run", stepsCompleted: 0, stepsTotal: plan.length, failedStep: null, error },
+        current_action: "falha no Runner externo",
+        evidence: { engine: "nexus-external-chromium", stepsCompleted: 0, stepsTotal: plan.length, failedStep: null, error },
         error,
       });
       return { dispatched: false, reason: error };
@@ -538,13 +529,27 @@ export async function listTasks(params: { company_id?: string; status?: string; 
 }
 
 export async function runnerHealth() {
-  const { browserRunConfigured } = await import("@/lib/browser/cloudflare.server");
-  const configured = browserRunConfigured();
-  return {
-    configured,
-    online: false,
-    mode: "cloudflare-browser-run" as const,
-    lastSeenAt: null,
-    version: configured ? { browser: "cloudflare-playwright", managed: true } : null,
-  };
+  const { externalRunnerHealth, externalRunnerUrl } = await import("@/lib/browser/external-runner.server");
+  try {
+    const health = await externalRunnerHealth();
+    const online = health.ok === true && health.chromiumBinaryOk !== false && health.batchActions === true;
+    return {
+      configured: true,
+      online,
+      mode: "nexus-external-chromium" as const,
+      lastSeenAt: online ? new Date().toISOString() : null,
+      version: { browser: health.browser ?? "chromium", chromiumVersion: health.chromiumVersion ?? null, batchActions: health.batchActions === true, vnc: health.vnc === true },
+      endpoint: externalRunnerUrl(),
+    };
+  } catch (error) {
+    return {
+      configured: true,
+      online: false,
+      mode: "nexus-external-chromium" as const,
+      lastSeenAt: null,
+      version: null,
+      endpoint: externalRunnerUrl(),
+      error: String((error as Error).message || error).slice(0, 500),
+    };
+  }
 }

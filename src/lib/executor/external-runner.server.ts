@@ -1,0 +1,174 @@
+// Execução de agendamentos pelo Runner HTTP externo, preservando fila e callbacks.
+import {
+  base64Bytes,
+  contentResult,
+  runBrowserActions,
+  screenshotResult,
+  type BrowserAction,
+  type BrowserActionResult,
+} from "@/lib/browser/external-runner.server";
+import { applyCallback, log, saveScreenshotBytes } from "./api.server";
+
+const TIME_RX = /(?:[01]?\d|2[0-3]):[0-5]\d/g;
+const DATE_RX = /\b(?:\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})\b/g;
+const CAPTCHA_RX = /recaptcha|hcaptcha|captcha|cf-turnstile/i;
+const MFA_RX = /two[- ]factor|c[óo]digo de verifica|verification code|one[- ]time password|\botp\b/i;
+const CONFIRM_RX = /(agendamento (confirmado|realizado)|reserva confirmada|booking confirmed|appointment confirmed|confirmado com sucesso)/i;
+const CODE_RX = /(?:protocolo|c[óo]digo|code|reserva|booking)[^\w]{0,12}([A-Z0-9-]{4,20})/i;
+
+function safeText(value: unknown) {
+  return String(value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function selectorFromHint(hint: string) {
+  const value = hint.trim();
+  if (!value) return null;
+  if (/^(?:[.#\[]|\/\/|\()/.test(value) || /^(?:input|select|textarea|button|a)(?:\[|\.|#|:|\s|>)/i.test(value)) return value;
+  return `text=${value}`;
+}
+
+function firstSelector(hints: unknown, fallback: string[]) {
+  const values = Array.isArray(hints) ? hints.map(String) : [];
+  return [...values, ...fallback].map(selectorFromHint).find(Boolean) ?? null;
+}
+
+function serviceSelector(service: string | null | undefined) {
+  return service ? `text=${safeText(service)}` : "button:not(:has-text(\"VOLTAR\"))";
+}
+
+function bookingActions(task: any): BrowserAction[] {
+  const plan = Array.isArray(task.plan) ? task.plan : [];
+  const booking = firstSelector(plan.find((step: any) => step.label === "Abrir agendamento")?.hints, ["Agendar horário", "Agendar", "Reservar", "Book now"]);
+  const actions: BrowserAction[] = [
+    { action: "navigate", url: task.url },
+    { action: "wait", ms: 1_500 },
+  ];
+  if (booking) actions.push({ action: "click", selector: booking }, { action: "wait", ms: 700 });
+  if (task.service) actions.push({ action: "click", selector: serviceSelector(task.service) }, { action: "wait", ms: 500 });
+  // Avança por profissional e data em jornadas por etapas. Hints específicos do site
+  // continuam tendo prioridade quando foram cadastrados para a empresa.
+  const professional = firstSelector((task.hints as Record<string, unknown> | undefined)?.professional, []);
+  actions.push({ action: "click", selector: professional ?? "button:not(:has-text(\"VOLTAR\"))" }, { action: "wait", ms: 500 });
+  if (task.requested_date) actions.push({ action: "click", selector: `[data-date=\"${safeText(task.requested_date)}\"]` });
+  else actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" });
+  actions.push({ action: "wait", ms: 2_500 });
+  if (task.requested_time) actions.push({ action: "click", selector: `text=${safeText(task.requested_time)}` }, { action: "wait", ms: 500 });
+  if (task.customer_data?.name) actions.push({ action: "fill", selector: 'input[name*="name" i], input[placeholder*="nome" i]', value: String(task.customer_data.name) });
+  if (task.customer_data?.phone) actions.push({ action: "fill", selector: 'input[type="tel"], input[name*="phone" i], input[placeholder*="telefone" i]', value: String(task.customer_data.phone) });
+  if (task.customer_data?.email) actions.push({ action: "fill", selector: 'input[type="email"], input[name*="email" i]', value: String(task.customer_data.email) });
+  const confirm = firstSelector(plan.find((step: any) => step.label === "Confirmar agendamento")?.hints, ["Confirmar agendamento", "Finalizar", "Confirmar"]);
+  if (confirm) actions.push({ action: "click", selector: confirm }, { action: "wait", ms: 3_000 });
+  actions.push({ action: "content" }, { action: "screenshot" });
+  return actions;
+}
+
+function availabilityActions(task: any): BrowserAction[] {
+  const booking = firstSelector(
+    (task.plan ?? []).find((step: any) => step.label === "Abrir agendamento")?.hints,
+    ["Agendar horário", "Agendar", "Reservar", "Book now"],
+  );
+  const actions: BrowserAction[] = [{ action: "navigate", url: task.url }, { action: "wait", ms: 1_200 }];
+  if (booking) actions.push({ action: "click", selector: booking }, { action: "wait", ms: 600 });
+  actions.push({ action: "click", selector: serviceSelector(task.service) }, { action: "wait", ms: 500 });
+  // Sites em etapas normalmente pedem profissional e data antes de expor horários.
+  actions.push(
+    { action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" },
+    { action: "wait", ms: 500 },
+  );
+  if (task.requested_date) {
+    actions.push({ action: "click", selector: `[data-date=\"${safeText(task.requested_date)}\"]` });
+  } else {
+    actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" });
+  }
+  actions.push({ action: "wait", ms: 4_000 }, { action: "content" }, { action: "screenshot" });
+  return actions;
+}
+
+function lastContent(results: BrowserActionResult[]) {
+  const content = contentResult(results);
+  return {
+    text: safeText(content?.text),
+    url: content?.url ?? null,
+    title: content?.title ?? null,
+  };
+}
+
+async function persistShot(taskId: string, results: BrowserActionResult[], label: string) {
+  const shot = screenshotResult(results);
+  if (!shot?.image) return null;
+  return await saveScreenshotBytes(taskId, label, base64Bytes(shot.image));
+}
+
+function blocker(text: string) {
+  if (CAPTCHA_RX.test(text)) return "captcha" as const;
+  if (MFA_RX.test(text)) return "mfa" as const;
+  return null;
+}
+
+export async function executeExternalTask(task: any) {
+  const id = task.id;
+  const evidence: Record<string, unknown> = {
+    engine: "nexus-external-chromium",
+    stepsTotal: Array.isArray(task.plan) ? task.plan.length : 0,
+    stepsCompleted: 0,
+    failedStep: null,
+  };
+  try {
+    await applyCallback(id, { status: "running", current_action: "navegando no site do cliente" });
+    await log(id, "info", `Runner externo abriu ${task.url}`, "browser");
+    const result = await runBrowserActions(task.action === "availability" ? availabilityActions(task) : bookingActions(task));
+    const current = lastContent(result.results);
+    evidence.url = current.url ?? result.url ?? task.url;
+    evidence.title = current.title ?? result.title ?? "";
+    evidence.text = current.text.slice(0, 3_500);
+    evidence.stepsCompleted = Array.isArray(task.plan) ? task.plan.length : 0;
+    await persistShot(id, result.results, task.action === "availability" ? "horarios" : "navegacao");
+
+    const detected = blocker(current.text);
+    if (detected) {
+      evidence.blocker = detected;
+      await applyCallback(id, {
+        status: "needs_intervention",
+        current_action: `bloqueio: ${detected}`,
+        evidence,
+        error: `blocked_by_${detected}`,
+      });
+      return { status: "needs_intervention" as const };
+    }
+
+    if (task.action === "availability") {
+      const slots = [...new Set(current.text.match(TIME_RX) ?? [])];
+      const dates = [...new Set(current.text.match(DATE_RX) ?? [])];
+      const areaFound = slots.length > 0 || /hor[áa]rio|disponibilidade|availability|time slot/i.test(current.text);
+      Object.assign(evidence, { slots, dates, availabilityAreaFound: areaFound, available: slots.length > 0, count: slots.length });
+      await applyCallback(id, {
+        status: areaFound ? "completed" : "failed",
+        current_action: slots.length ? "horários coletados" : areaFound ? "nenhum horário disponível" : "área de horários não encontrada",
+        evidence,
+        result: { action: "availability", available: slots.length > 0, count: slots.length, slots, dates, url: evidence.url, reason: slots.length ? null : areaFound ? "no_availability" : "availability_area_not_found" },
+        error: areaFound ? null : "availability_area_not_found",
+      });
+      return { status: areaFound ? "completed" as const : "failed" as const, slots };
+    }
+
+    const confirmed = CONFIRM_RX.test(current.text);
+    const confirmationCode = current.text.match(CODE_RX)?.[1] ?? null;
+    await applyCallback(id, confirmed ? {
+      status: "completed",
+      current_action: "confirmado pelo site",
+      evidence: { ...evidence, confirmed: true, confirmationCode },
+      result: { confirmationCode, url: evidence.url, confirmedText: current.text.match(CONFIRM_RX)?.[0] ?? null },
+    } : {
+      status: "needs_confirmation",
+      current_action: "sem confirmação explícita do site",
+      evidence,
+      error: "no_explicit_confirmation",
+    });
+    return { status: confirmed ? "completed" as const : "needs_confirmation" as const };
+  } catch (error) {
+    const message = String((error as Error).message || error).slice(0, 1000);
+    evidence.error = message;
+    await applyCallback(id, { status: "failed", current_action: "falha no Runner externo", evidence, error: message });
+    return { status: "failed" as const, error: message };
+  }
+}
