@@ -23,7 +23,7 @@ function safeText(value: unknown) {
 function selectorFromHint(hint: string) {
   const value = hint.trim();
   if (!value) return null;
-  if (/^(?:[.#\[]|\/\/|\()/.test(value) || /^[a-z][a-z0-9_-]*(?:\[[^\]]+\])?(?:[ >:+~.#].*)?$/i.test(value) && !/\s/.test(value)) return value;
+  if (/^(?:[.#\[]|\/\/|\()/.test(value) || /^(?:input|select|textarea|button|a)(?:\[|\.|#|:|\s|>)/i.test(value)) return value;
   return `text=${value}`;
 }
 
