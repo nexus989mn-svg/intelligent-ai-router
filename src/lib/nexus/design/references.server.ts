@@ -81,16 +81,6 @@ export interface ReferenceHarvest {
   topic: string;
 }
 
-type RunnerReference = {
-  source: string;
-  pageUrl: string;
-  imageUrl: string;
-  imageData: string;
-  mime: string;
-  title: string;
-  bytes: number;
-};
-
 async function gatherWithRunner(spec: DesignSpec, topic: string, jobId: string): Promise<DesignReference[]> {
   void jobId;
   const { researchWithManagedBrowser } = await import("./cloudflare-research.server");
