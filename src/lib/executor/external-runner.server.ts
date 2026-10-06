@@ -23,7 +23,7 @@ function safeText(value: unknown) {
 function selectorFromHint(hint: string) {
   const value = hint.trim();
   if (!value) return null;
-  if (/^(?:[.#\[]|\/\/|\(|[a-z][a-z0-9_-]*(?:\[[^\]]+\])?)/i.test(value)) return value;
+  if (/^(?:[.#\[]|\/\/|\()/.test(value) || /^[a-z][a-z0-9_-]*(?:\[[^\]]+\])?(?:[ >:+~.#].*)?$/i.test(value) && !/\s/.test(value)) return value;
   return `text=${value}`;
 }
 
@@ -37,13 +37,27 @@ function serviceSelector(service: string | null | undefined) {
 }
 
 function bookingActions(task: any): BrowserAction[] {
-  const hints = (task.plan ?? []).flatMap((step: any) => Array.isArray(step.hints) ? step.hints : []);
-  const booking = firstSelector(hints, ["Agendar horário", "Agendar", "Reservar", "Book now"]);
+  const plan = Array.isArray(task.plan) ? task.plan : [];
+  const booking = firstSelector(plan.find((step: any) => step.label === "Abrir agendamento")?.hints, ["Agendar horário", "Agendar", "Reservar", "Book now"]);
   const actions: BrowserAction[] = [
     { action: "navigate", url: task.url },
     { action: "wait", ms: 1_500 },
   ];
   if (booking) actions.push({ action: "click", selector: booking }, { action: "wait", ms: 700 });
+  if (task.service) actions.push({ action: "click", selector: serviceSelector(task.service) }, { action: "wait", ms: 500 });
+  // Avança por profissional e data em jornadas por etapas. Hints específicos do site
+  // continuam tendo prioridade quando foram cadastrados para a empresa.
+  const professional = firstSelector((task.hints as Record<string, unknown> | undefined)?.professional, []);
+  actions.push({ action: "click", selector: professional ?? "button:not(:has-text(\"VOLTAR\"))" }, { action: "wait", ms: 500 });
+  if (task.requested_date) actions.push({ action: "click", selector: `[data-date=\"${safeText(task.requested_date)}\"]` });
+  else actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" });
+  actions.push({ action: "wait", ms: 2_500 });
+  if (task.requested_time) actions.push({ action: "click", selector: `text=${safeText(task.requested_time)}` }, { action: "wait", ms: 500 });
+  if (task.customer_data?.name) actions.push({ action: "fill", selector: 'input[name*="name" i], input[placeholder*="nome" i]', value: String(task.customer_data.name) });
+  if (task.customer_data?.phone) actions.push({ action: "fill", selector: 'input[type="tel"], input[name*="phone" i], input[placeholder*="telefone" i]', value: String(task.customer_data.phone) });
+  if (task.customer_data?.email) actions.push({ action: "fill", selector: 'input[type="email"], input[name*="email" i]', value: String(task.customer_data.email) });
+  const confirm = firstSelector(plan.find((step: any) => step.label === "Confirmar agendamento")?.hints, ["Confirmar agendamento", "Finalizar", "Confirmar"]);
+  if (confirm) actions.push({ action: "click", selector: confirm }, { action: "wait", ms: 3_000 });
   actions.push({ action: "content" }, { action: "screenshot" });
   return actions;
 }

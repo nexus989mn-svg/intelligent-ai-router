@@ -13,8 +13,8 @@ Designer: use Nexus routing for creative analysis and image generation; the SVG 
 
 Designer analysis responses must stay compact and bounded so free-tier Nexus providers can return complete JSON without truncation.
 
-Designer reference research runs in the existing Nexus Runner with Playwright; only verified visual pixels may guide multimodal analysis and generation, because search-page text is not visual evidence.
+Designer reference research runs through the shared external Nexus Chromium Runner; only verified screenshot pixels may guide multimodal analysis and generation, because search-page text is not visual evidence.
 
-Executor: interactive browser tasks use the Cloudflare Browser Run binding with @cloudflare/playwright; never launch or bundle a local Chromium binary.
+Executor: interactive browser tasks use the shared external Nexus Chromium Runner batch API; never launch or bundle a local Chromium binary.
 
-Executor and Designer reuse one managed Browser Run integration; each task gets an isolated browser context, closes it in finally, and persists only verified evidence.
+Executor and Designer reuse the same external Nexus Chromium Runner; browser work stays within one atomic batch and only verified evidence is persisted.
