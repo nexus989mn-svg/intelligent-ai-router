@@ -114,27 +114,3 @@ export async function reviewGeneratedVisual(admin: any, opts: ReviewOptions): Pr
   return { approved: !opts.final, score: 0, problems: opts.final ? ["Não foi possível verificar a qualidade da arte final"] : [], correction: "", reviewer: "none", skipped: true };
 }
 
-/** Rasterize a bounded full-page proof in the existing shared runner, not a local browser. */
-export async function reviewFinalArtwork(admin: any, opts: ReviewOptions) {
-  const response = await fetch(opts.imageUrl);
-  if (!response.ok) throw new Error("A arte final não pôde ser aberta para revisão");
-  const svg = await response.text();
-  const viewBox = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
-  if (!viewBox) throw new Error("Arte final sem dimensões verificáveis");
-  const scale = Math.min(640 / Number(viewBox[1]), 640 / Number(viewBox[2]));
-  const proof = svg.replace(/(<svg\b[^>]*?)width="[^"]+"/, `$1width="${Math.round(Number(viewBox[1]) * scale)}"`).replace(/(<svg\b[^>]*?)height="[^"]+"/, `$1height="${Math.round(Number(viewBox[2]) * scale)}"`);
-  const path = `design/reviews/${crypto.randomUUID()}.svg`;
-  const uploaded = await admin.storage.from("nexus-media").upload(path, new TextEncoder().encode(proof), { contentType: "image/svg+xml" });
-  if (uploaded.error) throw new Error("Não foi possível preparar a prova visual");
-  try {
-    const signed = await admin.storage.from("nexus-media").createSignedUrl(path, 300);
-    if (!signed.data?.signedUrl) throw new Error("Prova visual indisponível");
-    const { runBrowserActions, screenshotResult } = await import("../../browser/external-runner.server");
-    const batch = await runBrowserActions([{ action: "navigate", url: signed.data.signedUrl }, { action: "wait", ms: 800 }, { action: "screenshot" }]);
-    const image = screenshotResult(batch.results)?.image;
-    if (!image) throw new Error("O Runner não confirmou os pixels da arte final");
-    return await reviewGeneratedVisual(admin, { ...opts, final: true, imageUrl: image.startsWith("data:") ? image : `data:image/png;base64,${image}` });
-  } finally {
-    await admin.storage.from("nexus-media").remove([path]);
-  }
-}
