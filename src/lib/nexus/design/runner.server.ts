@@ -77,7 +77,9 @@ function buildPrompt(spec: DesignSpec, direction: ArtDirection, page: { prompt: 
   const requestedSymbols = direction.visualDetails?.join("; ") ?? "";
   return [
     page.prompt,
-    `Create only the photographic or illustrative background for a ${spec.kind} in the ${spec.niche} market`,
+    spec.kind === "catalog" || spec.kind === "menu"
+      ? `Create an original editorial supporting photograph or illustration for a ${spec.niche} ${spec.kind}; it will occupy a separate image panel, NOT the background behind text. Show only the page's actual subjects, never a generic shop scene, product sheet with fake labels, or invented merchandise`
+      : `Create only the photographic or illustrative background for a ${spec.kind} in the ${spec.niche} market`,
     `color palette ${direction.palette.join(" ")}`,
     `layout ${direction.layout}`,
     (direction.recipe ?? []).length ? `art direction decisions: ${direction.recipe.join("; ")}` : "",
@@ -85,7 +87,9 @@ function buildPrompt(spec: DesignSpec, direction: ArtDirection, page: { prompt: 
     requestedSymbols ? `specific visual symbols and craft details: ${requestedSymbols}` : "",
     direction.referenceSummary ? `reference-derived visual decisions: ${direction.referenceSummary}` : "",
     "ABSOLUTELY NO TEXT, letters, words, numbers, typography, logos, watermarks, signatures, template badges, interface elements, UI, buttons, browser frames, stock-photo overlays, Canva-style clipart, Pinterest marks, or AI-generator marks. Produce only a raw photographic or artistic background",
-    "Leave the planned negative space unobstructed because exact client content will be typeset separately",
+    spec.kind === "catalog" || spec.kind === "menu"
+      ? "Use art-directed material, color, light and styling from the references; exact catalog information is set in a separate editorial grid, never on top of this image"
+      : "Leave the planned negative space unobstructed because exact client content will be typeset separately",
     `avoid: ${direction.negative}`,
   ]
     .filter(Boolean)
@@ -144,10 +148,9 @@ async function produce(
         best = { url: generated.url, model: generated.model, provider: generated.provider, score: review.score };
         break;
       }
-      if (!best || review.score > best.score) best = { url: generated.url, model: generated.model, provider: generated.provider, score: review.score };
       correction = `${review.problems.join("; ")}. ${review.correction}`.slice(0, 700);
     }
-    const base = best && (best.score >= 6.5 || best.score === 0) ? best : null;
+    const base = best;
     try {
       media = await composeDesignAsset(admin, {
         spec, direction, page, width: size.width, height: size.height,

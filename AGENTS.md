@@ -11,6 +11,8 @@
 
 Designer creation cascades: providers from the Providers tab (Gemini analysis/review, gateway image queue) first, Lovable AI second, local vector composition last; the SVG layer typesets literal client copy and shrinks to fit, because a job must never stall on one paid or exhausted engine.
 
+Catalog and menu composition uses instruction-first editorial grids with contiguous item pagination and an isolated supporting image panel; never route listings through poster overlays, because readable catalogs require a real page hierarchy rather than background photography.
+
 n8n calls to Executor and Designer wait and return the final result in the same HTTP response by default (async/callback optional), because n8n reads the result from the calling node.
 
 Executor matches the requested service to the site's real option names with a deterministic discovery pass, because scheduling must not depend on AI tokens.
