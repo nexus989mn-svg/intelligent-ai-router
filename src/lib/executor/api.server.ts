@@ -232,6 +232,13 @@ export async function createTask(input: CreateTaskInput) {
 
 /** Conta tarefas ativas da empresa (limite de navegadores simultâneos). */
 async function activeCount(companyId: string) {
+  // Tarefas presas há mais de 10 min (execução interrompida) não podem travar a fila.
+  await supabaseAdmin
+    .from("executor_tasks")
+    .update({ status: "failed", current_action: "execução interrompida", error: "execution_interrupted", completed_at: new Date().toISOString() })
+    .eq("company_id", companyId)
+    .in("status", ["starting", "running", "waiting"])
+    .lt("started_at", new Date(Date.now() - 10 * 60_000).toISOString());
   const { count } = await supabaseAdmin
     .from("executor_tasks")
     .select("id", { count: "exact", head: true })
@@ -395,6 +402,17 @@ export async function applyCallback(taskId: string, patch: Record<string, unknow
   if (status) await log(taskId, status === "failed" ? "error" : "info", `Status: ${status}`, "status", patch.evidence ?? null);
 
   if (status && TERMINAL_STATUSES.includes(status)) {
+    const { logActivity } = await import("@/lib/nexus/activity-log.server");
+    await logActivity(supabaseAdmin, {
+      queue: "executor",
+      caller: data.conversation_id ? `n8n:${data.conversation_id}` : "executor",
+      provider: "executor",
+      model: `${data.action}${data.service ? ` · ${data.service}` : ""}`,
+      success: status === "completed",
+      latencyMs: data.started_at ? Date.now() - new Date(data.started_at).getTime() : 0,
+      status,
+      error: data.error ?? null,
+    });
     await notifyCustomerCallback(data);
     // libera a fila da empresa
     const { data: next } = await supabaseAdmin

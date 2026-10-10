@@ -543,6 +543,7 @@ function LogsSection() {
   const [fProvider, setFProvider] = useState("");
   const [fStatus, setFStatus] = useState<"all" | "ok" | "err">("all");
   const [fDate, setFDate] = useState("");
+  const [fQueue, setFQueue] = useState<"all" | "gateway" | "executor" | "designer" | "midia">("all");
 
   const mClear = useMutation({
     mutationFn: () => clear(),
@@ -550,6 +551,7 @@ function LogsSection() {
   });
 
   const filtered = (data ?? []).filter((l: any) => {
+    if (fQueue !== "all" && (l.queue ?? "gateway") !== fQueue) return false;
     if (fProvider && !(l.provider_slug ?? "").includes(fProvider.toLowerCase())) return false;
     if (fStatus === "ok" && !l.success) return false;
     if (fStatus === "err" && l.success) return false;
@@ -590,6 +592,16 @@ function LogsSection() {
           <option value="err">Erros</option>
         </select>
       </div>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por fila">
+        {([
+          ["all", "Todas"], ["gateway", "Gateway"], ["executor", "Executor"], ["designer", "Designer"], ["midia", "Mídia"],
+        ] as const).map(([id, label]) => (
+          <button key={id} type="button" onClick={() => setFQueue(id)}
+            className={`rounded-full border px-3 py-1 text-[11px] ${fQueue === id ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="flex gap-2">
         <button onClick={exportLogs} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-border py-2 text-xs">
           <Download className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />Exportar
@@ -614,9 +626,13 @@ function LogsSection() {
                 {new Date(l.ts).toLocaleString("pt-BR")}
               </span>
             </div>
-            <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground">
+            <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
               <span className="truncate">{l.model ?? "—"}</span>
               <span className="shrink-0">{l.latency_ms}ms</span>
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
+              <span className="rounded-full border border-primary/40 px-2 py-0.5 text-primary">fila: {l.queue ?? "gateway"}</span>
+              {l.caller && <span className="truncate">origem: {l.caller}</span>}
             </div>
             {l.error && (
               <p className="mt-1 inline-flex items-center gap-1.5 truncate text-[11px] text-destructive/80">

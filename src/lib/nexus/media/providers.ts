@@ -223,7 +223,7 @@ async function geminiGenerate(
 }
 
 // ------------------- POLLINATIONS (imagem, sem chave) -------------------
-async function pollinationsImage(model: string, input: MediaInput): Promise<MediaCallResult> {
+async function pollinationsImage(model: string, input: MediaInput, apiKey?: string): Promise<MediaCallResult> {
   const prompt = encodeURIComponent((input.prompt ?? "").slice(0, 1500));
   const params = new URLSearchParams({
     model,
@@ -232,10 +232,16 @@ async function pollinationsImage(model: string, input: MediaInput): Promise<Medi
     nologo: "true",
     seed: String(Math.floor(Math.random() * 1_000_000)),
   });
-  const res = await req(`https://image.pollinations.ai/prompt/${prompt}?${params}`, {
-    method: "GET",
-    headers: { Accept: "image/*" },
-  });
+  // Com a chave cadastrada na aba Provedores, usa a API autenticada (sem marca d'água).
+  const res = apiKey
+    ? await req(`https://gen.pollinations.ai/image/${prompt}?${params}`, {
+        method: "GET",
+        headers: { Accept: "image/*", Authorization: `Bearer ${apiKey}` },
+      })
+    : await req(`https://image.pollinations.ai/prompt/${prompt}?${params}`, {
+        method: "GET",
+        headers: { Accept: "image/*" },
+      });
   if (!res.ok) return classify(res.status, await res.text().catch(() => ""));
   const mime = res.headers.get("content-type") || "";
   if (!mime.startsWith("image/")) {
@@ -435,7 +441,7 @@ export async function callMedia(
   // Provedores abertos (sem chave): tentados primeiro, nunca exigem segredo.
   try {
     if (m.provider === "pollinations" && m.kind === "image")
-      return await pollinationsImage(m.model, input);
+      return await pollinationsImage(m.model, input, (row as ProviderRow & { apiKey?: string }).apiKey);
     if (m.provider === "gtts" && m.kind === "tts") return await gttsSpeak(input);
   } catch (e: any) {
     const msg = String(e?.message ?? e);

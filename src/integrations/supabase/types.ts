@@ -1522,6 +1522,7 @@ export type Database = {
       }
       request_logs: {
         Row: {
+          caller: string | null
           error: string | null
           est_tokens: number | null
           http_status: number | null
@@ -1530,12 +1531,14 @@ export type Database = {
           model: string | null
           provider_id: string | null
           provider_slug: string | null
+          queue: string | null
           status: string | null
           success: boolean
           switch_reason: string | null
           ts: string
         }
         Insert: {
+          caller?: string | null
           error?: string | null
           est_tokens?: number | null
           http_status?: number | null
@@ -1544,12 +1547,14 @@ export type Database = {
           model?: string | null
           provider_id?: string | null
           provider_slug?: string | null
+          queue?: string | null
           status?: string | null
           success?: boolean
           switch_reason?: string | null
           ts?: string
         }
         Update: {
+          caller?: string | null
           error?: string | null
           est_tokens?: number | null
           http_status?: number | null
@@ -1558,6 +1563,7 @@ export type Database = {
           model?: string | null
           provider_id?: string | null
           provider_slug?: string | null
+          queue?: string | null
           status?: string | null
           success?: boolean
           switch_reason?: string | null

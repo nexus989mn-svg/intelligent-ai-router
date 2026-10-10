@@ -9,7 +9,13 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 
-Designer: use Nexus routing for creative analysis and image generation; the SVG layer only typesets literal client copy over the returned image and rejects overflow, because deterministic artwork must not replace art direction or silently crop requested content.
+Designer creation cascades: providers from the Providers tab (Gemini analysis/review, gateway image queue) first, Lovable AI second, local vector composition last; the SVG layer typesets literal client copy and shrinks to fit, because a job must never stall on one paid or exhausted engine.
+
+n8n calls to Executor and Designer wait and return the final result in the same HTTP response by default (async/callback optional), because n8n reads the result from the calling node.
+
+Executor matches the requested service to the site's real option names with a deterministic discovery pass, because scheduling must not depend on AI tokens.
+
+Every Executor, Designer and media attempt is written to request_logs with its queue and caller, because the Logs tab must show which queue served each call.
 
 Designer analysis responses must stay compact and bounded so free-tier Nexus providers can return complete JSON without truncation.
 

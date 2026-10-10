@@ -33,8 +33,9 @@ Content-Type: application/json
   "date": "{{ $json.data }}",
   "time": "{{ $json.hora }}",
   "customer": { "name": "{{ $json.nome }}", "phone": "{{ $json.telefone }}" },
-  "conversation_id": "{{ $json.conversation_id }}",
-  "callback_url": "https://SEU-N8N/webhook/executor"
+  "conversation_id": "{{ $json.conversation_id }}"
+  // a resposta desta chamada já traz o resultado final (Timeout do nó: 300 s)
+  // opcional: "async": true + "callback_url" para receber depois
 }`;
 
   const scheduleCompanies = `GET ${base}/api/public/executor/companies
@@ -42,13 +43,15 @@ Authorization: Bearer <EXECUTOR_API_KEY>
 
 // Use no pedido o id, slug ou nome exato retornado aqui.`;
 
-  const scheduleCallback = `// Webhook do n8n recebe quando o Executor termina
+  const scheduleCallback = `// Resposta da própria chamada (mesmo formato no callback opcional)
 {
   "task_id": "...",
   "company_id": "...",
   "conversation_id": "wa-5511999998888",
   "status": "completed | needs_customer | needs_intervention | failed",
-  "evidence": { "confirmation": "...", "slots": ["14:30"] }
+  "finished": true,
+  "result": { "slots": ["14:30"], "available_services": ["..."] },
+  "screenshots": ["https://..."]
 }`;
 
   const designCreate = `POST ${base}/api/public/v1/design/jobs
@@ -68,23 +71,23 @@ Content-Type: application/json
   "copy": ["Massa de fermentação natural"],
   "contacts": ["@suapizzaria", "(11) 99999-8888"],
   "brief": "{{ $json.pedido_do_cliente }}",
-  "callback_url": "https://SEU-N8N/webhook/designer",
-  "sync": false,                // false = recebe job_id e depois callback/GET
+  // a resposta desta chamada já traz as artes prontas (Timeout do nó: 600 s)
+  // opcional: "async": true + "callback_url" para receber depois
   "intercept": false            // true = pausa em "review" para revisão manual no painel
 }`;
 
-  const designCallback = `// Retorno (callback ou GET) — sempre amarrado ao pedido
+  const designCallback = `// Resposta da própria chamada — sempre amarrada ao pedido
 {
-  "jobId": "...",
-  "companyId": "...",
-  "clientRef": "wa-5511999998888",
-  "conversationId": "wa-5511999998888",
+  "job_id": "...",
+  "company_id": "...",
+  "client_ref": "wa-5511999998888",
+  "conversation_id": "wa-5511999998888",
   "status": "completed | partial | failed",
-  "artDirection": { "concept": "...", "palette": ["#..."] },
-  "references": [{ "source": "behance", "url": "..." }],
-  "assets": [{ "page": 1, "label": "capa", "url": "https://...", "mime": "image/png" }],
-  "callback": { "delivered": true, "status": 200 },
-  "checklist": ["marca visível", "2 item(ns) do pedido"]
+  "finished": true,
+  "image_url": "https://...",
+  "assets": [{ "page": 1, "label": "peça 1", "url": "https://...", "mime": "image/svg+xml" }],
+  "art_direction": { "concept": "...", "palette": ["#..."] },
+  "references": [{ "source": "pinterest", "url": "..." }]
 }`;
 
   const designPoll = `GET ${base}/api/public/v1/design/jobs?id={{ $json.job_id }}
@@ -124,7 +127,7 @@ POST ${base}/api/public/v1/design/process`;
           <p className="text-muted-foreground">Antes, consulte as empresas cadastradas para não enviar um identificador inexistente.</p>
           <Code>{scheduleCompanies}</Code>
           <Code>{scheduleCreate}</Code>
-          <p className="font-medium">2. Nó Webhook — receber o resultado</p>
+          <p className="font-medium">2. Resultado — chega na saída do mesmo nó HTTP</p>
           <Code>{scheduleCallback}</Code>
           <p className="text-muted-foreground">
             Use um nó Switch no <code>status</code>: <code>completed</code> responde o cliente,
@@ -142,14 +145,13 @@ POST ${base}/api/public/v1/design/process`;
           </p>
           <p className="font-medium">1. Nó HTTP Request — criar pedido de arte</p>
           <Code>{designCreate}</Code>
-          <p className="font-medium">2. Nó Webhook — receber as artes</p>
+          <p className="font-medium">2. Resultado — chega na saída do mesmo nó HTTP</p>
           <Code>{designCallback}</Code>
           <p className="font-medium">3. Consultar / empurrar a fila</p>
           <Code>{designPoll}</Code>
           <p className="text-muted-foreground">
-             A resposta inicial confirma em <code>received</code> tudo que foi interpretado. O callback entrega as URLs
-             das imagens; se ele falhar, consulte o <code>result_url</code> retornado na criação. Use <code>sync: true</code>
-             somente para pedidos pequenos que precisam voltar na mesma resposta.
+             O n8n espera e recebe as artes na saída do próprio nó (configure Timeout de 600 s em Options).
+             Se a resposta vier com <code>finished: false</code>, consulte o <code>result_url</code> retornado.
           </p>
         </div>
       )}

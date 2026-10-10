@@ -76,6 +76,66 @@ function list(value: unknown): string[] {
   return [];
 }
 
+const SECTION_NAMES: Record<string, string> = {
+  brand: "marca|nome|empresa|estabelecimento|loja",
+  items: "servi[çc]os|produtos|itens|pratos|sabores|op[çc][õo]es|pre[çc]os|tabela",
+  copy: "texto|textos|slogan|chamada|frase|t[íi]tulo|headline|oferta|promo[çc][ãa]o",
+  contacts: "contato|contatos|telefone|whatsapp|endere[çc]o|instagram|site|e-?mail",
+  notes: "observa[çc][õo]es|obs|estilo|cores|paleta",
+};
+
+/** Divide o texto em seções "Rótulo: conteúdo" até o próximo rótulo conhecido. */
+function sections(text: string) {
+  const all = Object.values(SECTION_NAMES).join("|");
+  const re = new RegExp(`(?<=^|[\\n.;!?,]\\s*)(${all})\\s*:`, "gi");
+  const marks = [...text.matchAll(re)].map((m) => ({ label: m[1].toLowerCase(), start: (m.index ?? 0) + m[0].length, at: m.index ?? 0 }));
+  const out: Record<string, string[]> = {};
+  marks.forEach((mark, index) => {
+    const end = index + 1 < marks.length ? marks[index + 1].at : text.length;
+    const value = text.slice(mark.start, end).trim().replace(/[.;]\s*$/, "");
+    const key = Object.entries(SECTION_NAMES).find(([, names]) => new RegExp(`^(?:${names})$`, "i").test(mark.label))?.[0];
+    if (key && value) (out[key] ??= []).push(value);
+  });
+  return out;
+}
+
+function splitItems(value: string) {
+  // separa por ; quebra • | e por vírgula que não esteja dentro de um preço (49,90)
+  return value
+    .split(/\s*(?:[;\n•|]|,(?!\d{2}\b))\s*/)
+    .map((item) => item.trim().replace(/\.$/, ""))
+    .filter((item) => item.length > 1);
+}
+
+const BUSINESS_WORDS = "barbearia|pizzaria|hamburgueria|cafeteria|restaurante|padaria|confeitaria|academia|cl[ií]nica|loja|sal[aã]o|pet shop|studio|est[uú]dio|doceria|lanchonete|a[çc]aiteria|sorveteria|boutique";
+const BUSINESS = BUSINESS_WORDS.split("|").map((word) => `[${word[0]}${word[0].toUpperCase()}]${word.slice(1)}`).join("|");
+const KEEP_WORD = /^(?:studio|est[uú]dio|boutique|loja|cl[ií]nica|academia)$/i;
+
+/** Extrai marca, itens, textos e contatos do texto livre enviado pelo n8n, sem IA. */
+export function extractFromText(text: string) {
+  const sec = sections(text);
+  let brand = sec.brand?.[0] ?? text.match(/["“]([^"”]{2,40})["”]/)?.[1] ?? "";
+  if (!brand) {
+    const m = text.match(new RegExp(`\\b(${BUSINESS})\\s+((?:[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][\\wÀ-ú'&]*)(?:\\s+(?:d[aeo]s?\\s+)?[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][\\wÀ-ú'&]*){0,3})`));
+    if (m) brand = KEEP_WORD.test(m[1]) ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}` : m[2];
+  }
+  let items = (sec.items ?? []).flatMap(splitItems);
+  if (!items.length) {
+    items = [...text.matchAll(/((?:[A-ZÁÉÍÓÚÂÊÔÃÕÇa-zà-ú+&][\wÀ-ú+&'-]*\s+){0,3}[A-ZÁÉÍÓÚÂÊÔÃÕÇa-zà-ú][\wÀ-ú'-]*)\s*[-–:]?\s*(R\$\s*\d+(?:[.,]\d{2})?)/g)]
+      .map((m) => `${(m[1].split(/\s+(?:com|e|:)\s+/i).pop() ?? m[1]).replace(/^(?:com|e|de|da|do|por|a|o)\s+/i, "").trim()} ${m[2]}`);
+  }
+  items = items.map((item) => item.replace(/\s*[-–:]\s*(R\$)/, " $1").replace(/R\$\s*/, "R$ ").trim());
+  const copy = (sec.copy ?? []).map((value) => value.trim()).filter(Boolean);
+  const contacts = [
+    ...(sec.contacts ?? []).flatMap(splitItems),
+    ...(text.match(/\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4}/g) ?? []),
+    ...(text.match(/@[a-z0-9_.]{3,30}/gi) ?? []).map((handle) => handle.replace(/\.$/, "")),
+    ...(text.match(/\b(?:https?:\/\/|www\.)[^\s,;]+/gi) ?? []),
+  ].map((value) => value.trim());
+  const uniqueContacts = contacts.filter((value, index) => value && !contacts.slice(0, index).some((other) => other.includes(value) || value.includes(other)));
+  return { brand: brand.trim(), items, copy, contacts: uniqueContacts, notes: sec.notes?.join(". ") };
+}
+
 /** Normaliza o pedido: aceita texto livre do n8n + campos estruturados. */
 export function parseBrief(brief: string, raw: Record<string, unknown> = {}): DesignSpec {
   const text = brief.trim();
@@ -92,18 +152,22 @@ export function parseBrief(brief: string, raw: Record<string, unknown> = {}): De
     Math.max(1, Number(raw.pages ?? raw.quantity ?? defaultPages(kind)) || defaultPages(kind)),
   );
 
+  const extracted = extractFromText(text);
+  const structuredItems = list(raw.items ?? raw.products ?? raw.dishes ?? raw.services);
+  const structuredCopy = list(raw.copy ?? raw.texts ?? raw.slogan);
+  const structuredContacts = list(raw.contacts ?? raw.contact ?? raw.phone);
   return {
     kind,
     niche: String(raw.niche ?? raw.segment ?? "").trim() || inferNiche(text),
-    brand: String(raw.brand ?? raw.company_name ?? "").trim() || undefined,
-    items: list(raw.items ?? raw.products ?? raw.dishes),
+    brand: String(raw.brand ?? raw.company_name ?? raw.brand_name ?? "").trim() || extracted.brand || undefined,
+    items: structuredItems.length ? structuredItems : extracted.items,
     palette: [...new Set([...palette, ...hexes])],
-    contacts: list(raw.contacts ?? raw.contact),
-    copy: list(raw.copy ?? raw.texts ?? raw.slogan),
+    contacts: structuredContacts.length ? structuredContacts : extracted.contacts,
+    copy: structuredCopy.length ? structuredCopy : extracted.copy,
     format,
     pages: kind === "logo" ? Math.min(4, pages) : pages,
     language: String(raw.language ?? "pt-BR"),
-    notes: String(raw.notes ?? "").trim() || undefined,
+    notes: String(raw.notes ?? "").trim() || extracted.notes || undefined,
   };
 }
 

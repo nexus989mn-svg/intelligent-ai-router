@@ -13,6 +13,7 @@ import {
   saveMediaRotation,
   syncMediaRotation,
 } from "./rotation";
+import { logActivity } from "../activity-log.server";
 
 const BUCKET = "nexus-media";
 const SIGNED_TTL = 60 * 60 * 24 * 365; // 1 ano
@@ -26,6 +27,10 @@ export interface MediaRunInput extends MediaInput {
   maxAttempts?: number;
   /** bloqueia geradores abertos de qualidade inconsistente em trabalhos profissionais */
   allowKeyless?: boolean;
+  /** provedores que não podem ser usados nesta chamada */
+  excludeProviders?: string[];
+  /** restringe a chamada a estes provedores */
+  onlyProviders?: string[];
 }
 
 export interface MediaRunResult {
@@ -74,12 +79,20 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
   }
   // Provedores abertos (sem chave) estão SEMPRE disponíveis — não dependem
   // de cadastro na tabela providers nem de segredo.
+  // A chave do Pollinations pode estar como segredo ou cadastrada na aba Provedores.
+  let pollinationsKey = process.env["POLLINATIONS_API_KEY"] || "";
+  if (!pollinationsKey) {
+    const { data: row } = await admin.from("providers").select("secret_name").eq("slug", "pollinations").maybeSingle();
+    const value = String(row?.secret_name ?? "");
+    pollinationsKey = /^(sk|pk)_[A-Za-z0-9]+$/.test(value) ? value : process.env[value] || "";
+  }
   for (const [slug, base] of Object.entries(KEYLESS_PROVIDERS)) {
     map.set(slug, {
       slug,
       base_url: base,
       default_model: null,
       secret_name: `__KEYLESS_${slug.toUpperCase()}`,
+      ...(slug === "pollinations" && pollinationsKey ? { apiKey: pollinationsKey } : {}),
     } as ProviderRow);
   }
   if (process.env["LOVABLE_API_KEY"]) {
@@ -178,13 +191,21 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
   };
 
   const providers = await activeProviders(admin);
+  for (const slug of input.excludeProviders ?? []) providers.delete(slug);
+  if (input.onlyProviders?.length) {
+    for (const slug of [...providers.keys()]) if (!input.onlyProviders.includes(slug)) providers.delete(slug);
+  }
+  // Provedor aberto com chave cadastrada deixa de ser "sem chave" (sem marca d'água).
+  const keyedOpen = new Set(
+    [...providers.entries()].filter(([, row]) => Boolean((row as ProviderRow & { apiKey?: string }).apiKey)).map(([slug]) => slug),
+  );
   if (providers.size === 0) return await fail("Nenhum provedor ativo com segredo configurado");
 
   let state = await loadMediaRotation(admin, queue);
   state = syncMediaRotation(state, queue, new Set(providers.keys())).state;
 
   const maxAttempts = Math.min(6, Math.max(1, input.maxAttempts ?? 4));
-  let candidates = nextAvailable(state, input.kind, maxAttempts);
+  let candidates = nextAvailable(state, input.kind, maxAttempts).filter((entry) => providers.has(entry.provider));
   if (input.forceKey) {
     const forced = state.entries[input.forceKey];
     if (forced) candidates = [forced, ...candidates.filter((c) => c.key !== input.forceKey)];
@@ -198,14 +219,18 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
   // Último recurso: modelos sem chave nunca esgotam — sempre no fim da fila.
   if (input.allowKeyless !== false) {
     const keylessFallback = MEDIA_MODELS.filter(
-      (m) => m.kind === input.kind && KEYLESS_PROVIDERS[m.provider],
+      (m) => m.kind === input.kind && KEYLESS_PROVIDERS[m.provider] && providers.has(m.provider),
     )
       .map((m) => state.entries[keyOf(m.provider, m.model)])
       .filter((e): e is NonNullable<typeof e> => Boolean(e))
       .filter((e) => !candidates.some((c) => c.key === e.key));
     candidates = [...candidates, ...keylessFallback];
   } else {
-    candidates = candidates.filter((entry) => !KEYLESS_PROVIDERS[entry.provider]);
+    const keyed = MEDIA_MODELS.filter((m) => m.kind === input.kind && keyedOpen.has(m.provider))
+      .map((m) => state.entries[keyOf(m.provider, m.model)])
+      .filter((e): e is NonNullable<typeof e> => Boolean(e))
+      .filter((e) => !candidates.some((c) => c.key === e.key));
+    candidates = [...candidates, ...keyed].filter((entry) => !KEYLESS_PROVIDERS[entry.provider] || keyedOpen.has(entry.provider));
   }
   const minimumQuality = Math.max(0, Math.min(1, input.minQuality ?? 0));
   candidates = candidates.filter((entry) => (catalogModel(entry.key)?.quality ?? 0) >= minimumQuality);
@@ -252,6 +277,15 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
     const res = await callMedia(row, cat, input);
     const latency = Date.now() - t0;
     await bumpStats(admin, input.kind, cat.model, cat.provider, res.ok, latency);
+    await logActivity(admin, {
+      queue: input.source?.startsWith("design:") ? "designer" : "midia",
+      caller: input.source ?? null,
+      provider: cat.provider,
+      model: cat.model,
+      success: res.ok,
+      latencyMs: latency,
+      error: res.ok ? null : res.message,
+    });
 
     if (!res.ok) {
       const reason =
