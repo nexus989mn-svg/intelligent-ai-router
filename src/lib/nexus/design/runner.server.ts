@@ -163,7 +163,7 @@ async function produce(
       await step(admin, job.id, "producing", `${page.label}: base recusada na composição, usando criação vetorial própria`);
       media = await composeDesignAsset(admin, { spec, direction, page, width: size.width, height: size.height });
     }
-    if (!base) await step(admin, job.id, "producing", `${page.label}: geradores indisponíveis, criação vetorial própria sem tokens`);
+    if (!base) await step(admin, job.id, "producing", noImageRequested ? `${page.label}: pedido sem foto respeitado, diagramação vetorial` : `${page.label}: geradores indisponíveis, criação vetorial própria sem tokens`);
     if ((spec.kind === "catalog" || spec.kind === "menu") && media?.url) {
       await step(admin, job.id, "reviewing", `${page.label}: conteúdo e limites verificados; arte final disponível para revisão humana, sem aprovação visual automática`);
     }
@@ -336,12 +336,12 @@ export async function runDesignJob(
       .from("design_jobs")
       .update({
         status: result.status,
-        stage: result.status,
+        stage: result.status === "review" ? "awaiting_final_review" : result.status,
         error: result.error ?? null,
         finished_at: new Date().toISOString(),
       })
       .eq("id", jobId);
-    await step(admin, jobId, result.status, `Entrega ${result.status} · ${ok} peça(s)`);
+    await step(admin, jobId, result.status === "review" ? "awaiting_final_review" : result.status, result.status === "review" ? `Arte final aguardando revisão · ${ok} peça(s)` : `Entrega ${result.status} · ${ok} peça(s)`);
   } catch (e) {
     result.error = e instanceof Error ? e.message : String(e);
     const completedAssets = result.assets.filter((asset) => asset.url);
