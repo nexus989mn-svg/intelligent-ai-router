@@ -109,8 +109,25 @@ async function produce(
   const kind = spec.kind === "video" ? "video" : "image";
   const prompt = promptOverride?.trim() || buildPrompt(spec, direction, page);
   let media: { url?: string | null; mime?: string | null; model?: string; provider?: string } | null = null;
+  let approved = false;
+  const noPhoto = /sem (?:foto|imagem|fotografia)/i.test(spec.notes ?? "");
 
-  if (kind === "image") {
+  if (kind === "image" && !promptOverride && !noPhoto) {
+    // 1º caminho: arte final integrada guiada pelas capturas reais das referências,
+    // com inspeção visual e correção localizada (limite de tentativas).
+    const { createFinalArt } = await import("./final-art.server");
+    const art = await createFinalArt(admin, {
+      spec, direction, page, width: size.width, height: size.height, references,
+      onStep: (stage, message) => step(admin, job.id, stage, message),
+    });
+    await step(admin, job.id, "final_art", `${page.label}: ${art.attempts.length} tentativa(s) · melhor ${art.score}/10 · referências usadas: ${art.referencesUsed.length}${art.terminal ? ` · engine indisponível: ${art.terminal.slice(0, 120)}` : ""}`);
+    if (art.url) {
+      media = { url: art.url, mime: "image/png", model: art.model, provider: art.provider };
+      approved = art.approved;
+    }
+  }
+
+  if (kind === "image" && !media) {
     // Ordem de criação: 1) provedores da aba Provedores (Gateway Nexus de imagem),
     // 2) gerador Lovable AI como segunda opção, 3) composição vetorial local sem tokens.
     const { runMedia } = await import("../media/router");
@@ -195,7 +212,7 @@ async function produce(
     prompt,
   });
 
-  return { media, prompt, kind };
+  return { media, prompt, kind, approved };
 }
 
 function specOf(job: any) {
@@ -309,10 +326,12 @@ export async function runDesignJob(
     await admin.from("design_assets").delete().eq("job_id", jobId);
 
     const pageErrors: string[] = [];
+    let unapproved = 0;
     for (const page of direction.pages) {
       await step(admin, jobId, "producing", `Criando ${page.label} (${page.page}/${direction.pages.length})`);
       try {
-        const { media } = await produce(admin, job, spec, direction, page, undefined, visualReferences);
+        const { media, approved } = await produce(admin, job, spec, direction, page, undefined, visualReferences);
+        if (!approved) unapproved++;
         result.assets.push({
           page: page.page,
           label: page.label,
@@ -332,7 +351,8 @@ export async function runDesignJob(
 
     const ok = result.assets.filter((a) => a.url).length;
     result.status = ok === result.assets.length && ok > 0 ? "completed" : ok > 0 ? "partial" : "failed";
-    if (result.status === "completed" && (spec.kind === "catalog" || spec.kind === "menu")) result.status = "review";
+    // Só é entrega concluída quando todas as peças passaram na inspeção visual.
+    if (result.status === "completed" && unapproved > 0) result.status = "review";
     if (pageErrors.length) result.error = pageErrors.join(" | ");
     if (result.status === "failed" && !result.error) result.error = "Nenhuma peça pôde ser gerada";
 
