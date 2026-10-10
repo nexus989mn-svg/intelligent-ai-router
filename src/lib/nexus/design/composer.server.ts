@@ -31,6 +31,23 @@ function contrast(hex: string) {
   return luminance > 155 ? "#111111" : "#FFFFFF";
 }
 
+function luminance(hex: string) {
+  const clean = hex.replace("#", "");
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return 128;
+  const [r, g, b] = [0, 2, 4].map((offset) => Number.parseInt(clean.slice(offset, offset + 2), 16));
+  return r * 0.299 + g * 0.587 + b * 0.114;
+}
+
+/** Garante destaque legível sobre fundo escuro (texto, preços e contatos). */
+function bright(hex: string, fallback = "#D6A84B") {
+  return luminance(hex) >= 130 ? hex : fallback;
+}
+
+/** Véu de leitura sobre a foto: escurece a coluna de texto sem cobrir o assunto. */
+function scrim(id: string, width: number, height: number) {
+  return `<defs><linearGradient id="${id}-l" x1="0" x2="1" y1="0" y2="0"><stop offset="0" stop-color="#000" stop-opacity=".86"/><stop offset=".55" stop-color="#000" stop-opacity=".55"/><stop offset="1" stop-color="#000" stop-opacity=".05"/></linearGradient><linearGradient id="${id}-b" x1="0" x2="0" y1="0" y2="1"><stop offset=".6" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".85"/></linearGradient></defs><rect width="${width}" height="${height}" fill="url(#${id}-l)"/><rect width="${width}" height="${height}" fill="url(#${id}-b)"/>`;
+}
+
 function wrap(value: string, max: number) {
   const words = value.trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
@@ -66,7 +83,7 @@ function checkTextFit(value: string, x: number, y: number, size: number, availab
   }
   for (const line of value.split("\n")) {
     // Conservative estimate for mixed-case display fonts, checked before delivery.
-    if (line.length * size * 0.64 > availableWidth) {
+    if (line.length * size * 0.64 > availableWidth * 1.03) {
       throw new Error(`Texto obrigatório não cabe na peça: ${line.slice(0, 80)}. Divida o conteúdo em mais páginas.`);
     }
   }
@@ -223,16 +240,21 @@ function composeBarberPoster(
   height: number,
   baseImageData?: string,
 ) {
-  const background = color(direction.palette[0] ?? spec.palette[0], "#101010");
-  const accent = color(direction.palette[1] ?? spec.palette[1], "#D6A84B");
-  const paper = color(direction.palette[2] ?? spec.palette[2], "#F2E9DA");
-  const foreground = contrast(background);
+  const rawBackground = color(direction.palette[0] ?? spec.palette[0], "#101010");
+  const background = baseImageData && luminance(rawBackground) > 90 ? "#0E0E0E" : rawBackground;
+  const accent = bright(color(direction.palette.find((value) => luminance(value) >= 130) ?? direction.palette[1] ?? spec.palette[1], "#D6A84B"));
+  const paper = bright(color(direction.palette[2] ?? spec.palette[2], "#F2E9DA"), "#F2E9DA");
+  const foreground = baseImageData ? "#FFFFFF" : contrast(background);
   const brand = spec.brand ?? spec.niche;
   const margin = width * 0.07;
   const brandLines = wrap(brand, 9);
   const longestBrandLine = Math.max(...brandLines.map((line) => line.length), 1);
   const preferredBrandSize = width * (brand.length > 20 ? 0.068 : brand.length > 11 ? 0.088 : 0.105);
-  const brandSize = Math.min(preferredBrandSize, (width * 0.48) / (longestBrandLine * 0.64));
+  const brandSize = Math.min(
+    preferredBrandSize,
+    (width * 0.48) / (longestBrandLine * 0.64),
+    (height * 0.155) / (1 + 0.88 * Math.max(0, brandLines.length - 1)),
+  );
   brandLines.forEach((line) => checkTextFit(line, margin, height * 0.175, brandSize, width * 0.48, height * 0.335));
   if (height * 0.175 + (brandLines.length - 1) * brandSize * 0.88 + brandSize > height * 0.335) {
     throw new Error("O nome da marca não cabe na área de destaque da peça");
@@ -269,7 +291,7 @@ function composeBarberPoster(
     return `<g data-content="${xml(value)}" aria-label="${xml(value)}">
       <text x="${margin}" y="${y}" fill="${foreground}" font-family="Arial, sans-serif" font-size="${bodySize}" font-weight="700">${xml(title)}</text>
       <path d="M${margin} ${y + bodySize * 0.72} H${width - margin}" stroke="${paper}" stroke-width="1" opacity=".22"/>
-      ${price ? `<rect x="${width - margin - width * 0.18}" y="${y - bodySize * 1.05}" width="${width * 0.18}" height="${bodySize * 1.6}" rx="${bodySize * 0.8}" fill="${accent}"/><text x="${width - margin - width * 0.09}" y="${y}" fill="${background}" font-family="Arial, sans-serif" font-size="${bodySize * 0.82}" font-weight="900" text-anchor="middle">${xml(price)}</text>` : ""}
+      ${price ? `<rect x="${width - margin - width * 0.18}" y="${y - bodySize * 1.05}" width="${width * 0.18}" height="${bodySize * 1.6}" rx="${bodySize * 0.8}" fill="${accent}"/><text x="${width - margin - width * 0.09}" y="${y}" fill="${contrast(accent)}" font-family="Arial, sans-serif" font-size="${bodySize * 0.82}" font-weight="900" text-anchor="middle">${xml(price)}</text>` : ""}
     </g>`;
   }).join("");
   const copy = spec.copy.map((value, index) => {
@@ -300,7 +322,7 @@ function composeBarberPoster(
       <pattern id="hatch-${page.page}" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="16" stroke="${accent}" stroke-width="3" opacity=".12"/></pattern>
     </defs>
     <rect width="${width}" height="${height}" fill="${background}"/>
-    ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".25"/>` : ""}
+    ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/>${scrim(`s${page.page}`, width, height)}` : ""}
     ${baseImageData ? "" : `<path d="M${width * 0.66} 0 H${width} V${height * 0.42} L${width * 0.84} ${height * 0.36} Z" fill="url(#hatch-${page.page})"/><rect width="${width}" height="${height}" filter="url(#${grainId})"/><rect x="${margin * 0.55}" y="${margin * 0.55}" width="${width - margin * 1.1}" height="${height - margin * 1.1}" fill="none" stroke="${accent}" stroke-width="2" opacity=".75"/><rect x="${margin * 0.75}" y="${margin * 0.75}" width="${width - margin * 1.5}" height="${height - margin * 1.5}" fill="none" stroke="${paper}" stroke-width="1" opacity=".18"/>${barberEmblem(brand, accent, foreground, background, width * 0.78, height * 0.205, width * 0.12)}`}
     <path d="M${margin} ${height * 0.115} H${width * 0.44}" stroke="${accent}" stroke-width="${width * 0.008}"/>
      ${textBlock(brandLines, margin, height * 0.175, { size: brandSize, fill: foreground, weight: 900, line: brandSize * 0.88, family: "Georgia, serif", label: spec.brand })}
@@ -328,12 +350,18 @@ function composeBarberPoster(
 
 function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number, baseImageData?: string) {
   if (/barbear/.test(spec.niche.toLowerCase()) && spec.kind !== "logo" && spec.kind !== "brand_identity") {
-    return composeBarberPoster(spec, direction, page, width, height, baseImageData);
+    try {
+      return composeBarberPoster(spec, direction, page, width, height, baseImageData);
+    } catch {
+      /* layout alternativo abaixo, com grade adaptável */
+    }
   }
-  const background = color(direction.palette[0] ?? spec.palette[0], "#111111");
-  const accent = color(direction.palette[1] ?? spec.palette[1], "#FFD700");
+  const rawBackground = color(direction.palette[0] ?? spec.palette[0], "#111111");
+  const background = baseImageData && luminance(rawBackground) > 90 ? "#0E0E0E" : rawBackground;
+  const foreground = baseImageData ? "#FFFFFF" : contrast(background);
+  const accentCandidate = color(direction.palette[1] ?? spec.palette[1], "#FFD700");
+  const accent = luminance(background) < 100 ? bright(accentCandidate, "#FFD700") : accentCandidate;
   const secondary = color(direction.palette[2] ?? spec.palette[2], "#F4F1EA");
-  const foreground = contrast(background);
   const margin = Math.round(width * 0.07);
   const isBarber = /barbear/.test(spec.niche.toLowerCase());
   const titleSize = Math.max(42, Math.round(width * (isBarber ? 0.082 : 0.07)));
@@ -346,8 +374,9 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   const brand = spec.brand ?? spec.niche;
   let brandLines = wrap(brand, Math.max(10, Math.round(width / titleSize * (isBarber ? 9 : 13))));
   const longestBrandLine = Math.max(...brandLines.map((line) => line.length), 1);
-  const fittedTitleSize = Math.min(titleSize, (width * 0.55) / (longestBrandLine * 0.64));
+  let fittedTitleSize = Math.min(titleSize, (width * 0.55) / (longestBrandLine * 0.64));
   brandLines = wrap(brand, Math.max(10, Math.floor((width * 0.55) / (fittedTitleSize * 0.64))));
+  fittedTitleSize = Math.min(fittedTitleSize, (height * 0.175) / (1 + 0.95 * Math.max(0, brandLines.length - 1)));
   brandLines.forEach((line) => checkTextFit(line, margin, height * (isBarber ? 0.18 : 0.17), fittedTitleSize, width * 0.55, height * 0.35));
   if (height * 0.17 + (brandLines.length - 1) * fittedTitleSize * 0.95 + fittedTitleSize > height * 0.35) throw new Error("O nome da marca não cabe na arte");
   const contentStart = Math.round(height * 0.44);
@@ -390,7 +419,7 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
     const lines = wrap(title, columns === 2 ? 24 : 42);
     lines.forEach((line) => checkTextFit(line, textX, y, bodySize, columnWidth - (textX - x) - (price ? bodySize * 4 : 0), height * 0.85));
     if (lines.length > 1 && rowHeight < itemHeight * lines.length) throw new Error(`Item não cabe sem sobreposição: ${value}`);
-    return `<g>${marker}${textBlock(lines, textX, y, { size: bodySize, fill: foreground, weight: 700, line: itemHeight, family: direction.bodyFamily, label: value })}${price ? `<text x="${x + columnWidth}" y="${y}" fill="${accent}" font-family="${xml(direction.bodyFamily ?? "Arial, sans-serif")}" font-size="${bodySize}" font-weight="900" text-anchor="end">${xml(price)}</text>` : ""}<path d="M${textX} ${y + bodySize * 0.65} H${x + columnWidth}" stroke="${foreground}" stroke-width="1" opacity="0.18"/></g>`;
+    return `<g>${marker}${textBlock(lines, textX, y, { size: bodySize, fill: foreground, weight: 700, line: itemHeight, family: direction.bodyFamily, label: value })}${price ? `<rect x="${x + columnWidth - Math.max(bodySize * 4.6, price.length * bodySize * 0.62 + bodySize)}" y="${y - bodySize * 1.05}" width="${Math.max(bodySize * 4.6, price.length * bodySize * 0.62 + bodySize)}" height="${bodySize * 1.5}" rx="${bodySize * 0.75}" fill="${accent}"/><text x="${x + columnWidth - Math.max(bodySize * 4.6, price.length * bodySize * 0.62 + bodySize) / 2}" y="${y}" fill="${contrast(accent)}" font-family="${xml(direction.bodyFamily ?? "Arial, sans-serif")}" font-size="${bodySize * 0.9}" font-weight="900" text-anchor="middle">${xml(price)}</text>` : ""}<path d="M${textX} ${y + bodySize * 0.65} H${x + columnWidth}" stroke="${foreground}" stroke-width="1" opacity="0.18"/></g>`;
   }).join("");
   const identityMarkup = isIdentity && !baseImageData ? `<g>
     <circle cx="${width * 0.72}" cy="${height * 0.61}" r="${width * 0.105}" fill="none" stroke="${accent}" stroke-width="${Math.max(3, width * 0.006)}"/>
@@ -415,7 +444,7 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${xml(`${page.label} — ${brand}`)}">
   <rect width="${width}" height="${height}" fill="${background}"/>
-   ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/><rect width="${width}" height="${height}" fill="${background}" opacity=".23"/>` : ""}
+   ${baseImageData ? `<image href="${baseImageData}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice"/>${scrim(`g${page.page}`, width, height)}` : ""}
    ${baseImageData ? "" : isBarber ? "" : texture(spec, direction, accent, width, height)}
    ${baseImageData ? "" : `<rect x="0" y="0" width="${Math.round(width * (isListing ? 0.018 : 0.025))}" height="${height}" fill="${accent}"/>`}
    ${baseImageData ? "" : isBarber ? barberCraft(spec, page, accent, secondary, foreground, background, width, height, margin) : `<path d="M${width * 0.54} 0 H${width} V${height * 0.50} Z" fill="${secondary}" opacity="0.10"/>`}

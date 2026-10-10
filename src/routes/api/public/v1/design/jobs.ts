@@ -1,5 +1,5 @@
 // Nexus Design — API pública para o n8n.
-// POST /api/public/v1/design/jobs   → cria pedido (sync=true entrega na hora)
+// POST /api/public/v1/design/jobs   → cria pedido e devolve o resultado final na resposta (async=true só enfileira)
 // GET  /api/public/v1/design/jobs?id=...&client_ref=...&limit=  → consulta
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -94,10 +94,11 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
           .single();
         if (error) return json({ error: { message: error.message } }, { status: 500 });
 
-        const sync = body.sync === true || body.wait === true;
-        if (!sync) {
-          const { processDesignQueue } = await import("@/lib/nexus/design/runner.server");
-          // dispara a fila; se já estiver cheia, o pedido aguarda a vez
+        // Padrão: o n8n espera e recebe o resultado final na própria resposta.
+        // async=true (ou wait=false) devolve só o id para consulta posterior.
+        const asyncMode = body.async === true || body.wait === false || body.sync === false;
+        const { processDesignQueue } = await import("@/lib/nexus/design/runner.server");
+        if (asyncMode) {
           void processDesignQueue(supabaseAdmin).catch(async (queueError) => {
             const message = queueError instanceof Error ? queueError.message : String(queueError);
             await supabaseAdmin
@@ -117,9 +118,39 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
           }, { status: 201 });
         }
 
-        const { runDesignJob } = await import("@/lib/nexus/design/runner.server");
-        const result = await runDesignJob(supabaseAdmin, job.id);
-        return json(result, { status: 200 });
+        const deadline = Date.now() + Math.min(600, Math.max(30, Number(body.timeout_seconds ?? 540))) * 1000;
+        const TERMINAL = ["completed", "partial", "failed", "review", "cancelled"];
+        let current: any = null;
+        while (Date.now() < deadline) {
+          const { data } = await supabaseAdmin.from("design_jobs").select("*").eq("id", job.id).maybeSingle();
+          current = data;
+          if (!current || TERMINAL.includes(current.status)) break;
+          // Respeita a fila: processa por prioridade; se ainda não for a vez, aguarda.
+          if (current.status === "queued") await processDesignQueue(supabaseAdmin);
+          else await new Promise((resolve) => setTimeout(resolve, 3_000));
+        }
+        const { data: assets } = await supabaseAdmin
+          .from("design_assets")
+          .select("page, label, kind, url, mime, model, provider_slug")
+          .eq("job_id", job.id)
+          .order("page", { ascending: true });
+        const done = current && TERMINAL.includes(current.status);
+        return json({
+          job_id: job.id,
+          status: current?.status ?? "queued",
+          finished: Boolean(done),
+          kind: job.kind,
+          client_ref: job.client_ref,
+          company_id: job.company_id,
+          conversation_id: current?.conversation_id ?? null,
+          image_url: assets?.find((asset) => asset.url)?.url ?? null,
+          assets: assets ?? [],
+          art_direction: current?.art_direction ?? null,
+          references: current?.refs ?? [],
+          progress: current?.progress ?? [],
+          error: current?.error ?? null,
+          result_url: `${new URL(request.url).origin}/api/public/v1/design/jobs?id=${job.id}`,
+        }, { status: done ? 200 : 202 });
       },
 
       GET: async ({ request }) => {

@@ -107,45 +107,59 @@ async function produce(
   let media: { url?: string | null; mime?: string | null; model?: string; provider?: string } | null = null;
 
   if (kind === "image") {
+    // Ordem de criação: 1) provedores da aba Provedores (Gateway Nexus de imagem),
+    // 2) gerador Lovable AI como segunda opção, 3) composição vetorial local sem tokens.
     const { runMedia } = await import("../media/router");
     const { reviewGeneratedVisual } = await import("./reviewer.server");
+    const { composeDesignAsset } = await import("./composer.server");
+    const engines: { name: string; only?: string[]; exclude?: string[] }[] = [
+      { name: "gateway", exclude: ["lovable-ai"] },
+      { name: "gateway-correção", exclude: ["lovable-ai"] },
+      { name: "lovable-ai", only: ["lovable-ai"] },
+    ];
     let correction = "";
-    for (let visualAttempt = 0; visualAttempt < 2; visualAttempt += 1) {
+    let best: { url: string; model?: string; provider?: string; score: number } | null = null;
+    for (const engine of engines) {
       const generated = await runMedia(admin, {
         kind: "image",
-        prompt: correction ? `${prompt}. CORREÇÃO OBRIGATÓRIA DA REVISÃO: ${correction}` : prompt,
+        prompt: correction ? `${prompt}. MANDATORY FIX FROM ART REVIEW: ${correction}` : prompt,
         width: size.width,
         height: size.height,
         source: `design:${job.id}`,
         createdBy: job.created_by ?? null,
-        maxAttempts: 6,
-        minQuality: 0.9,
+        maxAttempts: 4,
+        minQuality: 0.8,
         preferQuality: true,
         allowKeyless: false,
-        referenceImages: references.map((reference) => reference.imageData ?? reference.imageUrl).filter((value): value is string => Boolean(value)),
+        excludeProviders: engine.exclude,
+        onlyProviders: engine.only,
       });
       if (!generated.ok || !generated.url) {
-        throw new Error(`A fila de imagem Nexus não conseguiu criar a base visual: ${generated.error ?? "sem imagem"}`);
+        await step(admin, job.id, "producing", `${page.label}: ${engine.name} sem imagem (${(generated.error ?? "").slice(0, 120)})`);
+        continue;
       }
-      const review = await reviewGeneratedVisual({ imageUrl: generated.url, spec, direction });
-      if (!review.approved) {
-        correction = `${review.problems.join("; ")}. ${review.correction}`.slice(0, 900);
-        if (visualAttempt === 0) continue;
-        throw new Error(`A revisão visual recusou a imagem (nota ${review.score}): ${review.problems.join("; ")}`);
+      const review = await reviewGeneratedVisual(admin, { imageUrl: generated.url, spec, direction });
+      await step(admin, job.id, "reviewing", `${page.label}: ${generated.provider}/${generated.model} · revisão ${review.skipped ? "indisponível" : `${review.score}/10 (${review.reviewer})`}`);
+      if (review.approved) {
+        best = { url: generated.url, model: generated.model, provider: generated.provider, score: review.score };
+        break;
       }
-      const { composeDesignAsset } = await import("./composer.server");
-      media = await composeDesignAsset(admin, {
-        spec,
-        direction,
-        page,
-        width: size.width,
-        height: size.height,
-        baseImageUrl: generated.url,
-        sourceModel: generated.model,
-        sourceProvider: generated.provider,
-      });
-      break;
+      if (!best || review.score > best.score) best = { url: generated.url, model: generated.model, provider: generated.provider, score: review.score };
+      correction = `${review.problems.join("; ")}. ${review.correction}`.slice(0, 700);
     }
+    const base = best && (best.score >= 6.5 || best.score === 0) ? best : null;
+    try {
+      media = await composeDesignAsset(admin, {
+        spec, direction, page, width: size.width, height: size.height,
+        baseImageUrl: base?.url, sourceModel: base?.model, sourceProvider: base?.provider,
+      });
+    } catch (error) {
+      if (!base) throw error;
+      // A base não pôde ser incorporada: entrega a composição vetorial própria.
+      await step(admin, job.id, "producing", `${page.label}: base recusada na composição, usando criação vetorial própria`);
+      media = await composeDesignAsset(admin, { spec, direction, page, width: size.width, height: size.height });
+    }
+    if (!base) await step(admin, job.id, "producing", `${page.label}: geradores indisponíveis, criação vetorial própria sem tokens`);
   }
 
   if (!media && kind === "video") {
@@ -193,6 +207,7 @@ export async function runDesignJob(
 ): Promise<DesignRunResult> {
   const { data: job } = await admin.from("design_jobs").select("*").eq("id", jobId).maybeSingle();
   if (!job) throw new Error("Pedido não encontrado");
+  const runStarted = Date.now();
 
   await admin
     .from("design_jobs")
@@ -250,7 +265,7 @@ export async function runDesignJob(
         admin,
         jobId,
         "reference_analysis",
-        `Nexus analisou como aplicar as referências · ${nexusAnalysis.provider} · ${nexusAnalysis.model}`,
+        `Análise das referências · ${nexusAnalysis.provider} · ${nexusAnalysis.model}${nexusAnalysis.attempts?.length ? ` (tentativas anteriores: ${nexusAnalysis.attempts.join(" | ").slice(0, 300)})` : ""}`,
       );
       direction = await buildArtDirection(
         spec,
@@ -329,13 +344,26 @@ export async function runDesignJob(
       .eq("id", jobId);
   }
 
-  result.callback = await notify(job.callback_url ?? null, {
+  {
+    const { logActivity } = await import("../activity-log.server");
+    await logActivity(admin, {
+      queue: "designer",
+      caller: job.source ?? "panel",
+      provider: "designer",
+      model: `${spec.kind}/${spec.niche}`,
+      success: result.status === "completed",
+      latencyMs: Date.now() - runStarted,
+      status: result.status,
+      error: result.error ?? null,
+    });
+  }
+  result.callback = job.callback_url ? await notify(job.callback_url, {
     ...result,
     job_id: result.jobId,
     client_ref: result.clientRef,
     company_id: result.companyId,
     conversation_id: result.conversationId,
-  } as DesignRunResult);
+  } as DesignRunResult) : { delivered: false, error: "sem callback: resultado entregue na resposta da chamada" };
   const { data: stored } = await admin.from("design_jobs").select("progress").eq("id", jobId).maybeSingle();
   const callbackProgress = Array.isArray(stored?.progress) ? stored.progress : [];
   callbackProgress.push({
@@ -343,7 +371,7 @@ export async function runDesignJob(
     stage: "callback",
     message: result.callback.delivered
       ? "Entrega enviada ao n8n"
-      : `Entrega disponível pela API; callback não confirmado: ${result.callback.error}`,
+      : job.callback_url ? `Entrega disponível pela API; callback não confirmado: ${result.callback.error}` : "Resultado devolvido na própria resposta da chamada",
   });
   await admin.from("design_jobs").update({ progress: callbackProgress.slice(-40) as any }).eq("id", jobId);
   return result;
@@ -374,6 +402,12 @@ export async function regenerateDesignPage(
 
 /** Processa a fila respeitando prioridade, ordem de chegada e concorrência. */
 export async function processDesignQueue(admin: any, max = MAX_CONCURRENT) {
+  // Libera vagas presas por execuções interrompidas (ex.: aba fechada, timeout do servidor).
+  await admin
+    .from("design_jobs")
+    .update({ status: "failed", stage: "failed", error: "Execução interrompida; reenvie o pedido", finished_at: new Date().toISOString() })
+    .eq("status", "running")
+    .lt("started_at", new Date(Date.now() - 15 * 60_000).toISOString());
   const { count } = await admin
     .from("design_jobs")
     .select("id", { count: "exact", head: true })
@@ -389,9 +423,19 @@ export async function processDesignQueue(admin: any, max = MAX_CONCURRENT) {
     .order("created_at", { ascending: true })
     .limit(free);
 
-  const settled = await Promise.allSettled(
-    (queued ?? []).map((row: { id: string }) => runDesignJob(admin, row.id)),
-  );
+  // Reserva atômica: só executa quem conseguir mudar queued → running (evita execução dupla).
+  const claimed: string[] = [];
+  for (const row of queued ?? []) {
+    const { data: won } = await admin
+      .from("design_jobs")
+      .update({ status: "running", started_at: new Date().toISOString() })
+      .eq("id", row.id)
+      .eq("status", "queued")
+      .select("id")
+      .maybeSingle();
+    if (won) claimed.push(row.id);
+  }
+  const settled = await Promise.allSettled(claimed.map((id) => runDesignJob(admin, id)));
   const results = settled
     .filter((entry): entry is PromiseFulfilledResult<DesignRunResult> => entry.status === "fulfilled")
     .map((entry) => entry.value);

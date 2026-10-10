@@ -36,6 +36,46 @@ function serviceSelector(service: string | null | undefined) {
   return service ? `text=${safeText(service)}` : "button:not(:has-text(\"VOLTAR\"))";
 }
 
+const ADDON_TERMS = ["barba", "sobrancelha", "coloracao", "platinado", "luzes", "infantil", "pigmentacao", "hidratacao", "progressiva", "escova", "manicure", "pedicure", "depilacao", "terapia"];
+const STOP = new Set(["de", "do", "da", "e", "com", "o", "a", "para", "um", "uma", "no", "na"]);
+
+function norm(value: string) {
+  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9+ ]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function tokens(value: string) {
+  return norm(value).split(" ").filter((word) => word.length > 1 && !STOP.has(word));
+}
+
+/** Lista as opções curtas visíveis (nomes de serviços) do texto da página. */
+function optionLines(text: string) {
+  return [...new Set(text.split(/\n+/).map((line) => line.replace(/\s+/g, " ").trim()))]
+    .filter((line) => line.length >= 3 && line.length <= 48 && /[a-zà-ú]/i.test(line) && !/R\$|\d{1,2}:\d{2}|^\d+\s*(min|h)/i.test(line));
+}
+
+/** Casa o serviço pedido pelo n8n com o nome real exibido no site, sem IA. */
+export function matchService(requested: string, text: string) {
+  const want = tokens(requested);
+  const lines = text.split(/\n+/).map((line) => line.trim());
+  let best: { label: string; score: number } | null = null;
+  for (const label of optionLines(text)) {
+    const own = tokens(label);
+    if (!own.length) continue;
+    const index = lines.indexOf(label);
+    const description = norm(lines.slice(index + 1, index + 3).join(" "));
+    let score = 0;
+    for (const word of want) {
+      if (own.includes(word)) score += 2;
+      else if (own.some((item) => item.startsWith(word.slice(0, 5)) || word.startsWith(item.slice(0, 5)))) score += 1.5;
+      else if (description.includes(word)) score += 0.5;
+    }
+    for (const item of own) if (ADDON_TERMS.includes(item) && !want.includes(item)) score -= 1.5;
+    if (norm(label) === norm(requested)) score += 5;
+    if (score > 0 && (!best || score > best.score)) best = { label, score };
+  }
+  return { match: best && best.score >= 1.5 ? best.label : null, options: optionLines(text).slice(0, 40) };
+}
+
 function bookingActions(task: any): BrowserAction[] {
   const plan = Array.isArray(task.plan) ? task.plan : [];
   const booking = firstSelector(plan.find((step: any) => step.label === "Abrir agendamento")?.hints, ["Agendar horário", "Agendar", "Reservar", "Book now"]);
@@ -106,6 +146,7 @@ function blocker(text: string) {
 }
 
 export async function executeExternalTask(task: any) {
+  // task pode ser reatribuída com o nome real do serviço encontrado no site.
   const id = task.id;
   const evidence: Record<string, unknown> = {
     engine: "nexus-external-chromium",
@@ -116,6 +157,38 @@ export async function executeExternalTask(task: any) {
   try {
     await applyCallback(id, { status: "running", current_action: "navegando no site do cliente" });
     await log(id, "info", `Runner externo abriu ${task.url}`, "browser");
+    if (task.service) {
+      // Etapa de descoberta: entra no agendamento e lê os serviços reais do site.
+      const booking = firstSelector(
+        (Array.isArray(task.plan) ? task.plan : []).find((step: any) => step.label === "Abrir agendamento")?.hints,
+        ["Agendar horário", "Agendar", "Reservar", "Book now"],
+      );
+      const discover = async (withBooking: boolean) => runBrowserActions([
+        { action: "navigate", url: task.url },
+        { action: "wait", ms: 1_500 },
+        ...(withBooking && booking ? [{ action: "click", selector: booking } as BrowserAction, { action: "wait", ms: 1_200 } as BrowserAction] : []),
+        { action: "content" },
+      ]);
+      const page = await discover(true).catch(() => discover(false));
+      const text = String(contentResult(page.results)?.text ?? "");
+      const { match, options } = matchService(String(task.service), text);
+      if (!match) {
+        evidence.available_services = options;
+        await applyCallback(id, {
+          status: "failed",
+          current_action: "serviço não encontrado no site",
+          evidence,
+          result: { action: task.action, reason: "service_not_found", requested_service: task.service, available_services: options },
+          error: "service_not_found",
+        });
+        return { status: "failed" as const, error: "service_not_found" };
+      }
+      if (norm(match) !== norm(String(task.service))) {
+        await log(id, "info", `Serviço "${task.service}" corresponde a "${match}" no site`, "match");
+      }
+      evidence.matched_service = match;
+      task = { ...task, service: match };
+    }
     const result = await runBrowserActions(task.action === "availability" ? availabilityActions(task) : bookingActions(task));
     const current = lastContent(result.results);
     evidence.url = current.url ?? result.url ?? task.url;

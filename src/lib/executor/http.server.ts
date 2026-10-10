@@ -3,6 +3,7 @@ import {
   apiKeyOk, applyCallback, cancelTask, claimNext, createTask, getTaskDetail,
   listCompanyDirectory, listTasks, log, retryTask, runnerAuthOk, runnerHealth, saveScreenshot,
 } from "./api.server";
+import { TERMINAL_STATUSES } from "./types";
 import { CallbackSchema, CreateTaskSchema, LogSchema, ScreenshotSchema } from "./validation";
 
 export const CORS = {
@@ -85,10 +86,34 @@ export async function handleExecutorRequest(request: Request, splat: string) {
 
     // POST /tasks
     if (parts.length === 1 && method === "POST") {
-      const parsed = CreateTaskSchema.safeParse(normalizeCreateTask(await body(request)));
+      const raw = await body(request);
+      const parsed = CreateTaskSchema.safeParse(normalizeCreateTask(raw));
       if (!parsed.success) return json({ error: "invalid_input", details: parsed.error.flatten() }, 400);
       const task = await createTask(parsed.data);
-      return json({ task_id: task.id, status: task.status, task }, 201);
+      // Padrão: devolve o resultado final na própria resposta da chamada do n8n.
+      if (raw.async === true || raw.wait === false) return json({ task_id: task.id, status: task.status, task }, 201);
+      const deadline = Date.now() + Math.min(600, Math.max(15, Number(raw.timeout_seconds ?? 300))) * 1000;
+      const STOP = [...TERMINAL_STATUSES, "needs_customer", "needs_intervention", "needs_confirmation"] as string[];
+      let detail = await getTaskDetail(task.id);
+      while (detail && !STOP.includes(detail.task.status) && Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 2_000));
+        detail = await getTaskDetail(task.id);
+      }
+      const final = detail?.task ?? task;
+      const finished = STOP.includes(final.status);
+      return json({
+        task_id: final.id,
+        status: final.status,
+        finished,
+        company_id: final.company_id,
+        conversation_id: final.conversation_id,
+        action: final.action,
+        result: final.result,
+        evidence: final.evidence,
+        error: final.error,
+        screenshots: (detail?.screenshots ?? []).map((shot: any) => shot.url).filter(Boolean),
+        task: final,
+      }, finished ? 200 : 202);
     }
 
     // GET /tasks
