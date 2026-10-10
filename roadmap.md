@@ -26,4 +26,9 @@
 - [x] Adicionar geração inteligente de testes por nicho/logo e tamanhos de vídeo na fila de mídia.
 - [x] Integrar o Nexus Chromium Executor externo às filas existentes de agendamento e pesquisa visual.
 - [x] Validar no Runner o fluxo real até 22 horários disponíveis e três pesquisas visuais de barbearia com capturas reais.
+- [x] Devolver o resultado do Executor e do Designer na própria resposta da chamada do n8n.
+- [x] Usar os provedores da aba Provedores primeiro no Designer, Lovable AI como segunda opção e criação própria sem tokens por último.
+- [x] Casar o serviço pedido com o nome real no site do cliente, sem IA.
+- [x] Mostrar Executor, Designer e Mídia na aba Logs com filtro por fila.
+- [ ] Entregar também em PNG (WhatsApp não exibe SVG) — próximo passo sugerido.
 - [ ] Validar callback n8n ao vivo com uma URL de produção fornecida por um cliente.

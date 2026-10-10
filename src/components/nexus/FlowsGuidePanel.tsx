@@ -127,7 +127,7 @@ POST ${base}/api/public/v1/design/process`;
           <p className="text-muted-foreground">Antes, consulte as empresas cadastradas para não enviar um identificador inexistente.</p>
           <Code>{scheduleCompanies}</Code>
           <Code>{scheduleCreate}</Code>
-          <p className="font-medium">2. Nó Webhook — receber o resultado</p>
+          <p className="font-medium">2. Resultado — chega na saída do mesmo nó HTTP</p>
           <Code>{scheduleCallback}</Code>
           <p className="text-muted-foreground">
             Use um nó Switch no <code>status</code>: <code>completed</code> responde o cliente,
