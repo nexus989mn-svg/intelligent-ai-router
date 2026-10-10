@@ -1,6 +1,7 @@
 # Roadmap
 
 - [x] Separar catálogos de posters, preservar instruções, ordenar itens por página e validar conteúdo/limites em cinco testes.
+- [ ] Corrigir regressão da revisão final: permitir aprovação explícita sem apagar/recriar peças e impedir retomada errada pela fila.
 - [ ] Aprovar qualidade visual automática da arte final — Runner rejeita SVG privado como download; catálogos ficam em revisão humana, nunca como entrega aprovada.
 
 - [x] Adicionar nichos com preenchimento automático editável.

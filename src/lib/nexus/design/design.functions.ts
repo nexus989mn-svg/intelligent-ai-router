@@ -17,7 +17,7 @@ export const designListJobs = createServerFn({ method: "GET" })
     const { data, error } = await context.supabase
       .from("design_jobs")
       .select(
-        "id, company_id, client_ref, kind, niche, brief, status, priority, attempts, source, error, created_at, finished_at",
+        "id, company_id, client_ref, kind, niche, brief, status, stage, priority, attempts, source, error, created_at, finished_at",
       )
       .order("created_at", { ascending: false })
       .limit(60);
@@ -103,6 +103,20 @@ export const designRunJob = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { runDesignJob } = await import("./runner.server");
     return await runDesignJob(supabaseAdmin, data.id, { resume: data.resume });
+  });
+
+/** Salva a direção de arte corrigida na interceptação. */
+export const designApproveFinal = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { id: string }) => {
+    if (!d?.id) throw new Error("Pedido obrigatório");
+    return { id: String(d.id) };
+  })
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { approveFinalDesign } = await import("./final-review.server");
+    return await approveFinalDesign(supabaseAdmin, data.id, context.userId);
   });
 
 /** Salva a direção de arte corrigida na interceptação. */
