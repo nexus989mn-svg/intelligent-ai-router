@@ -557,7 +557,7 @@ export function DesignStudioPanel() {
                     <div className="flex shrink-0 items-center gap-1">
                       <span className={`rounded px-1.5 py-0.5 ${STATUS_STYLE[j.status] ?? "bg-muted"}`}>{j.status}</span>
                       {j.status !== "running" && (
-                        <button type="button" onClick={() => j.stage === "awaiting_final_review" ? (setSelected(j.id), setTab("delivery")) : run.mutate({ id: j.id, resume: j.status === "review" })} disabled={run.isPending}
+                        <button type="button" onClick={() => j.status === "review" ? (setSelected(j.id), setTab("delivery")) : run.mutate({ id: j.id })} disabled={run.isPending}
                           className="rounded border border-border px-1.5 py-0.5">
                           {run.isPending ? <Loader2 className="size-3 animate-spin" /> : <Play className="size-3" />}
                         </button>
@@ -608,13 +608,13 @@ export function DesignStudioPanel() {
                     )}
                   </div>
                 </div>
-                {job?.status === "review" && job?.stage === "awaiting_final_review" && (
+                {job?.status === "review" && assets.some((asset: any) => asset.url) && (
                   <Button onClick={() => { if (selected) approveFinal.mutate(selected); }} disabled={approveFinal.isPending} className="w-full">
                     {approveFinal.isPending ? <Loader2 className="size-3 animate-spin" /> : <ListChecks className="size-3" />}
                     Aprovar peças após conferir
                   </Button>
                 )}
-                {job?.status === "review" && job?.stage !== "awaiting_final_review" && (
+                {job?.status === "review" && !assets.some((asset: any) => asset.url) && (
                   <button type="button" onClick={() => run.mutate({ id: selected, resume: true })} disabled={run.isPending}
                     className="flex w-full items-center justify-center gap-1 rounded bg-primary px-3 py-2 font-medium text-primary-foreground disabled:opacity-60">
                     {run.isPending ? <Loader2 className="size-3 animate-spin" /> : <Play className="size-3" />}

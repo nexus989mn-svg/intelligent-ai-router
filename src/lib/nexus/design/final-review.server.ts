@@ -2,7 +2,7 @@
 export async function approveFinalDesign(admin: any, jobId: string, userId: string) {
   const { data: job, error } = await admin.from("design_jobs").select("status, stage, spec, art_direction, progress, source").eq("id", jobId).maybeSingle();
   if (error) throw new Error(error.message);
-  if (!job || job.status !== "review" || job.stage !== "awaiting_final_review") throw new Error("Este pedido não aguarda aprovação das peças");
+  if (!job || job.status !== "review" || job.stage === "awaiting_review") throw new Error("Este pedido não aguarda aprovação das peças");
   const { data: assets, error: assetError } = await admin.from("design_assets").select("page, url").eq("job_id", jobId);
   if (assetError) throw new Error(assetError.message);
   const pages = job.art_direction?.pages;
@@ -11,7 +11,7 @@ export async function approveFinalDesign(admin: any, jobId: string, userId: stri
   const { data: updated, error: updateError } = await admin.from("design_jobs").update({
     status: "completed", stage: "completed", error: null, finished_at: new Date().toISOString(),
     progress: [...progress, { at: new Date().toISOString(), stage: "completed", message: "Peças aprovadas visualmente pelo operador", approved_by: userId }].slice(-40),
-  }).eq("id", jobId).eq("status", "review").eq("stage", "awaiting_final_review").select("id").maybeSingle();
+  }).eq("id", jobId).eq("status", "review").eq("stage", job.stage).select("id").maybeSingle();
   if (updateError) throw new Error(updateError.message);
   if (!updated) throw new Error("O pedido mudou durante a revisão. Atualize a tela.");
   const { logActivity } = await import("../activity-log.server");
