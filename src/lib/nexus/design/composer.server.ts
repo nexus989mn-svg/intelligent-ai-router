@@ -458,7 +458,7 @@ export function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page
   if (height * 0.17 + (brandLines.length - 1) * fittedTitleSize * 0.95 + fittedTitleSize > height * 0.35) throw new Error("O nome da marca não cabe na arte");
   const contentStart = Math.round(height * 0.44);
   const itemHeight = Math.round(bodySize * 1.4);
-  const isListing = spec.kind === "menu" || spec.kind === "catalog";
+  const isListing = false;
   const isIdentity = spec.kind === "logo" || spec.kind === "brand_identity";
   const columns = isListing && pageItems.length > 4 ? 2 : 1;
   const columnWidth = (width - margin * 2 - (columns - 1) * margin * 0.55) / columns;
