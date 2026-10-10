@@ -214,6 +214,10 @@ export async function runDesignJob(
 ): Promise<DesignRunResult> {
   const { data: job } = await admin.from("design_jobs").select("*").eq("id", jobId).maybeSingle();
   if (!job) throw new Error("Pedido não encontrado");
+  if (job.status === "review") {
+    const { data: existing } = await admin.from("design_assets").select("url").eq("job_id", jobId);
+    if (existing?.some((asset: any) => asset.url)) throw new Error("A arte já foi criada. Revise as peças e use Aprovar peças; executar novamente apagaria a criação atual.");
+  }
   const runStarted = Date.now();
 
   await admin

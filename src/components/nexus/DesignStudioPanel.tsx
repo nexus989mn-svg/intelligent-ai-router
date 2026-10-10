@@ -10,10 +10,11 @@ import {
   Hand, Save, Wand2, Activity,
 } from "lucide-react";
 import {
-  designCompanies, designCreateJob, designDeleteJob, designGenerateTest, designGetJob,
+  designApproveFinal, designCompanies, designCreateJob, designDeleteJob, designGenerateTest, designGetJob,
   designListJobs, designProcessQueue, designRegeneratePage, designRunJob, designRunnerHealth, designSaveDirection,
 } from "@/lib/nexus/design/design.functions";
 import { DESIGN_KINDS } from "@/lib/nexus/design/brief";
+import { Button } from "@/components/ui/button";
 import { DesignerLiveWorkspace } from "./DesignerLiveWorkspace";
 
 type Tab = "new" | "queue" | "delivery";
@@ -280,6 +281,13 @@ export function DesignStudioPanel() {
       invalidate();
     },
     onError: (e: any) => toast.error(e?.message ?? "Falha ao executar"),
+  });
+
+  const approveFinalFn = useServerFn(designApproveFinal);
+  const approveFinal = useMutation({
+    mutationFn: (id: string) => approveFinalFn({ data: { id } }),
+    onSuccess: () => { toast.success("Peças aprovadas por você"); invalidate(); },
+    onError: (error: any) => toast.error(error?.message ?? "Falha ao aprovar peças"),
   });
 
   const processAll = useMutation({
@@ -549,7 +557,7 @@ export function DesignStudioPanel() {
                     <div className="flex shrink-0 items-center gap-1">
                       <span className={`rounded px-1.5 py-0.5 ${STATUS_STYLE[j.status] ?? "bg-muted"}`}>{j.status}</span>
                       {j.status !== "running" && (
-                        <button type="button" onClick={() => run.mutate({ id: j.id, resume: j.status === "review" })} disabled={run.isPending}
+                        <button type="button" onClick={() => j.status === "review" ? (setSelected(j.id), setTab("delivery")) : run.mutate({ id: j.id })} disabled={run.isPending}
                           className="rounded border border-border px-1.5 py-0.5">
                           {run.isPending ? <Loader2 className="size-3 animate-spin" /> : <Play className="size-3" />}
                         </button>
@@ -600,7 +608,13 @@ export function DesignStudioPanel() {
                     )}
                   </div>
                 </div>
-                {job?.status === "review" && job?.stage !== "awaiting_final_review" && (
+                {job?.status === "review" && assets.some((asset: any) => asset.url) && (
+                  <Button onClick={() => { if (selected) approveFinal.mutate(selected); }} disabled={approveFinal.isPending} className="w-full">
+                    {approveFinal.isPending ? <Loader2 className="size-3 animate-spin" /> : <ListChecks className="size-3" />}
+                    Aprovar peças após conferir
+                  </Button>
+                )}
+                {job?.status === "review" && !assets.some((asset: any) => asset.url) && (
                   <button type="button" onClick={() => run.mutate({ id: selected, resume: true })} disabled={run.isPending}
                     className="flex w-full items-center justify-center gap-1 rounded bg-primary px-3 py-2 font-medium text-primary-foreground disabled:opacity-60">
                     {run.isPending ? <Loader2 className="size-3 animate-spin" /> : <Play className="size-3" />}
