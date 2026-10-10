@@ -167,7 +167,7 @@ export function parseBrief(brief: string, raw: Record<string, unknown> = {}): De
     format,
     pages: kind === "logo" ? Math.min(4, pages) : pages,
     language: String(raw.language ?? "pt-BR"),
-    notes: String(raw.notes ?? "").trim() || extracted.notes || undefined,
+    notes: [...new Set([String(raw.notes ?? "").trim(), extracted.notes ?? "", text].filter(Boolean))].join("\n") || undefined,
   };
 }
 
