@@ -34,6 +34,14 @@ import {
 } from "@/lib/nexus/missions.functions";
 
 export const Route = createFileRoute("/_authenticated/admin/")({
+  head: () => ({ meta: [
+    { title: "Operações — Nexus IA" },
+    { name: "description", content: "Gerencie provedores, filas, agendamentos e criações Nexus IA." },
+    { property: "og:title", content: "Operações — Nexus IA" },
+    { property: "og:description", content: "Central de provedores, Executor, Designer e registros Nexus IA." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: AdminApp,
 });
 

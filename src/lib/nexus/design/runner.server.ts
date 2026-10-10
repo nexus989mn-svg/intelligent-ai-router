@@ -114,7 +114,7 @@ async function produce(
     // Ordem de criação: 1) provedores da aba Provedores (Gateway Nexus de imagem),
     // 2) gerador Lovable AI como segunda opção, 3) composição vetorial local sem tokens.
     const { runMedia } = await import("../media/router");
-    const { reviewGeneratedVisual } = await import("./reviewer.server");
+    const { reviewGeneratedVisual, reviewFinalArtwork } = await import("./reviewer.server");
     const { composeDesignAsset } = await import("./composer.server");
     const engines: { name: string; only?: string[]; exclude?: string[] }[] = [
       { name: "gateway", exclude: ["lovable-ai"] },
@@ -163,6 +163,16 @@ async function produce(
       media = await composeDesignAsset(admin, { spec, direction, page, width: size.width, height: size.height });
     }
     if (!base) await step(admin, job.id, "producing", `${page.label}: geradores indisponíveis, criação vetorial própria sem tokens`);
+    if ((spec.kind === "catalog" || spec.kind === "menu") && media?.url) {
+      const { catalogPageItems } = await import("./catalog-layout");
+      const finalReview = await reviewFinalArtwork(admin, {
+        imageUrl: media.url, spec: { ...spec, items: catalogPageItems(spec, page.page) }, direction,
+      });
+      await step(admin, job.id, "reviewing", `${page.label}: revisão da diagramação FINAL · ${finalReview.score}/10 · ${finalReview.reviewer}`);
+      const { logActivity } = await import("../activity-log.server");
+      await logActivity(admin, { queue: "designer", caller: job.source ?? "panel", provider: finalReview.reviewer, model: "catalog-final-review", success: finalReview.approved, latencyMs: 0, error: finalReview.problems.join("; ") || null });
+      if (!finalReview.approved) throw new Error(`Catálogo não aprovado para entrega: ${finalReview.problems.join("; ") || finalReview.correction || "qualidade visual insuficiente"}`);
+    }
   }
 
   if (!media && kind === "video") {

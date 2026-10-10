@@ -2,6 +2,13 @@ import type { DesignSpec } from "./brief";
 import type { ArtDirection } from "./director.server";
 
 const MODEL = "openai/gpt-6-astra";
+type ReviewOptions = { imageUrl: string; spec: DesignSpec; direction: ArtDirection; final?: boolean };
+
+function reviewPrompt(opts: ReviewOptions) {
+  return opts.final
+    ? `Avalie a ARTE FINAL, não só sua foto, para ${opts.spec.kind}/${opts.spec.niche}. Pedido literal: ${JSON.stringify({ brand: opts.spec.brand, items: opts.spec.items, copy: opts.spec.copy, contacts: opts.spec.contacts, notes: opts.spec.notes })}. Direção: ${opts.direction.concept}; ${opts.direction.layout}. Aplicações das referências: ${opts.direction.recipe.join("; ")}. Texto é obrigatório e permitido. Reprove marca d'água, omissões dos itens desta página, palavras inventadas, texto cortado, contraste baixo, sobreposição, catálogo feito apenas de foto com texto por cima, falta de hierarquia e aparência genérica. Observe ritmo, margens, tipografia, alinhamento e adequação ao nicho. Aprove somente se a peça completa merecer ao menos 8.5/10.`
+    : `Avalie a imagem de apoio para ${opts.spec.kind}/${opts.spec.niche}. Conceito: ${opts.direction.concept}. Composição: ${opts.direction.layout}. Detalhes: ${(opts.direction.visualDetails ?? []).join("; ")}. Reprove texto, marca d'água, deformações e foto genérica sem direção de arte. Aprove somente com score >= 8.5.`;
+}
 
 async function readText(response: Response) {
   if (!response.body) throw new Error("Revisão visual sem resposta");
@@ -31,7 +38,7 @@ async function readText(response: Response) {
   return text;
 }
 
-async function reviewWithLovable(opts: { imageUrl: string; spec: DesignSpec; direction: ArtDirection }) {
+async function reviewWithLovable(opts: ReviewOptions) {
   const key = process.env["LOVABLE_API_KEY"];
   if (!key) throw new Error("LOVABLE_API_KEY ausente para revisão visual");
   const schema = {
@@ -48,9 +55,9 @@ async function reviewWithLovable(opts: { imageUrl: string; spec: DesignSpec; dir
       store: false,
       reasoning: { effort: "low", summary: "auto" },
       include: ["reasoning.encrypted_content"],
-      instructions: "Atue como diretor de arte revisor. Reprove imagens genéricas, incoerentes com o nicho, com texto/marca d'água, aparência de banco de imagens, baixa qualidade, composição sem espaço para diagramação ou sem os detalhes visuais pedidos.",
+      instructions: "Atue como diretor de arte revisor rigoroso. Avalie os pixels fornecidos, nunca aprove só porque o prompt declara qualidade. Responda JSON.",
       input: [{ role: "user", content: [
-        { type: "input_text", text: `Avalie a imagem-base para ${opts.spec.kind}/${opts.spec.niche}. Conceito: ${opts.direction.concept}. Composição: ${opts.direction.layout}. Detalhes obrigatórios: ${(opts.direction.visualDetails ?? []).join("; ")}. Aprove somente com score >= 8.5.` },
+        { type: "input_text", text: reviewPrompt(opts) },
         { type: "input_image", image_url: opts.imageUrl },
       ] }],
       text: { format: { type: "json_schema", name: "visual_review", strict: true, schema } },
@@ -67,7 +74,7 @@ async function reviewWithLovable(opts: { imageUrl: string; spec: DesignSpec; dir
 
 type Review = { approved: boolean; score: number; problems: string[]; correction: string; reviewer: string };
 
-async function reviewWithGemini(admin: any, opts: { imageUrl: string; spec: DesignSpec; direction: ArtDirection }): Promise<Review> {
+async function reviewWithGemini(admin: any, opts: ReviewOptions): Promise<Review> {
   const { data: row } = await admin.from("providers").select("enabled, status, default_model, secret_name").eq("slug", "gemini").maybeSingle();
   const key = row?.enabled && row.status !== "no_credit" ? process.env[row.secret_name] : undefined;
   if (!key) throw new Error("gemini indisponível");
@@ -77,7 +84,7 @@ async function reviewWithGemini(admin: any, opts: { imageUrl: string; spec: Desi
   let binary = "";
   for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
   const model = String(row.default_model || "gemini-2.5-flash").replace(/-image.*$/, "");
-  const prompt = `Atue como diretor de arte revisor. Avalie a imagem-base para ${opts.spec.kind}/${opts.spec.niche}. Conceito: ${opts.direction.concept}. Detalhes desejados: ${(opts.direction.visualDetails ?? []).join("; ")}. Reprove se tiver texto, marca d'água, deformações, aparência genérica de banco de imagens ou incoerência com o nicho. Responda JSON {"approved":bool,"score":0-10,"problems":[string],"correction":string}.`;
+  const prompt = `${reviewPrompt(opts)} Responda JSON {"approved":bool,"score":0-10,"problems":[string],"correction":string}.`;
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -91,11 +98,11 @@ async function reviewWithGemini(admin: any, opts: { imageUrl: string; spec: Desi
   const text = ((await response.json()).candidates?.[0]?.content?.parts ?? []).map((part: any) => part.text ?? "").join("");
   const parsed = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
   const score = Number(parsed.score) || 0;
-  return { approved: parsed.approved === true && score >= 7.5, score, problems: Array.isArray(parsed.problems) ? parsed.problems.map(String) : [], correction: String(parsed.correction ?? ""), reviewer: `gemini:${model}` };
+  return { approved: parsed.approved === true && score >= 8.5, score, problems: Array.isArray(parsed.problems) ? parsed.problems.map(String) : [], correction: String(parsed.correction ?? ""), reviewer: `gemini:${model}` };
 }
 
 /** Revisão visual: Gemini da aba Provedores, depois Lovable AI; sem revisor disponível, não bloqueia. */
-export async function reviewGeneratedVisual(admin: any, opts: { imageUrl: string; spec: DesignSpec; direction: ArtDirection }): Promise<Review & { skipped?: boolean }> {
+export async function reviewGeneratedVisual(admin: any, opts: ReviewOptions): Promise<Review & { skipped?: boolean }> {
   try {
     return await reviewWithGemini(admin, opts);
   } catch (error) {
@@ -104,5 +111,30 @@ export async function reviewGeneratedVisual(admin: any, opts: { imageUrl: string
   try {
     return { ...(await reviewWithLovable(opts)), reviewer: "lovable-ai" };
   } catch { /* sem revisor */ }
-  return { approved: true, score: 0, problems: [], correction: "", reviewer: "none", skipped: true };
+  return { approved: !opts.final, score: 0, problems: opts.final ? ["Não foi possível verificar a qualidade da arte final"] : [], correction: "", reviewer: "none", skipped: true };
+}
+
+/** Rasterize a bounded full-page proof in the existing shared runner, not a local browser. */
+export async function reviewFinalArtwork(admin: any, opts: ReviewOptions) {
+  const response = await fetch(opts.imageUrl);
+  if (!response.ok) throw new Error("A arte final não pôde ser aberta para revisão");
+  const svg = await response.text();
+  const viewBox = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/);
+  if (!viewBox) throw new Error("Arte final sem dimensões verificáveis");
+  const scale = Math.min(640 / Number(viewBox[1]), 640 / Number(viewBox[2]));
+  const proof = svg.replace(/(<svg\b[^>]*?)width="[^"]+"/, `$1width="${Math.round(Number(viewBox[1]) * scale)}"`).replace(/(<svg\b[^>]*?)height="[^"]+"/, `$1height="${Math.round(Number(viewBox[2]) * scale)}"`);
+  const path = `design/reviews/${crypto.randomUUID()}.svg`;
+  const uploaded = await admin.storage.from("nexus-media").upload(path, new TextEncoder().encode(proof), { contentType: "image/svg+xml" });
+  if (uploaded.error) throw new Error("Não foi possível preparar a prova visual");
+  try {
+    const signed = await admin.storage.from("nexus-media").createSignedUrl(path, 300);
+    if (!signed.data?.signedUrl) throw new Error("Prova visual indisponível");
+    const { runBrowserActions, screenshotResult } = await import("../../browser/external-runner.server");
+    const batch = await runBrowserActions([{ action: "navigate", url: signed.data.signedUrl }, { action: "wait", ms: 800 }, { action: "screenshot" }]);
+    const image = screenshotResult(batch.results)?.image;
+    if (!image) throw new Error("O Runner não confirmou os pixels da arte final");
+    return await reviewGeneratedVisual(admin, { ...opts, final: true, imageUrl: image.startsWith("data:") ? image : `data:image/png;base64,${image}` });
+  } finally {
+    await admin.storage.from("nexus-media").remove([path]);
+  }
 }

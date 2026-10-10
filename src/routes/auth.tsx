@@ -5,7 +5,14 @@ import { Logo } from "@/components/nexus/Logo";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/auth")({
-  head: () => ({ meta: [{ title: "Entrar — Nexus IA" }] }),
+  head: () => ({ meta: [
+    { title: "Entrar — Nexus IA" },
+    { name: "description", content: "Acesse sua central Nexus IA." },
+    { property: "og:title", content: "Entrar — Nexus IA" },
+    { property: "og:description", content: "Entre para gerenciar suas filas e criações Nexus IA." },
+    { property: "og:type", content: "website" },
+    { name: "twitter:card", content: "summary" },
+  ] }),
   component: AuthPage,
 });
 
