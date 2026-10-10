@@ -74,7 +74,7 @@ export function buildFinalArtPrompt(spec: DesignSpec, direction: ArtDirection, p
       ? "Real editorial catalog layout: structured grid or list, product/service photography integrated in designed modules, consistent alignment, each item name aligned with its price, generous margins. NOT a photo with text pasted on top, NOT a blank white document with lines."
       : "Advertising composition: appetizing/realistic hero photography with professional lighting and depth, text integrated in planned negative space with strong contrast. NOT a stock photo with text pasted on top.",
     `Page-specific direction: ${page.prompt.slice(0, 900)}`,
-    `EXACT TEXT — render every string below exactly as written (same spelling, accents and prices), and render NO other words or numbers: ${JSON.stringify(content)}`,
+    `EXACT TEXT — render every string below exactly as written (same spelling, accents and prices), and render NO other words or numbers (no invented slogans, taglines, labels or decorative phrases): ${JSON.stringify(content)}`,
     spec.notes ? `Client instructions (highest priority): ${spec.notes.slice(0, 600)}` : "",
     "Forbidden: watermarks, signatures, generator logos, UI, browser frames, mockup frames, invented prices/phones/addresses/promotions, misspellings, cropped text.",
   ];

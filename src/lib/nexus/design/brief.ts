@@ -127,7 +127,8 @@ export function extractFromText(text: string) {
   items = items.map((item) => item.replace(/\s*[-–:]\s*(R\$)/, " $1").replace(/R\$\s*/, "R$ ").trim());
   const copy = (sec.copy ?? []).map((value) => value.trim()).filter(Boolean);
   const contacts = [
-    ...(sec.contacts ?? []).flatMap(splitItems),
+    // a seção termina na primeira frase seguinte: instruções de estilo não são contato
+    ...(sec.contacts ?? []).map((value) => value.split(/\.\s+(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ])/)[0]).flatMap(splitItems),
     ...(text.match(/\(?\d{2}\)?\s?9?\d{4}[-\s]?\d{4}/g) ?? []),
     ...(text.match(/@[a-z0-9_.]{3,30}/gi) ?? []).map((handle) => handle.replace(/\.$/, "")),
     ...(text.match(/\b(?:https?:\/\/|www\.)[^\s,;]+/gi) ?? []),
