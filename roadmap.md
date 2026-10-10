@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Separar catálogos de posters, preservar instruções, ordenar itens por página e validar conteúdo/limites em cinco testes.
+- [ ] Aprovar qualidade visual automática da arte final — Runner rejeita SVG privado como download; catálogos ficam em revisão humana, nunca como entrega aprovada.
+
 - [x] Adicionar nichos com preenchimento automático editável.
 - [x] Fazer novos pedidos iniciarem a criação automaticamente.
 - [x] Validar uma criação real de barbearia e corrigir falhas.

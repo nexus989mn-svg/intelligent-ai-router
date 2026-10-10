@@ -77,7 +77,9 @@ function buildPrompt(spec: DesignSpec, direction: ArtDirection, page: { prompt: 
   const requestedSymbols = direction.visualDetails?.join("; ") ?? "";
   return [
     page.prompt,
-    `Create only the photographic or illustrative background for a ${spec.kind} in the ${spec.niche} market`,
+    spec.kind === "catalog" || spec.kind === "menu"
+      ? `Create an original editorial supporting photograph or illustration for a ${spec.niche} ${spec.kind}; it will occupy a separate image panel, NOT the background behind text. Show only the page's actual subjects, never a generic shop scene, product sheet with fake labels, or invented merchandise`
+      : `Create only the photographic or illustrative background for a ${spec.kind} in the ${spec.niche} market`,
     `color palette ${direction.palette.join(" ")}`,
     `layout ${direction.layout}`,
     (direction.recipe ?? []).length ? `art direction decisions: ${direction.recipe.join("; ")}` : "",
@@ -85,7 +87,9 @@ function buildPrompt(spec: DesignSpec, direction: ArtDirection, page: { prompt: 
     requestedSymbols ? `specific visual symbols and craft details: ${requestedSymbols}` : "",
     direction.referenceSummary ? `reference-derived visual decisions: ${direction.referenceSummary}` : "",
     "ABSOLUTELY NO TEXT, letters, words, numbers, typography, logos, watermarks, signatures, template badges, interface elements, UI, buttons, browser frames, stock-photo overlays, Canva-style clipart, Pinterest marks, or AI-generator marks. Produce only a raw photographic or artistic background",
-    "Leave the planned negative space unobstructed because exact client content will be typeset separately",
+    spec.kind === "catalog" || spec.kind === "menu"
+      ? "Use art-directed material, color, light and styling from the references; exact catalog information is set in a separate editorial grid, never on top of this image"
+      : "Leave the planned negative space unobstructed because exact client content will be typeset separately",
     `avoid: ${direction.negative}`,
   ]
     .filter(Boolean)
@@ -119,7 +123,8 @@ async function produce(
     ];
     let correction = "";
     let best: { url: string; model?: string; provider?: string; score: number } | null = null;
-    for (const engine of engines) {
+    const noImageRequested = /sem (?:foto|imagem|fotografia)/i.test(spec.notes ?? "");
+    for (const engine of noImageRequested ? [] : engines) {
       const generated = await runMedia(admin, {
         kind: "image",
         prompt: correction ? `${prompt}. MANDATORY FIX FROM ART REVIEW: ${correction}` : prompt,
@@ -144,10 +149,9 @@ async function produce(
         best = { url: generated.url, model: generated.model, provider: generated.provider, score: review.score };
         break;
       }
-      if (!best || review.score > best.score) best = { url: generated.url, model: generated.model, provider: generated.provider, score: review.score };
       correction = `${review.problems.join("; ")}. ${review.correction}`.slice(0, 700);
     }
-    const base = best && (best.score >= 6.5 || best.score === 0) ? best : null;
+    const base = best;
     try {
       media = await composeDesignAsset(admin, {
         spec, direction, page, width: size.width, height: size.height,
@@ -159,7 +163,10 @@ async function produce(
       await step(admin, job.id, "producing", `${page.label}: base recusada na composição, usando criação vetorial própria`);
       media = await composeDesignAsset(admin, { spec, direction, page, width: size.width, height: size.height });
     }
-    if (!base) await step(admin, job.id, "producing", `${page.label}: geradores indisponíveis, criação vetorial própria sem tokens`);
+    if (!base) await step(admin, job.id, "producing", noImageRequested ? `${page.label}: pedido sem foto respeitado, diagramação vetorial` : `${page.label}: geradores indisponíveis, criação vetorial própria sem tokens`);
+    if ((spec.kind === "catalog" || spec.kind === "menu") && media?.url) {
+      await step(admin, job.id, "reviewing", `${page.label}: conteúdo e limites verificados; arte final disponível para revisão humana, sem aprovação visual automática`);
+    }
   }
 
   if (!media && kind === "video") {
@@ -321,6 +328,7 @@ export async function runDesignJob(
 
     const ok = result.assets.filter((a) => a.url).length;
     result.status = ok === result.assets.length && ok > 0 ? "completed" : ok > 0 ? "partial" : "failed";
+    if (result.status === "completed" && (spec.kind === "catalog" || spec.kind === "menu")) result.status = "review";
     if (pageErrors.length) result.error = pageErrors.join(" | ");
     if (result.status === "failed" && !result.error) result.error = "Nenhuma peça pôde ser gerada";
 
@@ -328,12 +336,12 @@ export async function runDesignJob(
       .from("design_jobs")
       .update({
         status: result.status,
-        stage: result.status,
+        stage: result.status === "review" ? "awaiting_final_review" : result.status,
         error: result.error ?? null,
         finished_at: new Date().toISOString(),
       })
       .eq("id", jobId);
-    await step(admin, jobId, result.status, `Entrega ${result.status} · ${ok} peça(s)`);
+    await step(admin, jobId, result.status === "review" ? "awaiting_final_review" : result.status, result.status === "review" ? `Arte final aguardando revisão · ${ok} peça(s)` : `Entrega ${result.status} · ${ok} peça(s)`);
   } catch (e) {
     result.error = e instanceof Error ? e.message : String(e);
     const completedAssets = result.assets.filter((asset) => asset.url);

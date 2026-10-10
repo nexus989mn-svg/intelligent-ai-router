@@ -3,6 +3,7 @@
 // todo o conteúdo recebido no briefing.
 import type { DesignSpec } from "./brief";
 import type { ArtDirection } from "./director.server";
+import { catalogLayout, catalogPageItems, catalogColumns } from "./catalog-layout";
 
 const BUCKET = "nexus-media";
 const SIGNED_TTL = 60 * 60 * 24 * 365;
@@ -348,7 +349,88 @@ function composeBarberPoster(
   return svg;
 }
 
-function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number, baseImageData?: string) {
+function composeCatalog(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number, image?: string) {
+  const layout = catalogLayout(spec, direction);
+  const items = catalogPageItems(spec, page.page);
+  const columns = catalogColumns(spec, layout, items.length);
+  const margin = width * 0.065;
+  const gap = width * 0.035;
+  const paper = color(direction.palette[0], "#FAFAF7");
+  const ink = contrast(paper);
+  const accent = direction.palette.map((value) => color(value, ink)).find((value) => Math.abs(luminance(value) - luminance(paper)) > 85) ?? ink;
+  const titleFamily = direction.titleFamily ?? "Georgia, serif";
+  const bodyFamily = direction.bodyFamily ?? "Arial, sans-serif";
+  const brand = spec.brand ?? spec.niche;
+  const contentWidth = width - margin * 2;
+  const fitted = (value: string, x: number, top: number, boxWidth: number, boxHeight: number, preferred: number, family: string, weight = 400, fill = ink) => {
+    for (let size = preferred; size >= 14; size -= 1) {
+      const capacity = Math.max(1, Math.floor(boxWidth / (size * 0.64)));
+      const lines = wrap(value, capacity);
+      if (lines.some((line) => line.length > capacity) || lines.length * size * 1.3 > boxHeight) continue;
+      checkTextFit(lines.join("\n"), x, top + size, size, boxWidth, top + boxHeight, size * 1.3);
+      return textBlock(lines, x, top + size, { size, fill, family, weight, line: size * 1.3, label: value });
+    }
+    throw new Error(`Conteúdo não cabe com leitura profissional: ${value.slice(0, 100)}. Aumente a quantidade de páginas.`);
+  };
+  let markup = `<rect width="${width}" height="${height}" fill="${paper}"/>`;
+  markup += `<path d="M${margin} ${margin * 0.65} H${width - margin}" stroke="${accent}" stroke-width="3"/>`;
+  markup += fitted(brand, margin, margin, contentWidth, height * 0.125, width * 0.062, titleFamily, 800);
+  let cursor = margin + height * 0.125;
+  for (const value of spec.copy) {
+    const boxHeight = Math.max(height * 0.042, wrap(value, 50).length * width * 0.029);
+    markup += fitted(value, margin, cursor, contentWidth, boxHeight, width * 0.025, bodyFamily, 400);
+    cursor += boxHeight + gap * 0.25;
+  }
+  cursor += gap;
+  // Image is confined to an independent editorial panel. Never a full-page background or a repeated product crop.
+  const noImage = /sem (?:foto|imagem|fotografia)/i.test(spec.notes ?? "");
+  const imageHeight = image && !noImage ? height * (layout === "editorial" ? 0.28 : layout === "product-grid" ? 0.19 : 0.13) : 0;
+  if (imageHeight) {
+    const imageWidth = layout === "editorial" ? contentWidth * 0.79 : contentWidth;
+    const imageX = layout === "editorial" && page.page % 2 === 0 ? margin + contentWidth - imageWidth : margin;
+    markup += `<svg x="${imageX}" y="${cursor}" width="${imageWidth}" height="${imageHeight}" viewBox="0 0 ${imageWidth} ${imageHeight}" overflow="hidden"><image href="${image}" width="${imageWidth}" height="${imageHeight}" preserveAspectRatio="xMidYMid slice"/></svg>`;
+    cursor += imageHeight + gap;
+  }
+  const footerHeight = Math.max(height * 0.07, spec.contacts.length * width * 0.028 + gap);
+  const bottom = height - margin - footerHeight;
+  const rows = Math.max(1, Math.ceil(items.length / columns));
+  const availableRowHeight = (bottom - cursor - gap * (rows - 1)) / rows;
+  // A service price belongs beside its service, never at the bottom of a giant empty tile.
+  const rowHeight = Math.min(availableRowHeight, width * (layout === "service-list" ? 0.14 : 0.22));
+  if (items.length && rowHeight < 50) throw new Error("O catálogo precisa de mais páginas para manter itens e contatos legíveis");
+  const cellWidth = (contentWidth - gap * (columns - 1)) / columns;
+  items.forEach((value, index) => {
+    const row = Math.floor(index / columns);
+    const column = index % columns;
+    const x = margin + column * (cellWidth + gap);
+    const y = cursor + row * (rowHeight + gap);
+    const match = value.match(/^(.*?)\s+((?:R\$|\$|€)\s*[\d.,]+)\s*$/i);
+    const title = match?.[1] ?? value;
+    const price = match?.[2];
+    const priceHeight = price && layout !== "service-list" ? Math.min(rowHeight * 0.28, width * 0.045) : 0;
+    markup += `<g data-content="${xml(value)}" aria-label="${xml(value)}"><path d="M${x} ${y} H${x + cellWidth}" stroke="${accent}" stroke-width="${layout === "service-list" ? 1 : 2}"/>`;
+    const titleWidth = layout === "service-list" && price ? cellWidth * 0.72 : cellWidth;
+    markup += fitted(title, x, y + gap * 0.4, titleWidth, rowHeight - priceHeight - gap * 0.6, width * (layout === "editorial" ? 0.034 : 0.028), layout === "service-list" ? bodyFamily : titleFamily, 600);
+    if (price) markup += layout === "service-list"
+      ? fitted(price, x + cellWidth * 0.77, y + gap * 0.4, cellWidth * 0.23, rowHeight - gap * 0.6, width * 0.027, bodyFamily, 700, accent)
+      : fitted(price, x, y + rowHeight - priceHeight, cellWidth, priceHeight, width * 0.027, bodyFamily, 700, accent);
+    markup += "</g>";
+  });
+  const footerY = height - margin - footerHeight + gap;
+  markup += `<path d="M${margin} ${footerY - gap * 0.5} H${width - margin}" stroke="${ink}" stroke-width="1"/>`;
+  spec.contacts.forEach((value, index) => {
+    const contactHeight = (footerHeight - gap) / Math.max(spec.contacts.length, 1);
+    markup += fitted(value, margin, footerY + index * contactHeight, contentWidth * 0.9, contactHeight, width * 0.018, bodyFamily, 400);
+  });
+  markup += `<text x="${width - margin}" y="${height - margin}" text-anchor="end" font-family="${xml(bodyFamily)}" font-size="${width * 0.017}" fill="${ink}">${page.page} / ${spec.pages}</text>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" data-layout="${layout}" role="img" aria-label="${xml(brand)}">${markup}</svg>`;
+  const missing = [brand, ...items, ...spec.copy, ...spec.contacts].filter((value) => !svg.includes(`data-content="${xml(value)}"`));
+  if (missing.length) throw new Error(`Conteúdo obrigatório ausente: ${missing.join(" | ")}`);
+  return svg;
+}
+
+export function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number, baseImageData?: string) {
+  if (spec.kind === "catalog" || spec.kind === "menu") return composeCatalog(spec, direction, page, width, height, baseImageData);
   if (/barbear/.test(spec.niche.toLowerCase()) && spec.kind !== "logo" && spec.kind !== "brand_identity") {
     try {
       return composeBarberPoster(spec, direction, page, width, height, baseImageData);
@@ -381,7 +463,7 @@ function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width
   if (height * 0.17 + (brandLines.length - 1) * fittedTitleSize * 0.95 + fittedTitleSize > height * 0.35) throw new Error("O nome da marca não cabe na arte");
   const contentStart = Math.round(height * 0.44);
   const itemHeight = Math.round(bodySize * 1.4);
-  const isListing = spec.kind === "menu" || spec.kind === "catalog";
+  const isListing = false;
   const isIdentity = spec.kind === "logo" || spec.kind === "brand_identity";
   const columns = isListing && pageItems.length > 4 ? 2 : 1;
   const columnWidth = (width - margin * 2 - (columns - 1) * margin * 0.55) / columns;

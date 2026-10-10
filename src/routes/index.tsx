@@ -15,6 +15,10 @@ export const Route = createFileRoute("/")({
     meta: [
       { title: "Nexus IA — Central Operacional" },
       { name: "description", content: "Gateway inteligente de IA para n8n." },
+      { property: "og:title", content: "Nexus IA — Central Operacional" },
+      { property: "og:description", content: "Gateway inteligente, Executor e Designer para fluxos n8n." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Home,

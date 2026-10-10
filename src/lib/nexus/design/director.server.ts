@@ -6,6 +6,7 @@
 import type { DesignSpec } from "./brief";
 import type { DesignReference } from "./references.server";
 import type { NexusDesignAnalysis } from "./analyst.server";
+import { catalogPageItems } from "./catalog-layout";
 
 export interface ArtDirection {
   concept: string;
@@ -136,9 +137,9 @@ export async function buildArtDirection(
     "detalhe macro de material e acabamento, contraste forte e área limpa no terço superior",
   ];
   const pages = fallback.pages.map((page) => {
-    const pageItems = spec.items.length
-      ? spec.items.filter((_, index) => index % spec.pages === page.page - 1)
-      : [];
+    const pageItems = spec.kind === "catalog" || spec.kind === "menu"
+      ? catalogPageItems(spec, page.page)
+      : spec.items.filter((_, index) => index % spec.pages === page.page - 1);
     const focus = pageItems.length ? pageItems.join("; ") : spec.copy[page.page - 1] ?? spec.brand ?? spec.niche;
     const referenceUse = nexusAnalysis?.referenceApplications[(page.page - 1) % Math.max(1, nexusAnalysis.referenceApplications.length)] ?? referenceNotes[page.page - 1] ?? "";
     const detail = nexusAnalysis?.visualDetails[(page.page - 1) % Math.max(1, nexusAnalysis.visualDetails.length)] ?? fallback.visualDetails?.[page.page - 1] ?? "";
@@ -149,7 +150,9 @@ export async function buildArtDirection(
       prompt: [
         base,
         `Assunto visual exclusivo desta página: ${focus}`,
-        pageCompositions[(page.page - 1) % pageCompositions.length],
+        spec.kind === "catalog" || spec.kind === "menu"
+          ? "Fotografia ou ilustração de apoio em módulo próprio; a diagramação editorial não deve virar uma foto de fundo com textos por cima"
+          : pageCompositions[(page.page - 1) % pageCompositions.length],
         referenceUse ? `Aplicar desta referência apenas esta decisão visual: ${referenceUse}` : "",
         detail ? `Detalhe obrigatório: ${detail}` : "",
         `Esta página deve ser visualmente diferente das demais; variação ${page.page} de ${spec.pages}`,
