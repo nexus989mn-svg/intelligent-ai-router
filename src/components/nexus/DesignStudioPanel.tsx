@@ -271,7 +271,7 @@ export function DesignStudioPanel() {
   const run = useMutation({
     mutationFn: (v: { id: string; resume?: boolean }) => runJob({ data: v }),
     onSuccess: (r: any) => {
-      if (r.status === "review") toast.success("Direção pronta para revisão");
+      if (r.status === "review") toast.success(r.assets?.some((asset: any) => asset.url) ? "Arte final aguardando revisão" : "Direção pronta para revisão");
       else if (r.status === "completed") toast.success("Criação concluída");
       else if (r.status === "partial") toast.warning("Criação parcial: revise as peças entregues");
       else toast.error(r.error ?? "Não foi possível gerar nenhuma peça");
@@ -600,7 +600,7 @@ export function DesignStudioPanel() {
                     )}
                   </div>
                 </div>
-                {job?.status === "review" && (
+                {job?.status === "review" && job?.stage !== "awaiting_final_review" && (
                   <button type="button" onClick={() => run.mutate({ id: selected, resume: true })} disabled={run.isPending}
                     className="flex w-full items-center justify-center gap-1 rounded bg-primary px-3 py-2 font-medium text-primary-foreground disabled:opacity-60">
                     {run.isPending ? <Loader2 className="size-3 animate-spin" /> : <Play className="size-3" />}
