@@ -394,7 +394,9 @@ function composeCatalog(spec: DesignSpec, direction: ArtDirection, page: Page, w
   const footerHeight = Math.max(height * 0.07, spec.contacts.length * width * 0.028 + gap);
   const bottom = height - margin - footerHeight;
   const rows = Math.max(1, Math.ceil(items.length / columns));
-  const rowHeight = (bottom - cursor - gap * (rows - 1)) / rows;
+  const availableRowHeight = (bottom - cursor - gap * (rows - 1)) / rows;
+  // A service price belongs beside its service, never at the bottom of a giant empty tile.
+  const rowHeight = Math.min(availableRowHeight, width * (layout === "service-list" ? 0.14 : 0.22));
   if (items.length && rowHeight < 50) throw new Error("O catálogo precisa de mais páginas para manter itens e contatos legíveis");
   const cellWidth = (contentWidth - gap * (columns - 1)) / columns;
   items.forEach((value, index) => {
@@ -405,10 +407,13 @@ function composeCatalog(spec: DesignSpec, direction: ArtDirection, page: Page, w
     const match = value.match(/^(.*?)\s+((?:R\$|\$|€)\s*[\d.,]+)\s*$/i);
     const title = match?.[1] ?? value;
     const price = match?.[2];
-    const priceHeight = price ? Math.min(rowHeight * 0.28, width * 0.045) : 0;
+    const priceHeight = price && layout !== "service-list" ? Math.min(rowHeight * 0.28, width * 0.045) : 0;
     markup += `<g data-content="${xml(value)}" aria-label="${xml(value)}"><path d="M${x} ${y} H${x + cellWidth}" stroke="${accent}" stroke-width="${layout === "service-list" ? 1 : 2}"/>`;
-    markup += fitted(title, x, y + gap * 0.25, cellWidth, rowHeight - priceHeight - gap * 0.5, width * (layout === "editorial" ? 0.034 : 0.028), layout === "service-list" ? bodyFamily : titleFamily, 600);
-    if (price) markup += fitted(price, x, y + rowHeight - priceHeight, cellWidth, priceHeight, width * 0.027, bodyFamily, 700, accent);
+    const titleWidth = layout === "service-list" && price ? cellWidth * 0.72 : cellWidth;
+    markup += fitted(title, x, y + gap * 0.4, titleWidth, rowHeight - priceHeight - gap * 0.6, width * (layout === "editorial" ? 0.034 : 0.028), layout === "service-list" ? bodyFamily : titleFamily, 600);
+    if (price) markup += layout === "service-list"
+      ? fitted(price, x + cellWidth * 0.77, y + gap * 0.4, cellWidth * 0.23, rowHeight - gap * 0.6, width * 0.027, bodyFamily, 700, accent)
+      : fitted(price, x, y + rowHeight - priceHeight, cellWidth, priceHeight, width * 0.027, bodyFamily, 700, accent);
     markup += "</g>";
   });
   const footerY = height - margin - footerHeight + gap;

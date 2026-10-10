@@ -120,6 +120,7 @@ const DIRECTOR = [
   "Você é diretor de arte humano sênior.",
   "Extraia das referências somente princípios observáveis: enquadramento, hierarquia, materiais, iluminação, símbolos e ritmo. Não copie marcas nem layouts.",
   "Use símbolos reconhecíveis do nicho com intenção. Não invente ofertas, preços, contatos ou textos. A imagem-base não deve conter texto.",
+  "Para catálogo/cardápio, o campo o deve começar com grade de produtos, editorial assimétrico ou tabela de serviços, conforme as instruções literais do cliente e os pixels das referências. Planeje sequência de leitura, colunas e hierarquia, não uma foto com texto por cima. Campo i descreve apenas a imagem de apoio específica dos produtos, não um ambiente genérico da loja.",
   "Evite resultado genérico, clipart, banco de imagens, template pronto e marca d'água. Responda apenas JSON.",
 ].join(" ");
 
