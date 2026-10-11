@@ -109,8 +109,9 @@ export async function generateDesignImage(
   admin: any,
   opts: { prompt: string; width: number; height: number },
 ): Promise<DesignImageResult> {
-  const key = process.env["LOVABLE_API_KEY"];
-  if (!key) return { url: null, error: "LOVABLE_API_KEY ausente" };
+  // Modelo pago desativado: o Designer não usa gerador de imagem pago.
+  const key = "";
+  if (!key) return { url: null, error: "modelo pago desativado" };
 
   const model = "openai/gpt-image-2.5-sunburst";
   try {
