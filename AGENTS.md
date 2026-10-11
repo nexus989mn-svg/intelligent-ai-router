@@ -28,4 +28,4 @@ Executor: interactive browser tasks use the shared external Nexus Chromium Runne
 
 Executor and Designer reuse the same external Nexus Chromium Runner; browser work stays within one atomic batch and only verified evidence is persisted.
 
-Designer image pages are authored by the Nexus main gateway (free providers) as full HTML/CSS art, rendered to PNG by the Executor's external Runner via /api/public/v1/design/render/$id, then vision-inspected and corrected by the same brain (bounded attempts); paid image/chat models are never used in the Designer, because the user forbids paid models and the brain must drive the executor.
+Designer image pages: the Nexus main gateway directs the art, the media queue's unpaid Pollinations gpt-image-2 (Providers-tab key) creates the full artwork from verified reference screenshots sent as images, a vision reviewer (Gemini, then Pollinations vision) inspects it and the brain turns defects into edit instructions on the previous version (bounded attempts); the deterministic composer is the fallback; paid models are never used, because the user forbids paid models.
