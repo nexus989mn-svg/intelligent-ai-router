@@ -113,8 +113,8 @@ async function produce(
   const noPhoto = /sem (?:foto|imagem|fotografia)/i.test(spec.notes ?? "");
 
   if (kind === "image" && !promptOverride && !noPhoto) {
-    // 1º caminho: arte final integrada guiada pelas capturas reais das referências,
-    // com inspeção visual e correção localizada (limite de tentativas).
+    // 1º caminho: a IA principal da Nexus cria a peça (HTML/CSS) e o Executor
+    // a renderiza no Chromium do Runner; inspeção visual e correção limitadas.
     const { createFinalArt } = await import("./final-art.server");
     const art = await createFinalArt(admin, {
       spec, direction, page, width: size.width, height: size.height, references,
@@ -129,14 +129,13 @@ async function produce(
 
   if (kind === "image" && !media) {
     // Ordem de criação: 1) provedores da aba Provedores (Gateway Nexus de imagem),
-    // 2) gerador Lovable AI como segunda opção, 3) composição vetorial local sem tokens.
+    // 2) correção na mesma fila, 3) composição vetorial local sem tokens.
     const { runMedia } = await import("../media/router");
     const { reviewGeneratedVisual } = await import("./reviewer.server");
     const { composeDesignAsset } = await import("./composer.server");
     const engines: { name: string; only?: string[]; exclude?: string[] }[] = [
       { name: "gateway", exclude: ["lovable-ai"] },
       { name: "gateway-correção", exclude: ["lovable-ai"] },
-      { name: "lovable-ai", only: ["lovable-ai"] },
     ];
     let correction = "";
     let best: { url: string; model?: string; provider?: string; score: number } | null = null;
