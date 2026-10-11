@@ -171,41 +171,35 @@ export async function createFinalArt(
     maxAttempts?: number;
   },
 ): Promise<FinalArtResult> {
-  const key = process.env["LOVABLE_API_KEY"];
-  const result: FinalArtResult = { url: null, approved: false, score: 0, model: MODEL, provider: "lovable-ai", attempts: [], referencesUsed: [] };
-  if (!key) return { ...result, terminal: "LOVABLE_API_KEY ausente" };
+  const result: FinalArtResult = { url: null, approved: false, score: 0, model: "fila-de-midia", provider: "nexus-media-queue", attempts: [], referencesUsed: [] };
   const { reviewGeneratedVisual } = await import("./reviewer.server");
-  const { logActivity } = await import("../activity-log.server");
 
+  // A fila de mídia não aceita imagens de entrada: as referências verificadas
+  // entram na direção de arte (descrições fundamentadas) em vez de upload.
   const refs = await referenceBlobs(opts.references);
   result.referencesUsed = refs.map((r) => r.name);
   const basePrompt = buildFinalArtPrompt(opts.spec, opts.direction, opts.page, refs.length);
-  const size = sizeFor(opts.width, opts.height);
-  let previous: { blob: Blob; name: string } | null = null;
   let correction = "";
 
   const max = Math.max(1, Math.min(opts.maxAttempts ?? FINAL_ART_MAX_ATTEMPTS, 4));
   for (let attempt = 1; attempt <= max; attempt++) {
     const started = Date.now();
-    // Correção localizada: edita a versão anterior preservando o que estava certo.
-    const prompt = previous
-      ? `${basePrompt}\n\nREVISION ${attempt}: the first attached image is the previous version. Keep its good composition and style; fix ONLY these reviewed defects: ${correction}`
+    // Correção orientada pela revisão: os defeitos entram no prompt da próxima tentativa.
+    const prompt = correction
+      ? `${basePrompt}\n\nREVISION ${attempt}: fix ONLY these reviewed defects from the previous version: ${correction}`
       : basePrompt;
-    const inputs = previous ? [previous, ...refs.slice(0, 2)] : refs;
-    await opts.onStep(attempt === 1 ? "generating" : "correcting", `${opts.page.label}: ${attempt === 1 ? "gerando arte final" : `correção ${attempt - 1}`} · ${MODEL} · ${refs.length} referência(s) visuais enviadas`);
+    await opts.onStep(attempt === 1 ? "generating" : "correcting", `${opts.page.label}: ${attempt === 1 ? "gerando arte final" : `correção ${attempt - 1}`} · fila de mídia Nexus · ${refs.length} referência(s) na direção`);
     let url: string | null = null;
     try {
-      const bytes = await callGateway(key, prompt, size, inputs);
-      url = await store(admin, bytes);
-      previous = { blob: new Blob([bytes as BlobPart], { type: "image/png" }), name: "previous" };
-      await logActivity(admin, { queue: "designer", caller: "designer:final-art", provider: "lovable-ai", model: MODEL, success: true, latencyMs: Date.now() - started, status: "generated" });
+      const made = await callMediaQueue(admin, prompt, opts.width, opts.height);
+      url = made.url;
+      result.model = made.model;
+      result.provider = made.provider;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      await logActivity(admin, { queue: "designer", caller: "designer:final-art", provider: "lovable-ai", model: MODEL, success: false, latencyMs: Date.now() - started, error: message });
       result.attempts.push({ attempt, url: null, score: 0, approved: false, reviewer: "none", problems: [], error: message, prompt, ms: Date.now() - started });
       await opts.onStep("generation_failed", `${opts.page.label}: geração falhou (${message.slice(0, 140)})`);
-      if (error instanceof TerminalError) return { ...result, terminal: message };
-      continue;
+      return { ...result, terminal: message };
     }
 
     await opts.onStep("inspecting", `${opts.page.label}: inspeção visual da versão ${attempt}`);
