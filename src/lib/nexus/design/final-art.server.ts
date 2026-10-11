@@ -138,48 +138,23 @@ async function readImageStream(res: Response): Promise<string | null> {
   return b64;
 }
 
-class TerminalError extends Error {}
-
-async function callGateway(key: string, prompt: string, size: string, images: { blob: Blob; name: string }[]) {
-  const headers = { Authorization: `Bearer ${key}` };
-  let res: Response;
-  if (images.length) {
-    const form = new FormData();
-    form.append("model", MODEL);
-    form.append("prompt", prompt);
-    form.append("size", size);
-    form.append("quality", "high");
-    form.append("output_format", "png");
-    form.append("stream", "true");
-    images.forEach((img, i) => form.append("image[]", img.blob, `ref-${i}.png`));
-    res = await fetch("https://ai.gateway.lovable.dev/v1/images/edits", { method: "POST", headers, body: form });
-  } else {
-    res = await fetch("https://ai.gateway.lovable.dev/v1/images/generations", {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: MODEL, prompt, size, quality: "high", output_format: "png", stream: true }),
-    });
-  }
-  if (!res.ok) {
-    const text = (await res.text().catch(() => "")).slice(0, 240);
-    if ([400, 401, 402, 403, 404].includes(res.status)) throw new TerminalError(`HTTP ${res.status} ${text}`);
-    throw new Error(`HTTP ${res.status} ${text}`);
-  }
-  const b64 = await readImageStream(res);
-  if (!b64) throw new Error("gateway sem dados de imagem");
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
-
-async function store(admin: any, bytes: Uint8Array) {
-  const path = `design/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.png`;
-  const up = await admin.storage.from(BUCKET).upload(path, bytes, { contentType: "image/png", upsert: true });
-  if (up.error) throw new Error(up.error.message);
-  const signed = await admin.storage.from(BUCKET).createSignedUrl(path, SIGNED_TTL);
-  if (!signed.data?.signedUrl) throw new Error("URL assinada indisponível");
-  return signed.data.signedUrl as string;
+// A arte final NÃO chama um modelo de imagem diretamente: passa pela fila de
+// mídia da Nexus (runMedia), que faz rotação circular entre os provedores
+// cadastrados na aba Provedores, com fallback automático e logs na aba Logs.
+async function callMediaQueue(admin: any, prompt: string, width: number, height: number) {
+  const { runMedia } = await import("../media/router");
+  const res = await runMedia(admin, {
+    kind: "image",
+    prompt,
+    width,
+    height,
+    aspectRatio: height > width ? "9:16" : "16:9",
+    source: "design:final-art",
+    preferQuality: true,
+    maxAttempts: 4,
+  });
+  if (!res.ok || !res.url) throw new Error(res.error ?? "fila de mídia sem resultado");
+  return { url: res.url, model: res.model ?? "desconhecido", provider: res.provider ?? "desconhecido" };
 }
 
 /** Gera, inspeciona e corrige a arte final integrada de uma página. */
@@ -196,41 +171,35 @@ export async function createFinalArt(
     maxAttempts?: number;
   },
 ): Promise<FinalArtResult> {
-  const key = process.env["LOVABLE_API_KEY"];
-  const result: FinalArtResult = { url: null, approved: false, score: 0, model: MODEL, provider: "lovable-ai", attempts: [], referencesUsed: [] };
-  if (!key) return { ...result, terminal: "LOVABLE_API_KEY ausente" };
+  const result: FinalArtResult = { url: null, approved: false, score: 0, model: "fila-de-midia", provider: "nexus-media-queue", attempts: [], referencesUsed: [] };
   const { reviewGeneratedVisual } = await import("./reviewer.server");
-  const { logActivity } = await import("../activity-log.server");
 
+  // A fila de mídia não aceita imagens de entrada: as referências verificadas
+  // entram na direção de arte (descrições fundamentadas) em vez de upload.
   const refs = await referenceBlobs(opts.references);
   result.referencesUsed = refs.map((r) => r.name);
   const basePrompt = buildFinalArtPrompt(opts.spec, opts.direction, opts.page, refs.length);
-  const size = sizeFor(opts.width, opts.height);
-  let previous: { blob: Blob; name: string } | null = null;
   let correction = "";
 
   const max = Math.max(1, Math.min(opts.maxAttempts ?? FINAL_ART_MAX_ATTEMPTS, 4));
   for (let attempt = 1; attempt <= max; attempt++) {
     const started = Date.now();
-    // Correção localizada: edita a versão anterior preservando o que estava certo.
-    const prompt = previous
-      ? `${basePrompt}\n\nREVISION ${attempt}: the first attached image is the previous version. Keep its good composition and style; fix ONLY these reviewed defects: ${correction}`
+    // Correção orientada pela revisão: os defeitos entram no prompt da próxima tentativa.
+    const prompt = correction
+      ? `${basePrompt}\n\nREVISION ${attempt}: fix ONLY these reviewed defects from the previous version: ${correction}`
       : basePrompt;
-    const inputs = previous ? [previous, ...refs.slice(0, 2)] : refs;
-    await opts.onStep(attempt === 1 ? "generating" : "correcting", `${opts.page.label}: ${attempt === 1 ? "gerando arte final" : `correção ${attempt - 1}`} · ${MODEL} · ${refs.length} referência(s) visuais enviadas`);
+    await opts.onStep(attempt === 1 ? "generating" : "correcting", `${opts.page.label}: ${attempt === 1 ? "gerando arte final" : `correção ${attempt - 1}`} · fila de mídia Nexus · ${refs.length} referência(s) na direção`);
     let url: string | null = null;
     try {
-      const bytes = await callGateway(key, prompt, size, inputs);
-      url = await store(admin, bytes);
-      previous = { blob: new Blob([bytes as BlobPart], { type: "image/png" }), name: "previous" };
-      await logActivity(admin, { queue: "designer", caller: "designer:final-art", provider: "lovable-ai", model: MODEL, success: true, latencyMs: Date.now() - started, status: "generated" });
+      const made = await callMediaQueue(admin, prompt, opts.width, opts.height);
+      url = made.url;
+      result.model = made.model;
+      result.provider = made.provider;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      await logActivity(admin, { queue: "designer", caller: "designer:final-art", provider: "lovable-ai", model: MODEL, success: false, latencyMs: Date.now() - started, error: message });
       result.attempts.push({ attempt, url: null, score: 0, approved: false, reviewer: "none", problems: [], error: message, prompt, ms: Date.now() - started });
       await opts.onStep("generation_failed", `${opts.page.label}: geração falhou (${message.slice(0, 140)})`);
-      if (error instanceof TerminalError) return { ...result, terminal: message };
-      continue;
+      return { ...result, terminal: message };
     }
 
     await opts.onStep("inspecting", `${opts.page.label}: inspeção visual da versão ${attempt}`);
