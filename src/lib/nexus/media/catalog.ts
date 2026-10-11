@@ -29,15 +29,27 @@ export const KEYLESS_PROVIDERS: Record<string, string> = {
 
 export const MEDIA_MODELS: MediaModel[] = [
   // ---------------- IMAGEM ----------------
+  // Pollinations com a chave da aba Provedores: modelos não pagos (paid_only=false)
+  // que aceitam imagens de referência no endpoint /v1/images/edits.
   {
-    provider: "lovable-ai",
+    provider: "pollinations",
     kind: "image",
-    model: "openai/gpt-image-2.5-sunburst",
-    label: "Nexus Professional Image",
-    quality: 0.99,
+    model: "gpt-image-2",
+    label: "GPT Image 2 (Pollinations — referências visuais)",
+    quality: 0.97,
+    speed: 0.6,
+    free: true,
+    notes: "Aceita até 16 imagens de referência; renderiza tipografia. Requer a chave do Pollinations.",
+  },
+  {
+    provider: "pollinations",
+    kind: "image",
+    model: "kontext",
+    label: "FLUX.1 Kontext Pro (Pollinations — 1 referência)",
+    quality: 0.93,
     speed: 0.7,
     free: true,
-    notes: "Modelo visual profissional acessado pela fila Nexus.",
+    notes: "Fotografia realista guiada por 1 referência. Requer a chave do Pollinations.",
   },
   {
     provider: "pollinations",

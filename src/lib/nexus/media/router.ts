@@ -61,6 +61,14 @@ function extFor(mime: string, kind: MediaKind) {
   return kind === "image" ? "png" : kind === "video" ? "mp4" : "mp3";
 }
 
+/** Chave do Pollinations: segredo POLLINATIONS_API_KEY ou o valor cadastrado na aba Provedores. */
+export async function getPollinationsKey(admin: any): Promise<string> {
+  if (process.env["POLLINATIONS_API_KEY"]) return process.env["POLLINATIONS_API_KEY"]!;
+  const { data: row } = await admin.from("providers").select("secret_name").eq("slug", "pollinations").maybeSingle();
+  const value = String(row?.secret_name ?? "");
+  return /^(sk|pk)_[A-Za-z0-9]+$/.test(value) ? value : process.env[value] || "";
+}
+
 async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
   const { data } = await admin
     .from("providers")

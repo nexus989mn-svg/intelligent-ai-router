@@ -431,6 +431,9 @@ async function openaiSpeech(
 }
 
 /** Executa a chamada de mídia no provedor correspondente. */
+/** Modelos não pagos do Pollinations servidos pelo endpoint OpenAI-compatível (aceitam referências). */
+const POLLINATIONS_EDIT_MODELS = new Set(["gpt-image-2", "kontext"]);
+
 export async function callMedia(
   row: ProviderRow,
   m: MediaModel,
@@ -440,6 +443,11 @@ export async function callMedia(
 
   // Provedores abertos (sem chave): tentados primeiro, nunca exigem segredo.
   try {
+    const pollKey = (row as ProviderRow & { apiKey?: string }).apiKey;
+    if (m.provider === "pollinations" && m.kind === "image" && POLLINATIONS_EDIT_MODELS.has(m.model)) {
+      if (!pollKey) return { ok: false, status: 0, errorCode: "auth", message: "Chave do Pollinations ausente na aba Provedores" };
+      return await openaiImages(pollKey, "https://gen.pollinations.ai/v1", m.model, input);
+    }
     if (m.provider === "pollinations" && m.kind === "image")
       return await pollinationsImage(m.model, input, (row as ProviderRow & { apiKey?: string }).apiKey);
     if (m.provider === "gtts" && m.kind === "tts") return await gttsSpeak(input);
