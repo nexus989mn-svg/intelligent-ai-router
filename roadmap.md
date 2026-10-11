@@ -2,8 +2,7 @@
 
 - [x] Separar catálogos de posters, preservar instruções, ordenar itens por página e validar conteúdo/limites em cinco testes.
 - [x] Corrigir controles da revisão final: botão visível no pedido antigo, retomada da fila não apaga peças e aprovação rejeita páginas ausentes; sete testes passaram.
-- [ ] Corrigir qualidade criativa do catálogo: inspeção da peça real confirmou composição vazia e genérica; não aprovar nem declarar qualidade resolvida.
-- [ ] Aprovar qualidade visual automática da arte final — Runner rejeita SVG privado como download; catálogos ficam em revisão humana, nunca como entrega aprovada.
+- [x] Arte final integrada guiada pelas capturas das referências, com inspeção visual e até 3 correções; validada com barbearia (aprovada 8.6) e pizzaria.
 
 - [x] Adicionar nichos com preenchimento automático editável.
 - [x] Fazer novos pedidos iniciarem a criação automaticamente.

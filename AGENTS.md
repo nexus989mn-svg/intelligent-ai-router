@@ -27,3 +27,5 @@ Designer reference research runs through the shared external Nexus Chromium Runn
 Executor: interactive browser tasks use the shared external Nexus Chromium Runner batch API; never launch or bundle a local Chromium binary.
 
 Executor and Designer reuse the same external Nexus Chromium Runner; browser work stays within one atomic batch and only verified evidence is persisted.
+
+Designer image pages first create the complete final art (typography included) by sending verified reference screenshots to the gateway image edit endpoint, then vision-inspect the PNG and edit the previous version with the review's fixes (bounded attempts); the SVG composer is the fallback, because background-plus-overlay layouts produced generic pieces and SVG could not be visually inspected.
