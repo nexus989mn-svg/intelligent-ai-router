@@ -267,6 +267,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
     );
 
 
+  let lastError = "";
   for (const entry of candidates) {
     const cat = catalogModel(entry.key);
     const row = providers.get(entry.provider);
@@ -303,6 +304,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
           : res.errorCode === "bad_request"
             ? "bad_request"
             : "other";
+      lastError = `${entry.key}: ${res.errorCode} ${String(res.message ?? "").slice(0, 200)}`;
       state = penalize(state, entry.key, reason as any);
       state.activeKey = null;
       await saveMediaRotation(admin, queue, state);
