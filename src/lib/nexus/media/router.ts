@@ -360,5 +360,5 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
     };
   }
 
-  return await fail(`Todos os modelos de ${input.kind} falharam (${tried.join(", ") || "nenhum"})`);
+  return await fail(`Todos os modelos de ${input.kind} falharam (${tried.join(", ") || "nenhum"})${lastError ? ` · último erro: ${lastError}` : ""}`);
 }
