@@ -138,48 +138,23 @@ async function readImageStream(res: Response): Promise<string | null> {
   return b64;
 }
 
-class TerminalError extends Error {}
-
-async function callGateway(key: string, prompt: string, size: string, images: { blob: Blob; name: string }[]) {
-  const headers = { Authorization: `Bearer ${key}` };
-  let res: Response;
-  if (images.length) {
-    const form = new FormData();
-    form.append("model", MODEL);
-    form.append("prompt", prompt);
-    form.append("size", size);
-    form.append("quality", "high");
-    form.append("output_format", "png");
-    form.append("stream", "true");
-    images.forEach((img, i) => form.append("image[]", img.blob, `ref-${i}.png`));
-    res = await fetch("https://ai.gateway.lovable.dev/v1/images/edits", { method: "POST", headers, body: form });
-  } else {
-    res = await fetch("https://ai.gateway.lovable.dev/v1/images/generations", {
-      method: "POST",
-      headers: { ...headers, "Content-Type": "application/json" },
-      body: JSON.stringify({ model: MODEL, prompt, size, quality: "high", output_format: "png", stream: true }),
-    });
-  }
-  if (!res.ok) {
-    const text = (await res.text().catch(() => "")).slice(0, 240);
-    if ([400, 401, 402, 403, 404].includes(res.status)) throw new TerminalError(`HTTP ${res.status} ${text}`);
-    throw new Error(`HTTP ${res.status} ${text}`);
-  }
-  const b64 = await readImageStream(res);
-  if (!b64) throw new Error("gateway sem dados de imagem");
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return bytes;
-}
-
-async function store(admin: any, bytes: Uint8Array) {
-  const path = `design/${new Date().toISOString().slice(0, 10)}/${crypto.randomUUID()}.png`;
-  const up = await admin.storage.from(BUCKET).upload(path, bytes, { contentType: "image/png", upsert: true });
-  if (up.error) throw new Error(up.error.message);
-  const signed = await admin.storage.from(BUCKET).createSignedUrl(path, SIGNED_TTL);
-  if (!signed.data?.signedUrl) throw new Error("URL assinada indisponível");
-  return signed.data.signedUrl as string;
+// A arte final NÃO chama um modelo de imagem diretamente: passa pela fila de
+// mídia da Nexus (runMedia), que faz rotação circular entre os provedores
+// cadastrados na aba Provedores, com fallback automático e logs na aba Logs.
+async function callMediaQueue(admin: any, prompt: string, width: number, height: number) {
+  const { runMedia } = await import("../media/router");
+  const res = await runMedia(admin, {
+    kind: "image",
+    prompt,
+    width,
+    height,
+    aspectRatio: `${width}:${height}`,
+    source: "design:final-art",
+    preferQuality: true,
+    maxAttempts: 4,
+  });
+  if (!res.ok || !res.url) throw new Error(res.error ?? "fila de mídia sem resultado");
+  return { url: res.url, model: res.model ?? "desconhecido", provider: res.provider ?? "desconhecido" };
 }
 
 /** Gera, inspeciona e corrige a arte final integrada de uma página. */
