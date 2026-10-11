@@ -28,4 +28,4 @@ Executor: interactive browser tasks use the shared external Nexus Chromium Runne
 
 Executor and Designer reuse the same external Nexus Chromium Runner; browser work stays within one atomic batch and only verified evidence is persisted.
 
-Designer image pages first create the complete final art (typography included) by sending verified reference screenshots to the gateway image edit endpoint, then vision-inspect the PNG and edit the previous version with the review's fixes (bounded attempts); the SVG composer is the fallback, because background-plus-overlay layouts produced generic pieces and SVG could not be visually inspected.
+Designer image pages are authored by the Nexus main gateway (free providers) as full HTML/CSS art, rendered to PNG by the Executor's external Runner via /api/public/v1/design/render/$id, then vision-inspected and corrected by the same brain (bounded attempts); paid image/chat models are never used in the Designer, because the user forbids paid models and the brain must drive the executor.

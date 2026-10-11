@@ -1,9 +1,9 @@
-// Nexus Design — arte final integrada guiada por referências reais.
-// O modelo de imagem do gateway recebe as capturas verificadas das referências
-// (multipart /v1/images/edits) e cria a peça COMPLETA, com tipografia integrada.
-// Cada versão é inspecionada por um modelo de visão (reviewer final=true) e, se
-// reprovada, a próxima tentativa edita a versão anterior com a correção da
-// revisão em vez de recomeçar do zero. Server-only.
+// Nexus Design — arte final criada pela IA principal da Nexus e executada pelo Executor.
+// 1) O cérebro (fila principal runGateway, provedores gratuitos da aba Provedores)
+//    escreve a peça completa em HTML/CSS com os textos exatos do pedido.
+// 2) O Executor (Runner Chromium externo) abre essa página e tira a captura → PNG.
+// 3) A captura é inspecionada (Gemini da aba Provedores) e, se reprovada, o
+//    cérebro corrige o próprio HTML. Nenhum modelo pago é usado. Server-only.
 
 import type { DesignSpec } from "./brief";
 import type { ArtDirection } from "./director.server";
@@ -12,7 +12,7 @@ import { catalogPageItems } from "./catalog-layout";
 
 const BUCKET = "nexus-media";
 const SIGNED_TTL = 60 * 60 * 24 * 365;
-const MODEL = "openai/gpt-image-2.5-sunburst";
+const PUBLISHED_URL = "https://intelligent-ai-router.lovable.app";
 export const FINAL_ART_MAX_ATTEMPTS = 3;
 
 export interface FinalArtAttempt {
@@ -35,129 +35,89 @@ export interface FinalArtResult {
   provider: string;
   attempts: FinalArtAttempt[];
   referencesUsed: string[];
-  /** erro terminal do engine (402/403/401): não adianta tentar de novo */
   terminal?: string;
-}
-
-function sizeFor(width: number, height: number) {
-  const r = width / height;
-  if (r > 1.2) return "1536x1024";
-  if (r < 0.85) return "1024x1536";
-  return "1024x1024";
 }
 
 function literalContent(spec: DesignSpec, page: number) {
   const items = spec.kind === "catalog" || spec.kind === "menu" ? catalogPageItems(spec, page) : spec.items;
-  return {
-    brand: spec.brand ?? null,
-    headline: spec.copy[0] ?? null,
-    copy: spec.copy.slice(1),
-    items,
-    contacts: spec.contacts,
-  };
+  return { brand: spec.brand ?? null, headline: spec.copy[0] ?? null, copy: spec.copy.slice(1), items, contacts: spec.contacts };
 }
 
-export function buildFinalArtPrompt(spec: DesignSpec, direction: ArtDirection, page: { page: number; prompt: string }, refCount: number) {
-  const content = literalContent(spec, page.page);
-  const lines = [
-    `Create a finished, print-ready ${spec.kind} for a ${spec.niche} business, designed by a senior human art director. This is the FINAL artwork including all typography — not a background.`,
-    refCount
-      ? `The ${refCount} attached images are real reference screenshots from design research of this niche. Study their composition, photography style, lighting, color handling and typographic hierarchy; create an ORIGINAL piece of equal or higher professional level. Never copy their text, logos, watermarks or interface elements.`
-      : "",
-    `Concept: ${direction.concept}.`,
-    `Layout and composition: ${direction.layout}.`,
-    `Typography: ${direction.typography}. Clear 3-level hierarchy: brand/title, headline, items with prices, small contact line.`,
-    `Palette: ${direction.palette.join(", ")}.`,
-    direction.recipe?.length ? `Art direction decisions: ${direction.recipe.slice(0, 6).join("; ")}.` : "",
-    direction.visualDetails?.length ? `Signature details: ${direction.visualDetails.slice(0, 5).join("; ")}.` : "",
+const BRAIN_SYSTEM = [
+  "Você é a IA principal da Nexus atuando como diretora de arte sênior e desenvolvedora front-end.",
+  "Você cria a peça FINAL inteira em um único documento HTML com CSS inline (<style>), que o Executor abrirá num navegador e fotografará.",
+  "Regras: a peça ocupa exatamente 100vw x 100vh (html,body{margin:0;width:100vw;height:100vh;overflow:hidden}); use unidades vw/vh/vmin para escalar.",
+  "Fontes: pode usar <link> do Google Fonts. Imagens: apenas fotos reais via https://images.unsplash.com/... ou gradientes, formas, SVG inline e texturas CSS. Sem JavaScript.",
+  "Qualidade de agência: hierarquia clara, grade, ritmo, contraste, detalhes do nicho (ornamentos, molduras, ícones SVG inline), nada de folha branca com linhas, nada de foto com texto jogado por cima.",
+  "Use SOMENTE os textos fornecidos, exatamente como escritos. Não invente slogans, preços, telefones, endereços ou promoções.",
+  "Responda apenas com o HTML completo, começando por <!doctype html>.",
+].join(" ");
+
+export function buildFinalArtPrompt(spec: DesignSpec, direction: ArtDirection, page: { page: number; prompt: string }, refs: DesignReference[]) {
+  return [
+    `Peça: ${spec.kind} para ${spec.niche}. Formato/proporção da tela: ${spec.format}.`,
+    `Conceito: ${direction.concept}.`,
+    `Composição: ${direction.layout}.`,
+    `Tipografia: ${direction.typography}.`,
+    `Paleta: ${direction.palette.join(", ")}.`,
+    direction.recipe?.length ? `Decisões tiradas das referências: ${direction.recipe.slice(0, 6).join("; ")}.` : "",
+    direction.visualDetails?.length ? `Detalhes assinatura: ${direction.visualDetails.slice(0, 6).join("; ")}.` : "",
+    refs.length ? `Referências reais analisadas: ${refs.slice(0, 5).map((r) => `${r.source}: ${r.title}`).join(" | ")}.` : "",
     spec.kind === "catalog" || spec.kind === "menu"
-      ? "Real editorial catalog layout: structured grid or list, product/service photography integrated in designed modules, consistent alignment, each item name aligned with its price, generous margins. NOT a photo with text pasted on top, NOT a blank white document with lines."
-      : "Advertising composition: appetizing/realistic hero photography with professional lighting and depth, text integrated in planned negative space with strong contrast. NOT a stock photo with text pasted on top.",
-    `Page-specific direction: ${page.prompt.slice(0, 900)}`,
-    `EXACT TEXT — render every string below exactly as written (same spelling, accents and prices), and render NO other words or numbers (no invented slogans, taglines, labels or decorative phrases): ${JSON.stringify(content)}`,
-    spec.notes ? `Client instructions (highest priority): ${spec.notes.slice(0, 600)}` : "",
-    "Forbidden: watermarks, signatures, generator logos, UI, browser frames, mockup frames, invented prices/phones/addresses/promotions, misspellings, cropped text.",
-  ];
-  return lines.filter(Boolean).join("\n");
+      ? "Layout de catálogo editorial: módulos em grade/lista, nome alinhado ao preço, cabeçalho de marca, rodapé de contato."
+      : "Layout publicitário: herói visual forte, título dominante, blocos de informação planejados.",
+    `Direção específica desta página: ${page.prompt.slice(0, 800)}`,
+    `TEXTOS EXATOS (usar todos, nenhum outro): ${JSON.stringify(literalContent(spec, page.page))}`,
+    spec.notes ? `Instruções do cliente (prioridade máxima): ${spec.notes.slice(0, 600)}` : "",
+  ].filter(Boolean).join("\n");
 }
 
-async function referenceBlobs(refs: DesignReference[]) {
-  const out: { blob: Blob; name: string }[] = [];
-  for (const ref of refs.filter((r) => r.verified !== false && (r.imageData || r.imageUrl))) {
-    if (out.length >= 3) break;
-    try {
-      if (ref.imageData?.startsWith("data:")) {
-        const [meta, b64] = ref.imageData.split(",", 2);
-        const mime = meta.match(/data:([^;]+)/)?.[1] ?? "image/png";
-        const bin = atob(b64);
-        const bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-        out.push({ blob: new Blob([bytes], { type: mime }), name: `${ref.source}:${ref.url}` });
-      } else if (ref.imageUrl) {
-        const res = await fetch(ref.imageUrl, { signal: AbortSignal.timeout(20_000) });
-        const type = res.headers.get("content-type") ?? "";
-        if (!res.ok || !/image\/(png|jpe?g|webp)/.test(type)) continue;
-        out.push({ blob: new Blob([await res.arrayBuffer()], { type }), name: `${ref.source}:${ref.url}` });
-      }
-    } catch {
-      /* referência inacessível: não conta como usada */
-    }
-  }
-  return out;
+function extractHtml(text: string) {
+  const fenced = text.match(/```(?:html)?\s*([\s\S]*?)```/i)?.[1] ?? text;
+  const start = fenced.search(/<!doctype html|<html/i);
+  if (start < 0) throw new Error("A IA Nexus não devolveu HTML");
+  const html = fenced.slice(start);
+  return /<\/html>/i.test(html) ? html : `${html}</body></html>`;
 }
 
-async function readImageStream(res: Response): Promise<string | null> {
-  if (!res.body) return null;
-  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
-  let pending = "";
-  let b64: string | null = null;
-  const consume = (block: string) => {
-    let event = "";
-    const data: string[] = [];
-    for (const line of block.split(/\r?\n/)) {
-      if (line.startsWith("event:")) event = line.slice(6).trim();
-      if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
-    }
-    if (!data.length || data.join("") === "[DONE]") return;
-    let payload: any;
-    try { payload = JSON.parse(data.join("\n")); } catch { return; }
-    if (event === "error" || payload.type === "error") throw new Error(payload.error?.message ?? "geração recusada");
-    if (payload.b64_json && /completed/.test(event || payload.type || "")) b64 = payload.b64_json;
-    else if (payload.b64_json && !b64) b64 = payload.b64_json;
-    if (payload.data?.[0]?.b64_json) b64 = payload.data[0].b64_json;
-  };
-  while (true) {
-    const chunk = await reader.read();
-    if (chunk.done) break;
-    pending += chunk.value;
-    const blocks = pending.split(/\r?\n\r?\n/);
-    pending = blocks.pop() ?? "";
-    for (const block of blocks) consume(block);
-  }
-  if (pending.trim()) consume(pending);
-  return b64;
+function baseUrl() {
+  return (process.env["NEXUS_PUBLIC_URL"] || PUBLISHED_URL).replace(/\/+$/, "");
 }
 
-// A arte final NÃO chama um modelo de imagem diretamente: passa pela fila de
-// mídia da Nexus (runMedia), que faz rotação circular entre os provedores
-// cadastrados na aba Provedores, com fallback automático e logs na aba Logs.
-async function callMediaQueue(admin: any, prompt: string, width: number, height: number) {
-  const { runMedia } = await import("../media/router");
-  const res = await runMedia(admin, {
-    kind: "image",
-    prompt,
-    width,
-    height,
-    aspectRatio: height > width ? "9:16" : "16:9",
-    source: "design:final-art",
-    preferQuality: true,
-    maxAttempts: 4,
+async function brainWrite(admin: any, prompt: string) {
+  const { runGateway } = await import("../gateway");
+  const res = await runGateway(admin, {
+    messages: [{ role: "system", content: BRAIN_SYSTEM }, { role: "user", content: prompt }],
+    max_tokens: 6000,
+    temperature: 0.6,
   });
-  if (!res.ok || !res.url) throw new Error(res.error ?? "fila de mídia sem resultado");
-  return { url: res.url, model: res.model ?? "desconhecido", provider: res.provider ?? "desconhecido" };
+  if (!res.ok) throw new Error(`IA Nexus indisponível: ${res.error}`);
+  return { html: extractHtml(res.text), provider: res.provider_slug, model: res.model };
 }
 
-/** Gera, inspeciona e corrige a arte final integrada de uma página. */
+/** O Executor abre o HTML no Chromium do Runner e captura a peça em PNG. */
+async function executorRender(admin: any, html: string) {
+  const id = crypto.randomUUID();
+  const htmlPath = `design/html/${id}.html`;
+  const up = await admin.storage.from(BUCKET).upload(htmlPath, new Blob([html], { type: "text/plain" }), { contentType: "text/plain", upsert: true });
+  if (up.error) throw new Error(`upload html: ${up.error.message}`);
+  const { runBrowserActions, screenshotResult, base64Bytes } = await import("@/lib/browser/external-runner.server");
+  const result = await runBrowserActions([
+    { action: "navigate", url: `${baseUrl()}/api/public/v1/design/render/${id}` },
+    { action: "wait", ms: 2500 },
+    { action: "screenshot" },
+  ]);
+  const shot = screenshotResult(result.results);
+  if (!shot?.image) throw new Error("Executor não retornou captura da peça");
+  const pngPath = `design/${new Date().toISOString().slice(0, 10)}/${id}.png`;
+  const png = await admin.storage.from(BUCKET).upload(pngPath, base64Bytes(shot.image), { contentType: "image/png", upsert: true });
+  if (png.error) throw new Error(`upload png: ${png.error.message}`);
+  const { data } = await admin.storage.from(BUCKET).createSignedUrl(pngPath, SIGNED_TTL);
+  if (!data?.signedUrl) throw new Error("URL assinada indisponível");
+  return data.signedUrl as string;
+}
+
+/** Cérebro Nexus cria → Executor renderiza → inspeção → cérebro corrige. */
 export async function createFinalArt(
   admin: any,
   opts: {
@@ -171,34 +131,32 @@ export async function createFinalArt(
     maxAttempts?: number;
   },
 ): Promise<FinalArtResult> {
-  const result: FinalArtResult = { url: null, approved: false, score: 0, model: "fila-de-midia", provider: "nexus-media-queue", attempts: [], referencesUsed: [] };
+  const result: FinalArtResult = { url: null, approved: false, score: 0, model: "nexus-brain", provider: "nexus-gateway+executor", attempts: [], referencesUsed: [] };
   const { reviewGeneratedVisual } = await import("./reviewer.server");
-
-  // A fila de mídia não aceita imagens de entrada: as referências verificadas
-  // entram na direção de arte (descrições fundamentadas) em vez de upload.
-  const refs = await referenceBlobs(opts.references);
-  result.referencesUsed = refs.map((r) => r.name);
-  const basePrompt = buildFinalArtPrompt(opts.spec, opts.direction, opts.page, refs.length);
+  const refs = opts.references.filter((r) => r.verified !== false);
+  result.referencesUsed = refs.slice(0, 5).map((r) => `${r.source}:${r.url}`);
+  const basePrompt = buildFinalArtPrompt(opts.spec, opts.direction, opts.page, refs);
+  let previousHtml = "";
   let correction = "";
 
   const max = Math.max(1, Math.min(opts.maxAttempts ?? FINAL_ART_MAX_ATTEMPTS, 4));
   for (let attempt = 1; attempt <= max; attempt++) {
     const started = Date.now();
-    // Correção orientada pela revisão: os defeitos entram no prompt da próxima tentativa.
     const prompt = correction
-      ? `${basePrompt}\n\nREVISION ${attempt}: fix ONLY these reviewed defects from the previous version: ${correction}`
+      ? `${basePrompt}\n\nREVISÃO ${attempt}: corrija SOMENTE estes defeitos apontados na inspeção: ${correction}\n\nHTML anterior:\n${previousHtml.slice(0, 12000)}`
       : basePrompt;
-    await opts.onStep(attempt === 1 ? "generating" : "correcting", `${opts.page.label}: ${attempt === 1 ? "gerando arte final" : `correção ${attempt - 1}`} · fila de mídia Nexus · ${refs.length} referência(s) na direção`);
+    await opts.onStep(attempt === 1 ? "generating" : "correcting", `${opts.page.label}: ${attempt === 1 ? "IA Nexus criando a peça" : `IA Nexus corrigindo (${attempt - 1})`} · Executor renderiza`);
     let url: string | null = null;
     try {
-      const made = await callMediaQueue(admin, prompt, opts.width, opts.height);
-      url = made.url;
-      result.model = made.model;
-      result.provider = made.provider;
+      const brain = await brainWrite(admin, prompt);
+      previousHtml = brain.html;
+      result.model = brain.model;
+      result.provider = `nexus:${brain.provider}+executor`;
+      url = await executorRender(admin, brain.html);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       result.attempts.push({ attempt, url: null, score: 0, approved: false, reviewer: "none", problems: [], error: message, prompt, ms: Date.now() - started });
-      await opts.onStep("generation_failed", `${opts.page.label}: geração falhou (${message.slice(0, 140)})`);
+      await opts.onStep("generation_failed", `${opts.page.label}: ${message.slice(0, 160)}`);
       return { ...result, terminal: message };
     }
 
@@ -206,20 +164,13 @@ export async function createFinalArt(
     const review = await reviewGeneratedVisual(admin, { imageUrl: url, spec: opts.spec, direction: opts.direction, final: true });
     result.attempts.push({ attempt, url, score: review.score, approved: review.approved, reviewer: review.reviewer, problems: review.problems, prompt, ms: Date.now() - started });
     if (review.skipped) {
-      await opts.onStep("human_review", `${opts.page.label}: inspeção visual indisponível — enviada para revisão humana`);
+      await opts.onStep("human_review", `${opts.page.label}: inspeção indisponível — revisão humana`);
       result.url = url;
       return result;
     }
     await opts.onStep(review.approved ? "inspection_approved" : "inspection_rejected", `${opts.page.label}: ${review.score}/10 (${review.reviewer})${review.problems.length ? ` · ${review.problems.slice(0, 3).join("; ").slice(0, 220)}` : ""}`);
-    if (review.score >= result.score) {
-      result.url = url;
-      result.score = review.score;
-    }
-    if (review.approved) {
-      result.url = url;
-      result.approved = true;
-      return result;
-    }
+    if (review.score >= result.score) { result.url = url; result.score = review.score; }
+    if (review.approved) { result.url = url; result.approved = true; return result; }
     correction = `${review.problems.join("; ")}. ${review.correction}`.slice(0, 900);
   }
   return result;

@@ -218,7 +218,6 @@ export async function analyzeDesignWithNexus(
   const steps: [string, () => Promise<NexusDesignAnalysis>][] = [
     ["gemini-vision", () => analyzeWithGeminiVision(admin, spec, harvest)],
     ["gateway", () => analyzeWithGateway(admin, spec, harvest)],
-    ["lovable-ai", () => analyzeWithLovable(admin, spec, harvest)],
   ];
   for (const [name, run] of steps) {
     try {
@@ -230,7 +229,8 @@ export async function analyzeDesignWithNexus(
   return { ...localAnalysis(spec, harvest), attempts };
 }
 
-async function analyzeWithLovable(
+// Desativado: nenhum modelo pago no Designer.
+export async function analyzeWithLovable(
   _admin: any,
   spec: DesignSpec,
   harvest: ReferenceHarvest,

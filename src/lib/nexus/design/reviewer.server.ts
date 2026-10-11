@@ -38,7 +38,8 @@ async function readText(response: Response) {
   return text;
 }
 
-async function reviewWithLovable(opts: ReviewOptions) {
+// Desativado: nenhum modelo pago no Designer.
+export async function reviewWithLovable(opts: ReviewOptions) {
   const key = process.env["LOVABLE_API_KEY"];
   if (!key) throw new Error("LOVABLE_API_KEY ausente para revisão visual");
   const schema = {
@@ -108,9 +109,6 @@ export async function reviewGeneratedVisual(admin: any, opts: ReviewOptions): Pr
   } catch (error) {
     console.warn("[designer] revisão Gemini indisponível:", error instanceof Error ? error.message : error);
   }
-  try {
-    return { ...(await reviewWithLovable(opts)), reviewer: "lovable-ai" };
-  } catch { /* sem revisor */ }
   return { approved: !opts.final, score: 0, problems: opts.final ? ["Não foi possível verificar a qualidade da arte final"] : [], correction: "", reviewer: "none", skipped: true };
 }
 

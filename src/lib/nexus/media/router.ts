@@ -95,7 +95,8 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
       ...(slug === "pollinations" && pollinationsKey ? { apiKey: pollinationsKey } : {}),
     } as ProviderRow);
   }
-  if (process.env["LOVABLE_API_KEY"]) {
+  if (false) {
+    // modelo pago desativado
     map.set("lovable-ai", {
       slug: "lovable-ai",
       base_url: "https://ai.gateway.lovable.dev/v1",
