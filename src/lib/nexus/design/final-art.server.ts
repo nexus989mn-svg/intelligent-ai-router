@@ -148,7 +148,7 @@ async function callMediaQueue(admin: any, prompt: string, width: number, height:
     prompt,
     width,
     height,
-    aspectRatio: `${width}:${height}`,
+    aspectRatio: height > width ? "9:16" : "16:9",
     source: "design:final-art",
     preferQuality: true,
     maxAttempts: 4,
