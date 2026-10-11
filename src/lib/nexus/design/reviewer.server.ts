@@ -6,7 +6,7 @@ type ReviewOptions = { imageUrl: string; spec: DesignSpec; direction: ArtDirecti
 
 function reviewPrompt(opts: ReviewOptions) {
   return opts.final
-    ? `Avalie a ARTE FINAL, não só sua foto, para ${opts.spec.kind}/${opts.spec.niche}. Pedido literal: ${JSON.stringify({ brand: opts.spec.brand, items: opts.spec.items, copy: opts.spec.copy, contacts: opts.spec.contacts, notes: opts.spec.notes })}. Direção: ${opts.direction.concept}; ${opts.direction.layout}. Aplicações das referências: ${opts.direction.recipe.join("; ")}. Texto é obrigatório e permitido. Reprove marca d'água, omissões dos itens desta página, palavras inventadas, texto cortado, contraste baixo, sobreposição, catálogo feito apenas de foto com texto por cima, falta de hierarquia e aparência genérica. Observe ritmo, margens, tipografia, alinhamento e adequação ao nicho. O gerador só entrega telas 1024x1024, 1024x1536 ou 1536x1024; a proporção mais próxima do formato pedido é esperada e não deve reduzir a nota. Aprove somente se a peça completa merecer ao menos 8.5/10.`
+    ? `Avalie a ARTE FINAL, não só sua foto, para ${opts.spec.kind}/${opts.spec.niche}. Pedido literal: ${JSON.stringify({ brand: opts.spec.brand, items: opts.spec.items, copy: opts.spec.copy, contacts: opts.spec.contacts, notes: opts.spec.notes })}. Direção: ${opts.direction.concept}; ${opts.direction.layout}. Aplicações das referências: ${opts.direction.recipe.join("; ")}. Texto é obrigatório e permitido. Reprove marca d'água, omissões dos itens desta página, palavras inventadas, texto cortado, contraste baixo, sobreposição, catálogo feito apenas de foto com texto por cima, falta de hierarquia e aparência genérica. Observe ritmo, margens, tipografia, alinhamento e adequação ao nicho. O gerador entrega telas 1024x1024, 1024x1536 ou 1536x1024; a proporção mais próxima do formato pedido é esperada e não deve reduzir a nota. Aprove somente se a peça completa merecer ao menos 8.5/10.`
     : `Avalie a imagem de apoio para ${opts.spec.kind}/${opts.spec.niche}. Conceito: ${opts.direction.concept}. Composição: ${opts.direction.layout}. Detalhes: ${(opts.direction.visualDetails ?? []).join("; ")}. Reprove texto, marca d'água, deformações e foto genérica sem direção de arte. Aprove somente com score >= 8.5.`;
 }
 
@@ -102,12 +102,51 @@ async function reviewWithGemini(admin: any, opts: ReviewOptions): Promise<Review
   return { approved: parsed.approved === true && score >= 8.5, score, problems: Array.isArray(parsed.problems) ? parsed.problems.map(String) : [], correction: String(parsed.correction ?? ""), reviewer: `gemini:${model}` };
 }
 
+/** Visão gratuita do Pollinations (chave da aba Provedores), modelo não pago "openai". */
+async function reviewWithPollinations(admin: any, opts: ReviewOptions): Promise<Review> {
+  const { getPollinationsKey } = await import("../media/router");
+  const key = await getPollinationsKey(admin);
+  if (!key) throw new Error("pollinations sem chave");
+  const image = await fetch(opts.imageUrl);
+  if (!image.ok) throw new Error(`imagem HTTP ${image.status}`);
+  const bytes = new Uint8Array(await image.arrayBuffer());
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+  const dataUrl = `data:${image.headers.get("content-type") || "image/jpeg"};base64,${btoa(binary)}`;
+  const response = await fetch("https://gen.pollinations.ai/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model: "openai",
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: "Você é diretor de arte revisor rigoroso. Avalie somente os pixels da imagem. Responda em json." },
+        { role: "user", content: [
+          { type: "text", text: `${reviewPrompt(opts)} Leia cada texto visível e compare letra a letra com o pedido. Responda json {"approved":bool,"score":0-10,"problems":[string],"correction":string}.` },
+          { type: "image_url", image_url: { url: dataUrl } },
+        ] },
+      ],
+    }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!response.ok) throw new Error(`pollinations visão HTTP ${response.status}`);
+  const text = String((await response.json()).choices?.[0]?.message?.content ?? "");
+  const parsed = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  const score = Number(parsed.score) || 0;
+  return { approved: parsed.approved === true && score >= 8.5, score, problems: Array.isArray(parsed.problems) ? parsed.problems.map(String) : [], correction: String(parsed.correction ?? ""), reviewer: "pollinations:openai" };
+}
+
 /** Revisão visual: Gemini da aba Provedores, depois Lovable AI; sem revisor disponível, não bloqueia. */
 export async function reviewGeneratedVisual(admin: any, opts: ReviewOptions): Promise<Review & { skipped?: boolean }> {
   try {
     return await reviewWithGemini(admin, opts);
   } catch (error) {
     console.warn("[designer] revisão Gemini indisponível:", error instanceof Error ? error.message : error);
+  }
+  try {
+    return await reviewWithPollinations(admin, opts);
+  } catch (error) {
+    console.warn("[designer] revisão Pollinations indisponível:", error instanceof Error ? error.message : error);
   }
   return { approved: !opts.final, score: 0, problems: opts.final ? ["Não foi possível verificar a qualidade da arte final"] : [], correction: "", reviewer: "none", skipped: true };
 }

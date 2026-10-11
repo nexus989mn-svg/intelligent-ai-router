@@ -113,8 +113,8 @@ async function produce(
   const noPhoto = /sem (?:foto|imagem|fotografia)/i.test(spec.notes ?? "");
 
   if (kind === "image" && !promptOverride && !noPhoto) {
-    // 1º caminho: a IA principal da Nexus cria a peça (HTML/CSS) e o Executor
-    // a renderiza no Chromium do Runner; inspeção visual e correção limitadas.
+    // 1º caminho: direção da IA principal Nexus + gerador não pago da fila de mídia
+    // recebendo as referências reais como imagens; inspeção e correção limitadas.
     const { createFinalArt } = await import("./final-art.server");
     const art = await createFinalArt(admin, {
       spec, direction, page, width: size.width, height: size.height, references,

@@ -61,6 +61,14 @@ function extFor(mime: string, kind: MediaKind) {
   return kind === "image" ? "png" : kind === "video" ? "mp4" : "mp3";
 }
 
+/** Chave do Pollinations: segredo POLLINATIONS_API_KEY ou o valor cadastrado na aba Provedores. */
+export async function getPollinationsKey(admin: any): Promise<string> {
+  if (process.env["POLLINATIONS_API_KEY"]) return process.env["POLLINATIONS_API_KEY"]!;
+  const { data: row } = await admin.from("providers").select("secret_name").eq("slug", "pollinations").maybeSingle();
+  const value = String(row?.secret_name ?? "");
+  return /^(sk|pk)_[A-Za-z0-9]+$/.test(value) ? value : process.env[value] || "";
+}
+
 async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
   const { data } = await admin
     .from("providers")
@@ -259,6 +267,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
     );
 
 
+  let lastError = "";
   for (const entry of candidates) {
     const cat = catalogModel(entry.key);
     const row = providers.get(entry.provider);
@@ -295,6 +304,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
           : res.errorCode === "bad_request"
             ? "bad_request"
             : "other";
+      lastError = `${entry.key}: ${res.errorCode} ${String(res.message ?? "").slice(0, 200)}`;
       state = penalize(state, entry.key, reason as any);
       state.activeKey = null;
       await saveMediaRotation(admin, queue, state);
@@ -350,5 +360,5 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
     };
   }
 
-  return await fail(`Todos os modelos de ${input.kind} falharam (${tried.join(", ") || "nenhum"})`);
+  return await fail(`Todos os modelos de ${input.kind} falharam (${tried.join(", ") || "nenhum"})${lastError ? ` · último erro: ${lastError}` : ""}`);
 }

@@ -116,7 +116,7 @@ export function extractFromText(text: string) {
   const sec = sections(text);
   let brand = sec.brand?.[0] ?? text.match(/["“]([^"”]{2,40})["”]/)?.[1] ?? "";
   if (!brand) {
-    const m = text.match(new RegExp(`\\b(${BUSINESS})\\s+((?:[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][\\wÀ-ú'&]*)(?:\\s+(?:d[aeo]s?\\s+)?[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][\\wÀ-ú'&]*){0,3})`));
+    const m = text.match(new RegExp(`\\b(${BUSINESS})\\s+((?:[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][\\wÀ-ú'&]*)(?:\\s+(?:(?:d[aeo]s?|di|del|della|la|le)\\s+)?[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][\\wÀ-ú'&]*){0,3})`));
     if (m) brand = KEEP_WORD.test(m[1]) ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}` : m[2];
   }
   let items = (sec.items ?? []).flatMap(splitItems);
