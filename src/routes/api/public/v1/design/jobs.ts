@@ -110,6 +110,7 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
           return json({
             job_id: job.id,
             status: "queued",
+            language: spec.language,
             kind: job.kind,
             client_ref: job.client_ref,
             company_id: job.company_id,
@@ -135,8 +136,12 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
           .eq("job_id", job.id)
           .order("page", { ascending: true });
         const done = current && TERMINAL.includes(current.status);
+        const { statusMessage, normalizeLanguage } = await import("@/lib/nexus/language");
+        const lang = normalizeLanguage(spec.language) ?? "pt-BR";
         return json({
           job_id: job.id,
+          language: lang,
+          message: statusMessage(current?.status === "completed" ? "done" : current?.status ?? "queued", lang),
           status: current?.status ?? "queued",
           finished: Boolean(done),
           kind: job.kind,
