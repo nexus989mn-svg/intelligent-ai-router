@@ -161,7 +161,7 @@ export async function createFinalArt(
     await opts.onStep(review.approved ? "inspection_approved" : "inspection_rejected", `${opts.page.label}: ${review.score}/10 (${review.reviewer})${review.problems.length ? ` · ${review.problems.slice(0, 3).join("; ").slice(0, 220)}` : ""}`);
     if (review.score >= result.score) { result.url = gen.url; result.score = review.score; }
     if (review.approved) { result.url = gen.url; result.approved = true; return result; }
-    if (attempt < max) correction = await correctionStrategy(admin, review.problems, review.correction, spec.language);
+    if (attempt < max) correction = await correctionStrategy(admin, review.problems, review.correction, opts.spec.language);
   }
   return result;
 }
