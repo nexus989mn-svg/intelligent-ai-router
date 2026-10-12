@@ -1,5 +1,6 @@
 // Nexus Executor — lógica de servidor (server-only).
 // Cria/gerencia tarefas, valida multiempresa e despacha para o navegador gerenciado.
+import { interpretDate } from "./date";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { buildPlan, requiredCustomerFields } from "./planner";
 import { CreateTaskInput, normalizePhone } from "./validation";
