@@ -1,6 +1,8 @@
 // Nexus Design — leitura do pedido (briefing) do cliente.
 // Puro, sem I/O. Garante que cada pedido seja atendido detalhe por detalhe.
 
+import { resolveCallLanguage } from "../language";
+
 export type DesignKind =
   | "catalog"
   | "menu"
@@ -167,7 +169,7 @@ export function parseBrief(brief: string, raw: Record<string, unknown> = {}): De
     copy: structuredCopy.length ? structuredCopy : extracted.copy,
     format,
     pages: kind === "logo" ? Math.min(4, pages) : pages,
-    language: String(raw.language ?? "pt-BR"),
+    language: resolveCallLanguage(raw, [text]),
     notes: [...new Set([String(raw.notes ?? "").trim(), extracted.notes ?? "", text].filter(Boolean))].join("\n") || undefined,
   };
 }

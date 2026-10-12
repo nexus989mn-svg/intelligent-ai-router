@@ -1,3 +1,4 @@
+import { LANGUAGE_NAME, normalizeLanguage } from "../language";
 // Nexus Design — arte final guiada por referências reais, sem modelos pagos.
 // Fluxo: direção de arte da IA principal Nexus (analyst/director) → fila de mídia
 // Nexus (Pollinations da aba Provedores, modelo não pago gpt-image-2) recebendo
@@ -65,6 +66,7 @@ export function buildFinalArtPrompt(spec: DesignSpec, direction: ArtDirection, p
       ? "Editorial catalog: structured grid or list, photography inside designed modules, each item name aligned with its price, generous margins. NOT a photo with text pasted on top, NOT a blank white page with lines."
       : "Advertising: realistic hero photography with professional lighting and depth, text integrated in planned negative space with strong contrast.",
     `Page direction: ${page.prompt.slice(0, 700)}`,
+    `LANGUAGE: the whole piece is written in ${LANGUAGE_NAME[normalizeLanguage(spec.language) ?? "pt-BR"]}. Any label, heading or connector word you add must be in that language; keep the client strings exactly as given.`,
     `EXACT TEXT — render every string exactly (spelling, accents, prices) and NO other words or numbers: ${JSON.stringify(literalContent(spec, page.page))}`,
     spec.notes ? `Client instructions (highest priority): ${spec.notes.slice(0, 500)}` : "",
     "Forbidden: watermarks, signatures, generator logos, UI, mockup frames, invented prices/phones/addresses/slogans, misspellings, cropped text.",

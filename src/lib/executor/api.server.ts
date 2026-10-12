@@ -437,10 +437,14 @@ export async function applyCallback(taskId: string, patch: Record<string, unknow
   return data;
 }
 
-async function notifyCustomerCallback(task: { id: string; callback_url: string | null; status: string; action: string; evidence: unknown; result: unknown; company_id: string; conversation_id: string | null }) {
+async function notifyCustomerCallback(task: { instructions?: string | null; service?: string | null; id: string; callback_url: string | null; status: string; action: string; evidence: unknown; result: unknown; company_id: string; conversation_id: string | null }) {
   if (!task.callback_url) return;
+  const { detectLanguage, statusMessage } = await import("@/lib/nexus/language");
+  const lang = detectLanguage([task.instructions, task.service].filter(Boolean).join(" "));
   const payload = JSON.stringify({
     task_id: task.id,
+    language: lang,
+    message: statusMessage(task.status, lang),
     company_id: task.company_id,
     conversation_id: task.conversation_id,
     action: task.action,

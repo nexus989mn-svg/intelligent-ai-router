@@ -31,3 +31,4 @@ Executor and Designer reuse the same external Nexus Chromium Runner; browser wor
 Designer image pages: the Nexus main gateway directs the art, the media queue's unpaid Pollinations gpt-image-2 (Providers-tab key) creates the full artwork from verified reference screenshots sent as images, a vision reviewer (Gemini, then Pollinations vision) inspects it and the brain turns defects into edit instructions on the previous version (bounded attempts); the deterministic composer is the fallback; paid models are never used, because the user forbids paid models.
 
 Executor dates are parsed once by src/lib/executor/date.ts (pt-BR, local timezone) before insert and calendar selection, because the database date column would otherwise read DD/MM as MM/DD.
+- Executor and Designer answer in the caller's language (pt-BR/en/es) via src/lib/nexus/language.ts — explicit language field wins, else detected from the request text; the trilingual panel must not get mismatched replies.

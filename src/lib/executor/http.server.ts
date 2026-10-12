@@ -12,6 +12,13 @@ export const CORS = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, x-api-key",
 };
 
+import { resolveCallLanguage, statusMessage, type CallLanguage } from "@/lib/nexus/language";
+
+/** Idioma de quem chamou: campo language/lang/locale ou texto enviado (instruções, serviço). */
+function taskLanguage(task: { instructions?: string | null; service?: string | null }, raw: Record<string, unknown> = {}): CallLanguage {
+  return resolveCallLanguage(raw, [raw.message, raw.text, raw.instructions ?? task.instructions, raw.service ?? task.service]);
+}
+
 export function json(data: unknown, status = 200) {
   return new Response(JSON.stringify(data), {
     status,
@@ -91,7 +98,7 @@ export async function handleExecutorRequest(request: Request, splat: string) {
       if (!parsed.success) return json({ error: "invalid_input", details: parsed.error.flatten() }, 400);
       const task = await createTask(parsed.data);
       // Padrão: devolve o resultado final na própria resposta da chamada do n8n.
-      if (raw.async === true || raw.wait === false) return json({ task_id: task.id, status: task.status, task }, 201);
+      if (raw.async === true || raw.wait === false) { const lang = taskLanguage(task, raw); return json({ task_id: task.id, status: task.status, language: lang, message: statusMessage(task.status, lang), task }, 201); }
       const deadline = Date.now() + Math.min(600, Math.max(15, Number(raw.timeout_seconds ?? 300))) * 1000;
       const STOP = [...TERMINAL_STATUSES, "needs_customer", "needs_intervention", "needs_confirmation"] as string[];
       let detail = await getTaskDetail(task.id);
@@ -101,8 +108,11 @@ export async function handleExecutorRequest(request: Request, splat: string) {
       }
       const final = detail?.task ?? task;
       const finished = STOP.includes(final.status);
+      const lang = taskLanguage(final, raw);
       return json({
         task_id: final.id,
+        language: lang,
+        message: statusMessage(final.status, lang),
         status: final.status,
         finished,
         company_id: final.company_id,

@@ -239,7 +239,7 @@ export async function analyzeWithLovable(
   if (!key) throw new Error("LOVABLE_API_KEY ausente para análise visual");
   const refs = harvest.refs.filter((reference) => reference.verified && (reference.imageData || reference.imageUrl)).slice(0, 6);
   if (refs.length < 3) throw new Error("A criação exige pelo menos 3 referências visuais verificadas");
-  const mandatory = { kind: spec.kind, niche: spec.niche, brand: spec.brand ?? null, items: spec.items, copy: spec.copy, contacts: spec.contacts, format: spec.format, pages: spec.pages, notes: spec.notes ?? null };
+  const mandatory = { language: spec.language, kind: spec.kind, niche: spec.niche, brand: spec.brand ?? null, items: spec.items, copy: spec.copy, contacts: spec.contacts, format: spec.format, pages: spec.pages, notes: spec.notes ?? null };
   const instructions = [
     "Você é diretor de arte humano sênior. Analise pixels reais das referências anexadas antes de decidir.",
     "Extraia de cada referência somente princípios observáveis: enquadramento, hierarquia, materiais, iluminação, símbolos e ritmo. Não copie marcas nem layouts.",
@@ -251,7 +251,7 @@ export async function analyzeWithLovable(
   const input = [{
     role: "user",
     content: [
-      { type: "input_text", text: `Produza JSON compacto. PEDIDO: ${JSON.stringify(mandatory)}. Referências na ordem: ${refs.map((ref, index) => `${index + 1}:${ref.source}:${ref.title}`).join(" | ")}. O campo i deve ser um prompt visual de 140-500 caracteres com composição, assunto, materiais, luz, lente, textura e espaço negativo.` },
+      { type: "input_text", text: `Produza JSON compacto. Idioma da peça (todo texto visível): ${spec.language}. PEDIDO: ${JSON.stringify(mandatory)}. Referências na ordem: ${refs.map((ref, index) => `${index + 1}:${ref.source}:${ref.title}`).join(" | ")}. O campo i deve ser um prompt visual de 140-500 caracteres com composição, assunto, materiais, luz, lente, textura e espaço negativo.` },
       ...refs.map((reference) => ({ type: "input_image", image_url: reference.imageData ?? reference.imageUrl })),
     ],
   }];
