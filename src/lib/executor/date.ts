@@ -110,6 +110,20 @@ export function interpretDate(input: string | null | undefined, opts: { now?: Da
   return out("invalid", null, "unrecognized_date");
 }
 
+/** Meses entre o mês local atual e o mês da data alvo; negativo se a data já passou. */
+export function monthStepsUntil(target: string, opts: { now?: Date; timezone?: string } = {}) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(target);
+  if (!m || !isValidYmd(+m[1], +m[2], +m[3])) throw new Error(`date_invalid:${target}`);
+  const today = localToday(opts.now ?? new Date(), opts.timezone || DEFAULT_TIMEZONE);
+  return (+m[1] - today.y) * 12 + (+m[2] - today.m);
+}
+
+/** Data local de hoje em ISO — o Executor registra o ano corrente em toda evidência. */
+export function localTodayIso(opts: { now?: Date; timezone?: string } = {}) {
+  const t = localToday(opts.now ?? new Date(), opts.timezone || DEFAULT_TIMEZONE);
+  return iso(t.y, t.m, t.d);
+}
+
 /** Seletor do calendário a partir de uma data já canônica; recusa qualquer outra forma. */
 export function calendarDateSelector(normalizedDate: string) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(normalizedDate);
