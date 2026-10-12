@@ -33,6 +33,29 @@ function firstSelector(hints: unknown, fallback: string[]) {
   return [...values, ...fallback].map(selectorFromHint).find(Boolean) ?? null;
 }
 
+/** Controles comuns de "mês seguinte" em calendários de agendamento. */
+export const NEXT_MONTH_SELECTOR =
+  '[aria-label*="próximo" i], [aria-label*="proximo" i], [aria-label*="next" i], [aria-label*="seguinte" i], .rbcNextButton, .calendar-nav-next, .next, button:has-text("›")';
+
+const MAX_MONTH_STEPS = 18;
+
+/** Cliques para avançar o calendário mês a mês (com ciência do ano) até a data alvo. */
+export function nextMonthActions(steps: number): BrowserAction[] {
+  const capped = Math.max(0, Math.min(steps, MAX_MONTH_STEPS));
+  const actions: BrowserAction[] = [];
+  for (let i = 0; i < capped; i++) {
+    actions.push({ action: "click", selector: NEXT_MONTH_SELECTOR }, { action: "wait", ms: 400 });
+  }
+  return actions;
+}
+
+/** A data alvo já aparece no texto da página (calendário plano) — não precisa navegar. */
+export function dateVisibleInText(text: string, date: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!m) return false;
+  return text.includes(date) || text.includes(`${m[3]}/${m[2]}/${m[1]}`) || text.includes(`${m[3]}/${m[2]}`);
+}
+
 function serviceSelector(service: string | null | undefined) {
   return service ? `text=${safeText(service)}` : "button:not(:has-text(\"VOLTAR\"))";
 }
@@ -90,6 +113,7 @@ export function bookingActions(task: any): BrowserAction[] {
   // continuam tendo prioridade quando foram cadastrados para a empresa.
   const professional = firstSelector((task.hints as Record<string, unknown> | undefined)?.professional, []);
   actions.push({ action: "click", selector: professional ?? "button:not(:has-text(\"VOLTAR\"))" }, { action: "wait", ms: 500 });
+  actions.push(...(Array.isArray(task.calendarAdvance) ? task.calendarAdvance : []));
   if (task.requested_date) actions.push({ action: "click", selector: calendarDateSelector(String(task.requested_date)) });
   else actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" });
   actions.push({ action: "wait", ms: 2_500 });
@@ -117,6 +141,7 @@ export function availabilityActions(task: any): BrowserAction[] {
     { action: "wait", ms: 500 },
   );
   if (task.requested_date) {
+    actions.push(...(Array.isArray(task.calendarAdvance) ? task.calendarAdvance : []));
     actions.push({ action: "click", selector: calendarDateSelector(String(task.requested_date)) });
   } else {
     actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" });
