@@ -191,6 +191,8 @@ export async function createTask(input: CreateTaskInput) {
 
   const customer = {
     ...input.customer,
+    // Idioma da chamada persiste com a tarefa (resposta HTTP e callback usam o mesmo).
+    ...(input.language ? { _language: input.language } : {}),
     ...(input.customer?.phone ? { phone: normalizePhone(input.customer.phone) } : {}),
   };
 
@@ -437,14 +439,15 @@ export async function applyCallback(taskId: string, patch: Record<string, unknow
   return data;
 }
 
-async function notifyCustomerCallback(task: { instructions?: string | null; service?: string | null; id: string; callback_url: string | null; status: string; action: string; evidence: unknown; result: unknown; company_id: string; conversation_id: string | null }) {
+async function notifyCustomerCallback(task: { customer_data?: unknown; requested_date?: string | null; requested_time?: string | null; instructions?: string | null; service?: string | null; id: string; callback_url: string | null; status: string; action: string; evidence: unknown; result: unknown; company_id: string; conversation_id: string | null }) {
   if (!task.callback_url) return;
-  const { detectLanguage, statusMessage } = await import("@/lib/nexus/language");
-  const lang = detectLanguage([task.instructions, task.service].filter(Boolean).join(" "));
+  const { detectLanguage, normalizeLanguage, taskMessage } = await import("@/lib/nexus/language");
+  const lang = normalizeLanguage((task.customer_data as Record<string, unknown> | null)?._language)
+    ?? detectLanguage([task.instructions, task.service].filter(Boolean).join(" "));
   const payload = JSON.stringify({
     task_id: task.id,
     language: lang,
-    message: statusMessage(task.status, lang),
+    message: taskMessage(task.status, lang, task.requested_date, task.requested_time),
     company_id: task.company_id,
     conversation_id: task.conversation_id,
     action: task.action,
