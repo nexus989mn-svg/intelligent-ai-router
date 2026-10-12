@@ -229,6 +229,7 @@ export async function executeExternalTask(task: any) {
       ]);
       const page = await discover(true).catch(() => discover(false));
       const text = String(contentResult(page.results)?.text ?? "");
+      discoveryText = text;
       const { match, options } = matchService(String(task.service), text);
       if (!match) {
         evidence.available_services = options;
@@ -246,6 +247,11 @@ export async function executeExternalTask(task: any) {
       }
       evidence.matched_service = match;
       task = { ...task, service: match };
+    }
+    if (task.requested_date) {
+      // Ciência do ano: avança o calendário pelos meses necessários antes de clicar.
+      const advance = await resolveCalendarAdvance(task, discoveryText, evidence).catch(() => []);
+      if (advance.length) task = { ...task, calendarAdvance: advance };
     }
     const result = await runBrowserActions(task.action === "availability" ? availabilityActions(task) : bookingActions(task));
     const current = lastContent(result.results);
