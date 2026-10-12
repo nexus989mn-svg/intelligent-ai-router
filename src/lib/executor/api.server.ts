@@ -1,5 +1,6 @@
 // Nexus Executor — lógica de servidor (server-only).
 // Cria/gerencia tarefas, valida multiempresa e despacha para o navegador gerenciado.
+import { interpretDate } from "./date";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { buildPlan, requiredCustomerFields } from "./planner";
 import { CreateTaskInput, normalizePhone } from "./validation";
@@ -177,6 +178,15 @@ export async function listCompanyDirectory() {
 }
 
 export async function createTask(input: CreateTaskInput) {
+  // Normaliza a data uma única vez (pt-BR, fuso local); o banco recebe só ISO,
+  // evitando que o Postgres interprete "12/10/2026" como mês/dia.
+  if (input.date) {
+    const parsed = interpretDate(input.date);
+    if (parsed.interpretationStatus !== "valid") {
+      throw new Error(`date_${parsed.interpretationStatus}:${parsed.reason ?? ""}:${parsed.originalDateText}`);
+    }
+    input = { ...input, date: parsed.normalizedDate };
+  }
   const { company, website } = await resolveTarget(input);
 
   const customer = {

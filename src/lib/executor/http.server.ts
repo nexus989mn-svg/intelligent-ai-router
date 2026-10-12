@@ -167,7 +167,7 @@ export async function handleExecutorRequest(request: Request, splat: string) {
     return json({ error: "not_found" }, 404);
   } catch (e) {
     const msg = String((e as Error).message || e);
-    const status = /not_found/.test(msg) ? 404 : /disabled/.test(msg) ? 403 : 500;
+    const status = /^date_(invalid|ambiguous)/.test(msg) ? 422 : /not_found/.test(msg) ? 404 : /disabled/.test(msg) ? 403 : 500;
     return json({ error: msg }, status);
   }
 }

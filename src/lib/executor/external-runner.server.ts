@@ -8,6 +8,7 @@ import {
   type BrowserActionResult,
 } from "@/lib/browser/external-runner.server";
 import { applyCallback, log, saveScreenshotBytes } from "./api.server";
+import { calendarDateSelector } from "./date";
 
 const TIME_RX = /(?:[01]?\d|2[0-3]):[0-5]\d/g;
 const DATE_RX = /\b(?:\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})\b/g;
@@ -76,7 +77,7 @@ export function matchService(requested: string, text: string) {
   return { match: best && best.score >= 1.5 ? best.label : null, options: optionLines(text).slice(0, 40) };
 }
 
-function bookingActions(task: any): BrowserAction[] {
+export function bookingActions(task: any): BrowserAction[] {
   const plan = Array.isArray(task.plan) ? task.plan : [];
   const booking = firstSelector(plan.find((step: any) => step.label === "Abrir agendamento")?.hints, ["Agendar horário", "Agendar", "Reservar", "Book now"]);
   const actions: BrowserAction[] = [
@@ -89,7 +90,7 @@ function bookingActions(task: any): BrowserAction[] {
   // continuam tendo prioridade quando foram cadastrados para a empresa.
   const professional = firstSelector((task.hints as Record<string, unknown> | undefined)?.professional, []);
   actions.push({ action: "click", selector: professional ?? "button:not(:has-text(\"VOLTAR\"))" }, { action: "wait", ms: 500 });
-  if (task.requested_date) actions.push({ action: "click", selector: `[data-date=\"${safeText(task.requested_date)}\"]` });
+  if (task.requested_date) actions.push({ action: "click", selector: calendarDateSelector(String(task.requested_date)) });
   else actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" });
   actions.push({ action: "wait", ms: 2_500 });
   if (task.requested_time) actions.push({ action: "click", selector: `text=${safeText(task.requested_time)}` }, { action: "wait", ms: 500 });
@@ -102,7 +103,7 @@ function bookingActions(task: any): BrowserAction[] {
   return actions;
 }
 
-function availabilityActions(task: any): BrowserAction[] {
+export function availabilityActions(task: any): BrowserAction[] {
   const booking = firstSelector(
     (task.plan ?? []).find((step: any) => step.label === "Abrir agendamento")?.hints,
     ["Agendar horário", "Agendar", "Reservar", "Book now"],
@@ -116,7 +117,7 @@ function availabilityActions(task: any): BrowserAction[] {
     { action: "wait", ms: 500 },
   );
   if (task.requested_date) {
-    actions.push({ action: "click", selector: `[data-date=\"${safeText(task.requested_date)}\"]` });
+    actions.push({ action: "click", selector: calendarDateSelector(String(task.requested_date)) });
   } else {
     actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" });
   }
