@@ -42,7 +42,7 @@ describe("ciência do ano na navegação do calendário", () => {
   it("avança o calendário antes de clicar na data futura", () => {
     const steps = monthStepsUntil("2027-01-15", { now: NOW });
     const task = { url: "https://x.test", service: "Corte", requested_date: "2027-01-15", calendarAdvance: nextMonthActions(steps), plan: [] };
-    const navSelector = nextMonthActions(1)[0].selector;
+    const navSelector = (nextMonthActions(1)[0] as { selector: string }).selector;
     for (const actions of [availabilityActions(task), bookingActions(task)]) {
       const clicks = actions.filter((a: any) => a.action === "click").map((a: any) => a.selector);
       const dateIdx = clicks.indexOf('[data-date="2027-01-15"]');
