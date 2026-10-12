@@ -89,7 +89,7 @@ async function correctionStrategy(admin: any, problems: string[], correction: st
     const keep = ` ${designLanguageRule(language)}`;
     return (res.ok && res.text.trim() ? res.text.trim().slice(0, 700) : fallback) + keep;
   } catch {
-    return fallback;
+    return `${fallback} ${designLanguageRule(language)}`;
   }
 }
 
