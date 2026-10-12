@@ -171,6 +171,37 @@ function blocker(text: string) {
   return null;
 }
 
+/**
+ * Decide se o calendário precisa avançar (meses/anos) antes de clicar na data alvo.
+ * O Executor conhece a data de hoje no fuso do negócio; se a data já está visível
+ * (calendário plano), navegar seria um clique errado — então não avança.
+ */
+async function resolveCalendarAdvance(task: any, knownText: string | null, evidence: Record<string, unknown>): Promise<BrowserAction[]> {
+  const target = String(task.requested_date ?? "");
+  if (!target) return [];
+  evidence.dateContext = { today: localTodayIso(), requested_date: target };
+  let steps = 0;
+  try {
+    steps = monthStepsUntil(target);
+  } catch {
+    return []; // data não canônica: o seletor do calendário vai recusar do mesmo jeito
+  }
+  if (steps <= 0) return [];
+  let text = knownText;
+  if (text == null) {
+    try {
+      const probe = await runBrowserActions([{ action: "navigate", url: task.url }, { action: "wait", ms: 1_200 }, { action: "content" }]);
+      text = String(contentResult(probe.results)?.text ?? "");
+    } catch {
+      text = "";
+    }
+  }
+  if (dateVisibleInText(text, target)) return [];
+  evidence.calendarNavigation = { today: localTodayIso(), target, monthsAdvanced: steps };
+  await log(task.id, "info", `Hoje é ${localTodayIso()}; avançando o calendário ${steps} mês(es) até ${target}`, "browser");
+  return nextMonthActions(steps);
+}
+
 export async function executeExternalTask(task: any) {
   // task pode ser reatribuída com o nome real do serviço encontrado no site.
   const id = task.id;
