@@ -1,4 +1,4 @@
-import { LANGUAGE_NAME, normalizeLanguage } from "../language";
+import { designLanguageRule } from "../language";
 // Nexus Design — arte final guiada por referências reais, sem modelos pagos.
 // Fluxo: direção de arte da IA principal Nexus (analyst/director) → fila de mídia
 // Nexus (Pollinations da aba Provedores, modelo não pago gpt-image-2) recebendo
@@ -66,7 +66,7 @@ export function buildFinalArtPrompt(spec: DesignSpec, direction: ArtDirection, p
       ? "Editorial catalog: structured grid or list, photography inside designed modules, each item name aligned with its price, generous margins. NOT a photo with text pasted on top, NOT a blank white page with lines."
       : "Advertising: realistic hero photography with professional lighting and depth, text integrated in planned negative space with strong contrast.",
     `Page direction: ${page.prompt.slice(0, 700)}`,
-    `LANGUAGE: the whole piece is written in ${LANGUAGE_NAME[normalizeLanguage(spec.language) ?? "pt-BR"]}. Any label, heading or connector word you add must be in that language; keep the client strings exactly as given.`,
+    designLanguageRule(spec.language),
     `EXACT TEXT — render every string exactly (spelling, accents, prices) and NO other words or numbers: ${JSON.stringify(literalContent(spec, page.page))}`,
     spec.notes ? `Client instructions (highest priority): ${spec.notes.slice(0, 500)}` : "",
     "Forbidden: watermarks, signatures, generator logos, UI, mockup frames, invented prices/phones/addresses/slogans, misspellings, cropped text.",
@@ -74,21 +74,22 @@ export function buildFinalArtPrompt(spec: DesignSpec, direction: ArtDirection, p
 }
 
 /** A IA principal Nexus transforma os defeitos da inspeção numa estratégia de correção. */
-async function correctionStrategy(admin: any, problems: string[], correction: string) {
+async function correctionStrategy(admin: any, problems: string[], correction: string, language?: unknown) {
   const fallback = `${problems.join("; ")}. ${correction}`.slice(0, 900);
   try {
     const { runGateway } = await import("../gateway");
     const res = await runGateway(admin, {
       messages: [
         { role: "system", content: "Você é a diretora de arte da Nexus. Converta os defeitos da inspeção em instruções de edição curtas, em inglês, para um gerador de imagem. Mantenha o que está bom. Máximo 600 caracteres. Sem preâmbulo." },
-        { role: "user", content: `Defeitos: ${problems.join("; ")}. Sugestão do revisor: ${correction}` },
+        { role: "user", content: `Defeitos: ${problems.join("; ")}. Sugestão do revisor: ${correction}. Regra obrigatória a repetir na instrução: ${designLanguageRule(language)}` },
       ],
       max_tokens: 400,
       temperature: 0.3,
     });
-    return res.ok && res.text.trim() ? res.text.trim().slice(0, 700) : fallback;
+    const keep = ` ${designLanguageRule(language)}`;
+    return (res.ok && res.text.trim() ? res.text.trim().slice(0, 700) : fallback) + keep;
   } catch {
-    return fallback;
+    return `${fallback} ${designLanguageRule(language)}`;
   }
 }
 
@@ -160,7 +161,7 @@ export async function createFinalArt(
     await opts.onStep(review.approved ? "inspection_approved" : "inspection_rejected", `${opts.page.label}: ${review.score}/10 (${review.reviewer})${review.problems.length ? ` · ${review.problems.slice(0, 3).join("; ").slice(0, 220)}` : ""}`);
     if (review.score >= result.score) { result.url = gen.url; result.score = review.score; }
     if (review.approved) { result.url = gen.url; result.approved = true; return result; }
-    if (attempt < max) correction = await correctionStrategy(admin, review.problems, review.correction);
+    if (attempt < max) correction = await correctionStrategy(admin, review.problems, review.correction, opts.spec.language);
   }
   return result;
 }

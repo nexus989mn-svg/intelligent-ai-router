@@ -63,3 +63,29 @@ export function statusMessage(status: string, lang: CallLanguage): string {
   const entry = STATUS_MESSAGES[status] ?? STATUS_MESSAGES[status === "starting" || status === "waiting" ? "running" : ""];
   return entry?.[lang] ?? (lang === "en" ? `Status: ${status}` : lang === "es" ? `Estado: ${status}` : `Status: ${status}`);
 }
+
+/** Data/hora naturais no idioma, sem alterar os valores reais (ISO e HH:MM). */
+export function formatDateTime(date: string | null | undefined, time: string | null | undefined, lang: CallLanguage): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date ?? ""));
+  const hhmm = /^\d{1,2}:\d{2}/.exec(String(time ?? ""))?.[0] ?? null;
+  const d = m ? `${m[3]}/${m[2]}/${m[1]}` : null;
+  const enD = m ? `${m[2]}/${m[3]}/${m[1]}` : null;
+  if (lang === "en") return [enD ? `on ${enD}` : "", hhmm ? `at ${hhmm}` : ""].filter(Boolean).join(" ");
+  if (lang === "es") return [d ? `el ${d}` : "", hhmm ? `a las ${hhmm}` : ""].filter(Boolean).join(" ");
+  return [d ? `em ${d}` : "", hhmm ? `às ${hhmm}` : ""].filter(Boolean).join(" ");
+}
+
+/** Mensagem para o cliente: status traduzido + data/hora natural. Códigos técnicos ficam no campo error. */
+export function taskMessage(status: string, lang: CallLanguage, date?: string | null, time?: string | null): string {
+  const base = statusMessage(status, lang);
+  const when = formatDateTime(date, time, lang);
+  if (!when || !["completed", "needs_confirmation", "queued", "running", "starting", "waiting"].includes(status)) return base;
+  const label = lang === "en" ? "Appointment" : lang === "es" ? "Cita" : "Agendamento";
+  return `${base} ${label} ${when}.`;
+}
+
+/** Regra única de idioma para Designer: rótulos novos no idioma; textos do cliente intocados. */
+export function designLanguageRule(language: unknown): string {
+  const lang = normalizeLanguage(language) ?? "pt-BR";
+  return `Language of the piece: ${LANGUAGE_NAME[lang]}. Every new heading, label or helper word must be in that language. Client-provided brand names, product names, prices, phones, addresses and texts must stay EXACTLY as given — never translate them unless the client explicitly asked for a translation.`;
+}

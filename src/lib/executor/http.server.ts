@@ -12,7 +12,7 @@ export const CORS = {
   "Access-Control-Allow-Headers": "Content-Type, Authorization, x-api-key",
 };
 
-import { resolveCallLanguage, statusMessage, type CallLanguage } from "@/lib/nexus/language";
+import { resolveCallLanguage, taskMessage, type CallLanguage } from "@/lib/nexus/language";
 
 /** Idioma de quem chamou: campo language/lang/locale ou texto enviado (instruções, serviço). */
 function taskLanguage(task: { instructions?: string | null; service?: string | null }, raw: Record<string, unknown> = {}): CallLanguage {
@@ -96,9 +96,10 @@ export async function handleExecutorRequest(request: Request, splat: string) {
       const raw = await body(request);
       const parsed = CreateTaskSchema.safeParse(normalizeCreateTask(raw));
       if (!parsed.success) return json({ error: "invalid_input", details: parsed.error.flatten() }, 400);
-      const task = await createTask(parsed.data);
+      const callLanguage = taskLanguage({ instructions: parsed.data.instructions, service: parsed.data.service }, raw);
+      const task = await createTask({ ...parsed.data, language: callLanguage });
       // Padrão: devolve o resultado final na própria resposta da chamada do n8n.
-      if (raw.async === true || raw.wait === false) { const lang = taskLanguage(task, raw); return json({ task_id: task.id, status: task.status, language: lang, message: statusMessage(task.status, lang), task }, 201); }
+      if (raw.async === true || raw.wait === false) { const lang = callLanguage; return json({ task_id: task.id, status: task.status, language: lang, message: taskMessage(task.status, lang, task.requested_date, task.requested_time), task }, 201); }
       const deadline = Date.now() + Math.min(600, Math.max(15, Number(raw.timeout_seconds ?? 300))) * 1000;
       const STOP = [...TERMINAL_STATUSES, "needs_customer", "needs_intervention", "needs_confirmation"] as string[];
       let detail = await getTaskDetail(task.id);
@@ -108,11 +109,11 @@ export async function handleExecutorRequest(request: Request, splat: string) {
       }
       const final = detail?.task ?? task;
       const finished = STOP.includes(final.status);
-      const lang = taskLanguage(final, raw);
+      const lang = callLanguage;
       return json({
         task_id: final.id,
         language: lang,
-        message: statusMessage(final.status, lang),
+        message: taskMessage(final.status, lang, final.requested_date as string | null, final.requested_time as string | null),
         status: final.status,
         finished,
         company_id: final.company_id,

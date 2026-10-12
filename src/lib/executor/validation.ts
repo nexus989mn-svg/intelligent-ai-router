@@ -24,6 +24,8 @@ export const CreateTaskSchema = z.object({
   instructions: z.string().max(2000).nullable().optional(),
   callback_url: z.string().url().max(500).nullable().optional(),
   conversation_id: z.string().max(120).nullable().optional(),
+  /** Idioma de quem chamou (pt-BR | en | es). */
+  language: z.string().max(20).nullable().optional(),
 });
 
 export type CreateTaskInput = z.infer<typeof CreateTaskSchema>;
