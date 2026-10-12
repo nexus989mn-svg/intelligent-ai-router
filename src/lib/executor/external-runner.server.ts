@@ -8,7 +8,7 @@ import {
   type BrowserActionResult,
 } from "@/lib/browser/external-runner.server";
 import { applyCallback, log, saveScreenshotBytes } from "./api.server";
-import { calendarDateSelector } from "./date";
+import { calendarDateSelector, localTodayIso, monthStepsUntil } from "./date";
 
 const TIME_RX = /(?:[01]?\d|2[0-3]):[0-5]\d/g;
 const DATE_RX = /\b(?:\d{2}\/\d{2}\/\d{4}|\d{4}-\d{2}-\d{2})\b/g;
@@ -31,6 +31,29 @@ function selectorFromHint(hint: string) {
 function firstSelector(hints: unknown, fallback: string[]) {
   const values = Array.isArray(hints) ? hints.map(String) : [];
   return [...values, ...fallback].map(selectorFromHint).find(Boolean) ?? null;
+}
+
+/** Controles comuns de "mês seguinte" em calendários de agendamento. */
+export const NEXT_MONTH_SELECTOR =
+  '[aria-label*="próximo" i], [aria-label*="proximo" i], [aria-label*="next" i], [aria-label*="seguinte" i], .rbcNextButton, .calendar-nav-next, .next, button:has-text("›")';
+
+const MAX_MONTH_STEPS = 18;
+
+/** Cliques para avançar o calendário mês a mês (com ciência do ano) até a data alvo. */
+export function nextMonthActions(steps: number): BrowserAction[] {
+  const capped = Math.max(0, Math.min(steps, MAX_MONTH_STEPS));
+  const actions: BrowserAction[] = [];
+  for (let i = 0; i < capped; i++) {
+    actions.push({ action: "click", selector: NEXT_MONTH_SELECTOR }, { action: "wait", ms: 400 });
+  }
+  return actions;
+}
+
+/** A data alvo já aparece no texto da página (calendário plano) — não precisa navegar. */
+export function dateVisibleInText(text: string, date: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  if (!m) return false;
+  return text.includes(date) || text.includes(`${m[3]}/${m[2]}/${m[1]}`) || text.includes(`${m[3]}/${m[2]}`);
 }
 
 function serviceSelector(service: string | null | undefined) {
@@ -90,6 +113,7 @@ export function bookingActions(task: any): BrowserAction[] {
   // continuam tendo prioridade quando foram cadastrados para a empresa.
   const professional = firstSelector((task.hints as Record<string, unknown> | undefined)?.professional, []);
   actions.push({ action: "click", selector: professional ?? "button:not(:has-text(\"VOLTAR\"))" }, { action: "wait", ms: 500 });
+  actions.push(...(Array.isArray(task.calendarAdvance) ? task.calendarAdvance : []));
   if (task.requested_date) actions.push({ action: "click", selector: calendarDateSelector(String(task.requested_date)) });
   else actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" });
   actions.push({ action: "wait", ms: 2_500 });
@@ -117,6 +141,7 @@ export function availabilityActions(task: any): BrowserAction[] {
     { action: "wait", ms: 500 },
   );
   if (task.requested_date) {
+    actions.push(...(Array.isArray(task.calendarAdvance) ? task.calendarAdvance : []));
     actions.push({ action: "click", selector: calendarDateSelector(String(task.requested_date)) });
   } else {
     actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" });
@@ -146,9 +171,41 @@ function blocker(text: string) {
   return null;
 }
 
+/**
+ * Decide se o calendário precisa avançar (meses/anos) antes de clicar na data alvo.
+ * O Executor conhece a data de hoje no fuso do negócio; se a data já está visível
+ * (calendário plano), navegar seria um clique errado — então não avança.
+ */
+async function resolveCalendarAdvance(task: any, knownText: string | null, evidence: Record<string, unknown>): Promise<BrowserAction[]> {
+  const target = String(task.requested_date ?? "");
+  if (!target) return [];
+  evidence.dateContext = { today: localTodayIso(), requested_date: target };
+  let steps = 0;
+  try {
+    steps = monthStepsUntil(target);
+  } catch {
+    return []; // data não canônica: o seletor do calendário vai recusar do mesmo jeito
+  }
+  if (steps <= 0) return [];
+  let text = knownText;
+  if (text == null) {
+    try {
+      const probe = await runBrowserActions([{ action: "navigate", url: task.url }, { action: "wait", ms: 1_200 }, { action: "content" }]);
+      text = String(contentResult(probe.results)?.text ?? "");
+    } catch {
+      text = "";
+    }
+  }
+  if (dateVisibleInText(text, target)) return [];
+  evidence.calendarNavigation = { today: localTodayIso(), target, monthsAdvanced: steps };
+  await log(task.id, "info", `Hoje é ${localTodayIso()}; avançando o calendário ${steps} mês(es) até ${target}`, "browser");
+  return nextMonthActions(steps);
+}
+
 export async function executeExternalTask(task: any) {
   // task pode ser reatribuída com o nome real do serviço encontrado no site.
   const id = task.id;
+  let discoveryText: string | null = null;
   const evidence: Record<string, unknown> = {
     engine: "nexus-external-chromium",
     stepsTotal: Array.isArray(task.plan) ? task.plan.length : 0,
@@ -172,6 +229,7 @@ export async function executeExternalTask(task: any) {
       ]);
       const page = await discover(true).catch(() => discover(false));
       const text = String(contentResult(page.results)?.text ?? "");
+      discoveryText = text;
       const { match, options } = matchService(String(task.service), text);
       if (!match) {
         evidence.available_services = options;
@@ -189,6 +247,11 @@ export async function executeExternalTask(task: any) {
       }
       evidence.matched_service = match;
       task = { ...task, service: match };
+    }
+    if (task.requested_date) {
+      // Ciência do ano: avança o calendário pelos meses necessários antes de clicar.
+      const advance = await resolveCalendarAdvance(task, discoveryText, evidence).catch(() => []);
+      if (advance.length) task = { ...task, calendarAdvance: advance };
     }
     const result = await runBrowserActions(task.action === "availability" ? availabilityActions(task) : bookingActions(task));
     const current = lastContent(result.results);

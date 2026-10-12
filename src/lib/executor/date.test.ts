@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("./api.server", () => ({ applyCallback: vi.fn(), log: vi.fn(), saveScreenshotBytes: vi.fn() }));
-import { calendarDateSelector, interpretDate, localToday } from "./date";
-import { availabilityActions, bookingActions } from "./external-runner.server";
+import { calendarDateSelector, interpretDate, localToday, localTodayIso, monthStepsUntil } from "./date";
+import { availabilityActions, bookingActions, dateVisibleInText, nextMonthActions } from "./external-runner.server";
 
 const NOW = new Date("2026-10-12T14:54:00Z"); // segunda-feira, 11:54 em São Paulo
 const norm = (v: string) => interpretDate(v, { now: NOW }).normalizedDate;
@@ -27,6 +27,40 @@ describe("interpretDate", () => {
   it("saída completa", () => expect(interpretDate("12/10/2026", { now: NOW })).toMatchObject({
     originalDateText: "12/10/2026", normalizedDate: "2026-10-12", displayDate: "12/10/2026", timezone: "America/Sao_Paulo", interpretationStatus: "valid",
   }));
+});
+
+describe("ciência do ano na navegação do calendário", () => {
+  it("conta meses atravessando o ano", () => {
+    expect(monthStepsUntil("2026-10-20", { now: NOW })).toBe(0);
+    expect(monthStepsUntil("2026-11-15", { now: NOW })).toBe(1);
+    expect(monthStepsUntil("2027-01-10", { now: NOW })).toBe(3);
+    expect(monthStepsUntil("2027-09-01", { now: NOW })).toBe(11);
+    expect(monthStepsUntil("2028-03-01", { now: NOW })).toBe(17);
+    expect(monthStepsUntil("2026-09-01", { now: NOW })).toBe(-1);
+  });
+
+  it("avança o calendário antes de clicar na data futura", () => {
+    const steps = monthStepsUntil("2027-01-15", { now: NOW });
+    const task = { url: "https://x.test", service: "Corte", requested_date: "2027-01-15", calendarAdvance: nextMonthActions(steps), plan: [] };
+    const navSelector = (nextMonthActions(1)[0] as { selector: string }).selector;
+    for (const actions of [availabilityActions(task), bookingActions(task)]) {
+      const clicks = actions.filter((a: any) => a.action === "click").map((a: any) => a.selector);
+      const dateIdx = clicks.indexOf('[data-date="2027-01-15"]');
+      expect(dateIdx).toBeGreaterThan(0);
+      expect(clicks.slice(0, dateIdx).filter((s) => s === navSelector)).toHaveLength(3);
+    }
+  });
+
+  it("não navega quando a data já está visível no texto", () => {
+    expect(dateVisibleInText("Agenda 15/01/2027 horários", "2027-01-15")).toBe(true);
+    expect(dateVisibleInText("Agenda 15/01 horários", "2027-01-15")).toBe(true);
+    expect(dateVisibleInText("Agenda 2027-01-15 horários", "2027-01-15")).toBe(true);
+    expect(dateVisibleInText("Agenda sem a data", "2027-01-15")).toBe(false);
+  });
+
+  it("registra a data de hoje com o ano corrente", () => {
+    expect(localTodayIso({ now: NOW })).toBe("2026-10-12");
+  });
 });
 
 describe("seletor do calendário", () => {
