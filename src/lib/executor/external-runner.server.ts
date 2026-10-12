@@ -205,6 +205,7 @@ async function resolveCalendarAdvance(task: any, knownText: string | null, evide
 export async function executeExternalTask(task: any) {
   // task pode ser reatribuída com o nome real do serviço encontrado no site.
   const id = task.id;
+  let discoveryText: string | null = null;
   const evidence: Record<string, unknown> = {
     engine: "nexus-external-chromium",
     stepsTotal: Array.isArray(task.plan) ? task.plan.length : 0,
