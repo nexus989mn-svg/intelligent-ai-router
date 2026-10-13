@@ -66,8 +66,24 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
           const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
           let query = supabaseAdmin.from("executor_companies").select("id, enabled, name, slug");
           query = isUuid ? query.eq("id", value) : query.or(`slug.eq.${value},name.eq.${value}`);
-          const { data: matches } = await query.limit(2);
-          if (!matches?.length) return json({ error: { message: "company_not_found" } }, { status: 404 });
+          let { data: matches } = await query.limit(2);
+          let found = matches ?? [];
+          if (!found.length) {
+            // Igual ao Executor: a primeira chamada de uma empresa nova a registra,
+            // para várias empresas usarem o Designer sem cadastro prévio.
+            const id = isUuid ? value : crypto.randomUUID();
+            const slug = isUuid ? `company-${value.slice(0, 8)}` : value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `company-${id.slice(0, 8)}`;
+            const created = await supabaseAdmin.from("executor_companies")
+              .insert({ id, name: value, slug, enabled: true, max_concurrent_browsers: 3 })
+              .select("id, enabled, name, slug").single();
+            if (created.data) found = [created.data];
+            else {
+              const again = await supabaseAdmin.from("executor_companies").select("id, enabled, name, slug").or(`id.eq.${id},slug.eq.${slug}`).limit(1);
+              if (!again.data?.length) return json({ error: { message: `company_register_failed: ${created.error?.message ?? ""}` } }, { status: 500 });
+              found = again.data;
+            }
+          }
+          matches = found;
           if (matches.length > 1) return json({ error: { message: "company_ambiguous" } }, { status: 409 });
           const comp = matches[0];
           if (comp.enabled === false)

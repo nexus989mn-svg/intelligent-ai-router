@@ -60,8 +60,36 @@ function serviceSelector(service: string | null | undefined) {
   return service ? `text=${safeText(service)}` : "button:not(:has-text(\"VOLTAR\"))";
 }
 
-const ADDON_TERMS = ["barba", "sobrancelha", "coloracao", "platinado", "luzes", "infantil", "pigmentacao", "hidratacao", "progressiva", "escova", "manicure", "pedicure", "depilacao", "terapia"];
-const STOP = new Set(["de", "do", "da", "e", "com", "o", "a", "para", "um", "uma", "no", "na"]);
+const ADDON_TERMS = ["barba", "sobrancelha", "coloracao", "platinado", "luzes", "infantil", "pigmentacao", "hidratacao", "progressiva", "escova", "manicure", "pedicure", "unha", "depilacao", "terapia"];
+const STOP = new Set(["de", "do", "da", "dos", "das", "e", "com", "o", "a", "os", "as", "para", "pra", "um", "uma", "no", "na", "meu", "minha", "quero", "queria", "gostaria", "fazer", "agendar", "marcar", "so", "apenas", "servico", "the", "an", "my", "for", "want", "book", "el", "la", "los", "las", "un", "mi", "quiero", "hacer", "y", "con"]);
+
+/**
+ * Jeito de falar do cliente → termo canônico, para vários nichos e os 3 idiomas.
+ * Ex.: "corte de cabelo", "cortar", "haircut", "corte de pelo" → corte.
+ */
+const SYNONYMS: [string, string[]][] = [
+  ["corte", ["corte", "cortar", "cortes", "cut", "haircut", "corta"]],
+  ["barba", ["barba", "barbear", "barbeado", "beard", "shave", "bigode"]],
+  ["sobrancelha", ["sobrancelha", "sobrancelhas", "eyebrow", "eyebrows", "ceja", "cejas", "design"]],
+  ["unha", ["unha", "unhas", "manicure", "pedicure", "nail", "nails", "una", "unas", "esmaltacao", "gel"]],
+  ["coloracao", ["coloracao", "tintura", "pintar", "pintura", "color", "tinte", "luzes", "mechas", "reflexo"]],
+  ["escova", ["escova", "brushing", "blowout", "chapinha", "alisamento", "progressiva"]],
+  ["hidratacao", ["hidratacao", "hidratar", "tratamento", "treatment", "reconstrucao", "botox"]],
+  ["massagem", ["massagem", "massage", "masaje", "relaxante", "drenagem"]],
+  ["limpeza", ["limpeza", "facial", "pele", "skin", "limpieza", "peeling"]],
+  ["depilacao", ["depilacao", "depilar", "cera", "wax", "waxing", "depilacion", "laser"]],
+  ["consulta", ["consulta", "avaliacao", "consultation", "appointment", "cita", "checkup", "retorno"]],
+  ["limpeza dental", ["dentista", "dental", "odontologia", "profilaxia", "clareamento"]],
+  ["banho", ["banho", "tosa", "bath", "grooming", "bano", "pet"]],
+  ["aula", ["aula", "treino", "class", "clase", "personal", "avaliacao fisica"]],
+];
+const CANON = new Map<string, string>();
+for (const [canon, words] of SYNONYMS) for (const word of words) CANON.set(word, canon);
+/** Palavras que só descrevem a parte do corpo/objeto e não escolhem o serviço sozinhas. */
+const DESCRIPTORS = new Set(["cabelo", "cabelos", "hair", "pelo", "cabello", "masculino", "feminino", "men", "women", "hombre", "mujer"]);
+/** Variante "padrão" preferida quando o cliente fala de forma genérica ("corte"). */
+const BASE_TERMS = new Set(["classico", "tradicional", "simples", "social", "basico", "padrao", "normal", "comum", "classic", "basic", "regular", "clasico", "sencillo"]);
+const canon = (word: string) => CANON.get(word) ?? word;
 
 function norm(value: string) {
   return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9+ ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -79,12 +107,15 @@ function optionLines(text: string) {
 
 /** Casa o serviço pedido pelo n8n com o nome real exibido no site, sem IA. */
 export function matchService(requested: string, text: string) {
-  const want = tokens(requested);
+  const wantRaw = tokens(requested);
+  const want = [...new Set(wantRaw.filter((w) => !DESCRIPTORS.has(w)).map(canon))];
+  const generic = want.length <= 1;
   const lines = text.split(/\n+/).map((line) => line.trim());
   let best: { label: string; score: number } | null = null;
   for (const label of optionLines(text)) {
-    const own = tokens(label);
-    if (!own.length) continue;
+    const ownRaw = tokens(label);
+    if (!ownRaw.length) continue;
+    const own = ownRaw.map(canon);
     const index = lines.indexOf(label);
     const description = norm(lines.slice(index + 1, index + 3).join(" "));
     let score = 0;
@@ -93,7 +124,14 @@ export function matchService(requested: string, text: string) {
       else if (own.some((item) => item.startsWith(word.slice(0, 5)) || word.startsWith(item.slice(0, 5)))) score += 1.5;
       else if (description.includes(word)) score += 0.5;
     }
-    for (const item of own) if (ADDON_TERMS.includes(item) && !want.includes(item)) score -= 1.5;
+    // adicionais não pedidos só penalizam quando o pedido é o serviço principal (ex.: "corte" ≠ "corte + barba")
+    if (!want.some((w) => ADDON_TERMS.includes(w))) for (const item of own) if (ADDON_TERMS.includes(item) && !want.includes(item)) score -= 1.5;
+    if (score > 0 && generic) {
+      // pedido genérico: prefere a versão base e penaliza combos ("Corte + Barba")
+      if (ownRaw.some((item) => BASE_TERMS.has(item))) score += 0.75;
+      score -= Math.max(0, own.filter((item) => !want.includes(item) && !BASE_TERMS.has(item)).length) * 0.25;
+      if (/\+|&|\bcombo\b/i.test(label)) score -= 1;
+    }
     if (norm(label) === norm(requested)) score += 5;
     if (score > 0 && (!best || score > best.score)) best = { label, score };
   }

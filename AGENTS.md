@@ -32,3 +32,5 @@ Designer image pages: the Nexus main gateway directs the art, the media queue's 
 
 Executor dates are parsed once by src/lib/executor/date.ts (pt-BR, local timezone) before insert and calendar selection, because the database date column would otherwise read DD/MM as MM/DD.
 - Executor and Designer answer in the caller's language (pt-BR/en/es) via src/lib/nexus/language.ts — explicit language field wins, else detected from the request text; the trilingual panel must not get mismatched replies.
+- Executor service matching maps customer phrasing (synonyms in pt/en/es, generic asks prefer the base variant over combos) to the site's real option names, because callers rarely type the exact label.
+- Designer and Executor both auto-register an unknown company identifier on first call, because many companies call through n8n without pre-registration.
