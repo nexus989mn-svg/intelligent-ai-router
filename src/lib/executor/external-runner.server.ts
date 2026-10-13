@@ -61,14 +61,14 @@ function serviceSelector(service: string | null | undefined) {
 }
 
 const ADDON_TERMS = ["barba", "sobrancelha", "coloracao", "platinado", "luzes", "infantil", "pigmentacao", "hidratacao", "progressiva", "escova", "manicure", "pedicure", "unha", "depilacao", "terapia"];
-const STOP = new Set(["de", "do", "da", "dos", "das", "e", "com", "o", "a", "os", "as", "para", "pra", "um", "uma", "no", "na", "meu", "minha", "quero", "queria", "gostaria", "fazer", "agendar", "marcar", "so", "apenas", "servico", "the", "an", "my", "for", "want", "book", "el", "la", "los", "las", "un", "mi", "quiero", "hacer", "y", "con"]);
+const STOP = new Set(["de", "do", "da", "dos", "das", "e", "com", "o", "a", "os", "as", "para", "pra", "um", "uma", "no", "na", "meu", "minha", "quero", "queria", "gostaria", "fazer", "agendar", "marcar", "so", "apenas", "servico", "the", "an", "my", "for", "want", "book", "el", "la", "los", "las", "un", "mi", "quiero", "quisiera", "necesito", "arreglar", "hacerme", "y", "con", "need", "get", "like", "would", "please", "por", "favor", "preciso", "tirar"]);
 
 /**
  * Jeito de falar do cliente → termo canônico, para vários nichos e os 3 idiomas.
  * Ex.: "corte de cabelo", "cortar", "haircut", "corte de pelo" → corte.
  */
 const SYNONYMS: [string, string[]][] = [
-  ["corte", ["corte", "cortar", "cortes", "cut", "haircut", "corta"]],
+  ["corte", ["corte", "cortar", "cortes", "cut", "haircut", "corta", "recortar", "trim"]],
   ["barba", ["barba", "barbear", "barbeado", "beard", "shave", "bigode"]],
   ["sobrancelha", ["sobrancelha", "sobrancelhas", "eyebrow", "eyebrows", "ceja", "cejas", "design"]],
   ["unha", ["unha", "unhas", "manicure", "pedicure", "nail", "nails", "una", "unas", "esmaltacao", "gel"]],
