@@ -60,7 +60,7 @@ function serviceSelector(service: string | null | undefined) {
   return service ? `text=${safeText(service)}` : "button:not(:has-text(\"VOLTAR\"))";
 }
 
-const ADDON_TERMS = ["barba", "sobrancelha", "coloracao", "platinado", "luzes", "infantil", "pigmentacao", "hidratacao", "progressiva", "escova", "manicure", "pedicure", "depilacao", "terapia"];
+const ADDON_TERMS = ["barba", "sobrancelha", "coloracao", "platinado", "luzes", "infantil", "pigmentacao", "hidratacao", "progressiva", "escova", "manicure", "pedicure", "unha", "depilacao", "terapia"];
 const STOP = new Set(["de", "do", "da", "dos", "das", "e", "com", "o", "a", "os", "as", "para", "pra", "um", "uma", "no", "na", "meu", "minha", "quero", "queria", "gostaria", "fazer", "agendar", "marcar", "so", "apenas", "servico", "the", "an", "my", "for", "want", "book", "el", "la", "los", "las", "un", "mi", "quiero", "hacer", "y", "con"]);
 
 /**
