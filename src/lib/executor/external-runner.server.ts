@@ -124,7 +124,8 @@ export function matchService(requested: string, text: string) {
       else if (own.some((item) => item.startsWith(word.slice(0, 5)) || word.startsWith(item.slice(0, 5)))) score += 1.5;
       else if (description.includes(word)) score += 0.5;
     }
-    for (const item of own) if (ADDON_TERMS.includes(item) && !want.includes(item)) score -= 1.5;
+    // adicionais não pedidos só penalizam quando o pedido é o serviço principal (ex.: "corte" ≠ "corte + barba")
+    if (!want.some((w) => ADDON_TERMS.includes(w))) for (const item of own) if (ADDON_TERMS.includes(item) && !want.includes(item)) score -= 1.5;
     if (score > 0 && generic) {
       // pedido genérico: prefere a versão base e penaliza combos ("Corte + Barba")
       if (ownRaw.some((item) => BASE_TERMS.has(item))) score += 0.75;
