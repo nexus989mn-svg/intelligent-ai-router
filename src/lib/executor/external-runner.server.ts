@@ -57,7 +57,7 @@ export function dateVisibleInText(text: string, date: string) {
 }
 
 function serviceSelector(service: string | null | undefined) {
-  return service ? `text=${safeText(service)}` : "button:not(:has-text(\"VOLTAR\"))";
+  return service ? `text=${safeText(service)}` : "button:not(:has-text(\"VOLTAR\")):not(:has-text(\"VOLVER\")):not(:has-text(\"BACK\"))";
 }
 
 const ADDON_TERMS = ["barba", "sobrancelha", "coloracao", "platinado", "luzes", "infantil", "pigmentacao", "hidratacao", "progressiva", "escova", "manicure", "pedicure", "unha", "depilacao", "terapia"];
@@ -140,7 +140,7 @@ export function matchService(requested: string, text: string) {
 
 export function bookingActions(task: any): BrowserAction[] {
   const plan = Array.isArray(task.plan) ? task.plan : [];
-  const booking = firstSelector(plan.find((step: any) => step.label === "Abrir agendamento")?.hints, ["Agendar horário", "Agendar", "Reservar", "Book now"]);
+  const booking = firstSelector(plan.find((step: any) => step.label === "Abrir agendamento")?.hints, ["Agendar horário", "Agendar", "Reservar", "Reservar cita", "Pedir cita", "Book now"]);
   const actions: BrowserAction[] = [
     { action: "navigate", url: task.url },
     { action: "wait", ms: 1_500 },
@@ -150,16 +150,16 @@ export function bookingActions(task: any): BrowserAction[] {
   // Avança por profissional e data em jornadas por etapas. Hints específicos do site
   // continuam tendo prioridade quando foram cadastrados para a empresa.
   const professional = firstSelector((task.hints as Record<string, unknown> | undefined)?.professional, []);
-  actions.push({ action: "click", selector: professional ?? "button:not(:has-text(\"VOLTAR\"))" }, { action: "wait", ms: 500 });
+  actions.push({ action: "click", selector: professional ?? "button:not(:has-text(\"VOLTAR\")):not(:has-text(\"VOLVER\")):not(:has-text(\"BACK\"))" }, { action: "wait", ms: 500 });
   actions.push(...(Array.isArray(task.calendarAdvance) ? task.calendarAdvance : []));
   if (task.requested_date) actions.push({ action: "click", selector: calendarDateSelector(String(task.requested_date)) });
-  else actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" });
+  else actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\")):not(:has-text(\"VOLVER\")):not(:has-text(\"BACK\"))" });
   actions.push({ action: "wait", ms: 2_500 });
   if (task.requested_time) actions.push({ action: "click", selector: `text=${safeText(task.requested_time)}` }, { action: "wait", ms: 500 });
-  if (task.customer_data?.name) actions.push({ action: "fill", selector: 'input[name*="name" i], input[placeholder*="nome" i]', value: String(task.customer_data.name) });
-  if (task.customer_data?.phone) actions.push({ action: "fill", selector: 'input[type="tel"], input[name*="phone" i], input[placeholder*="telefone" i]', value: String(task.customer_data.phone) });
+  if (task.customer_data?.name) actions.push({ action: "fill", selector: 'input[name*="name" i], input[placeholder*="nome" i], input[placeholder*="nombre" i], input[placeholder*="name" i]', value: String(task.customer_data.name) });
+  if (task.customer_data?.phone) actions.push({ action: "fill", selector: 'input[type="tel"], input[name*="phone" i], input[placeholder*="telefone" i], input[placeholder*="teléfono" i], input[placeholder*="telefono" i], input[placeholder*="phone" i]', value: String(task.customer_data.phone) });
   if (task.customer_data?.email) actions.push({ action: "fill", selector: 'input[type="email"], input[name*="email" i]', value: String(task.customer_data.email) });
-  const confirm = firstSelector(plan.find((step: any) => step.label === "Confirmar agendamento")?.hints, ["Confirmar agendamento", "Finalizar", "Confirmar"]);
+  const confirm = firstSelector(plan.find((step: any) => step.label === "Confirmar agendamento")?.hints, ["Confirmar agendamento", "Confirmar cita", "Confirmar reserva", "Finalizar", "Confirmar", "Confirm"]);
   if (confirm) actions.push({ action: "click", selector: confirm }, { action: "wait", ms: 3_000 });
   actions.push({ action: "content" }, { action: "screenshot" });
   return actions;
@@ -168,21 +168,21 @@ export function bookingActions(task: any): BrowserAction[] {
 export function availabilityActions(task: any): BrowserAction[] {
   const booking = firstSelector(
     (task.plan ?? []).find((step: any) => step.label === "Abrir agendamento")?.hints,
-    ["Agendar horário", "Agendar", "Reservar", "Book now"],
+    ["Agendar horário", "Agendar", "Reservar", "Reservar cita", "Pedir cita", "Book now"],
   );
   const actions: BrowserAction[] = [{ action: "navigate", url: task.url }, { action: "wait", ms: 1_200 }];
   if (booking) actions.push({ action: "click", selector: booking }, { action: "wait", ms: 600 });
   actions.push({ action: "click", selector: serviceSelector(task.service) }, { action: "wait", ms: 500 });
   // Sites em etapas normalmente pedem profissional e data antes de expor horários.
   actions.push(
-    { action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" },
+    { action: "click", selector: "button:not(:has-text(\"VOLTAR\")):not(:has-text(\"VOLVER\")):not(:has-text(\"BACK\"))" },
     { action: "wait", ms: 500 },
   );
   if (task.requested_date) {
     actions.push(...(Array.isArray(task.calendarAdvance) ? task.calendarAdvance : []));
     actions.push({ action: "click", selector: calendarDateSelector(String(task.requested_date)) });
   } else {
-    actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\"))" });
+    actions.push({ action: "click", selector: "button:not(:has-text(\"VOLTAR\")):not(:has-text(\"VOLVER\")):not(:has-text(\"BACK\"))" });
   }
   actions.push({ action: "wait", ms: 4_000 }, { action: "content" }, { action: "screenshot" });
   return actions;
@@ -257,7 +257,7 @@ export async function executeExternalTask(task: any) {
       // Etapa de descoberta: entra no agendamento e lê os serviços reais do site.
       const booking = firstSelector(
         (Array.isArray(task.plan) ? task.plan : []).find((step: any) => step.label === "Abrir agendamento")?.hints,
-        ["Agendar horário", "Agendar", "Reservar", "Book now"],
+        ["Agendar horário", "Agendar", "Reservar", "Reservar cita", "Pedir cita", "Book now"],
       );
       const discover = async (withBooking: boolean) => runBrowserActions([
         { action: "navigate", url: task.url },

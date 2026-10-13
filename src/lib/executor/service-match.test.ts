@@ -33,3 +33,13 @@ describe("jeito de falar do cliente → serviço real do site", () => {
   for (const [ask, want] of cases) it(`"${ask}" → ${want}`, () => expect(matchService(ask, SITE).match).toBe(want));
   it("não inventa serviço inexistente", () => expect(matchService("manicure", SITE).match).toBeNull());
 });
+
+describe("pedidos em espanhol e inglês", () => {
+  const cases: [string, string][] = [
+    ["quiero un corte de pelo", "CORTE CLÁSSICO"],
+    ["arreglar la barba", "BARBA TERAPIA"],
+    ["tinte de pelo", "PLATINADO / COLORAÇÃO"],
+    ["beard", "BARBA TERAPIA"],
+  ];
+  for (const [ask, want] of cases) it(`"${ask}" → ${want}`, () => expect(matchService(ask, SITE).match).toBe(want));
+});

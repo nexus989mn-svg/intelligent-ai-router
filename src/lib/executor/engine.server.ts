@@ -318,7 +318,7 @@ export async function runInternalTask(task: {
   // 1) localizar a página de agendamento
   let bookingPage = page;
   if (ctx.action !== "link") {
-    const link = findLink(page, ["Agendar", "Agendamento", "Marcar", "Reservar", "Book", "Schedule"]);
+    const link = findLink(page, ["Agendar", "Agendamento", "Marcar", "Reservar", "Cita", "Pedir cita", "Book", "Schedule"]);
     if (link) {
       await log(task.id, "info", `Seguindo link de agendamento: ${link.label || link.href}`, "click");
       bookingPage = await get(link.href).catch(() => page);
@@ -329,7 +329,7 @@ export async function runInternalTask(task: {
   }
 
   if (ctx.action === "link") {
-    const link = findLink(page, ["Agendar", "Agendamento", "Marcar", "Reservar", "Book", "Schedule"]);
+    const link = findLink(page, ["Agendar", "Agendamento", "Marcar", "Reservar", "Cita", "Pedir cita", "Book", "Schedule"]);
     if (!link) {
       return { status: "needs_intervention", current_action: "link de agendamento não encontrado", evidence, error: "booking_link_not_found" };
     }
