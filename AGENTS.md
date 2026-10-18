@@ -9,10 +9,10 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 
-Designer creation cascades: providers from the Providers tab (Gemini analysis/review, gateway image queue) first, Lovable AI second, local vector composition last; the SVG layer typesets literal client copy and shrinks to fit, because a job must never stall on one paid or exhausted engine.
+Designer creation cascades through unpaid providers from the Providers tab and then local vector composition, never paid Lovable AI; the SVG layer typesets literal client copy and shrinks to fit, because a job must not depend on a paid or exhausted engine.
 
 Catalog and menu composition uses instruction-first editorial grids with contiguous item pagination and an isolated supporting image panel; never route listings through poster overlays, because readable catalogs require a real page hierarchy rather than background photography.
-Catalog outputs remain in review until final-art quality is verified automatically or explicitly by the operator; final approval preserves assets and never reruns generation, because background-image scores cannot approve typography and layout.
+Designer delivery status is determined by saved assets, never by mandatory human quality approval; inspection notes stay diagnostic and explicit direction interception is preserved, because n8n must receive generated artwork in the calling response. Catalog/menu composition rejects missing listing data rather than producing blank pages or inventing services.
 
 n8n calls to Executor and Designer wait and return the final result in the same HTTP response by default (async/callback optional), because n8n reads the result from the calling node.
 

@@ -54,10 +54,12 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
         }
 
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-        const { parseBrief } = await import("@/lib/nexus/design/brief");
+        const { parseBrief, validateDesignContent } = await import("@/lib/nexus/design/brief");
         const spec = parseBrief(brief, body);
         if (body.kind && !KINDS.includes(String(body.kind)))
           return json({ error: { message: `kind inválido (use ${KINDS.join(", ")})` } }, { status: 400 });
+        const invalid = validateDesignContent(spec);
+        if (invalid) return json({ status: "failed", language: spec.language, error: invalid, image_url: null, assets: [] }, { status: 422 });
 
         let companyId: string | null = null;
         const company = companyInput(body);
@@ -100,7 +102,7 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
             company_id: companyId,
             client_ref: body.client_ref ?? body.customer_id ?? null,
             conversation_id: body.conversation_id ?? body.conversationId ?? null,
-            spec: { ...spec, ...(body.spec ?? {}) } as any,
+            spec: spec as any,
             priority: Math.min(9, Math.max(1, Number(body.priority ?? 5))),
             callback_url: body.callback_url ?? null,
             intercept: body.intercept === true,
@@ -152,13 +154,15 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
           .eq("job_id", job.id)
           .order("page", { ascending: true });
         const done = current && TERMINAL.includes(current.status);
+        const { publicDesignStatus } = await import("@/lib/nexus/design/delivery");
+        const deliveryStatus = publicDesignStatus(current ?? {}, assets ?? []);
         const { statusMessage, normalizeLanguage } = await import("@/lib/nexus/language");
         const lang = normalizeLanguage(spec.language) ?? "pt-BR";
         return json({
           job_id: job.id,
           language: lang,
-          message: statusMessage(current?.status === "completed" ? "done" : current?.status ?? "queued", lang),
-          status: current?.status ?? "queued",
+          message: statusMessage(deliveryStatus === "completed" ? "done" : deliveryStatus, lang),
+          status: deliveryStatus,
           finished: Boolean(done),
           kind: job.kind,
           client_ref: job.client_ref,
@@ -169,6 +173,7 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
           art_direction: current?.art_direction ?? null,
           references: current?.refs ?? [],
           progress: current?.progress ?? [],
+          quality_warnings: (current?.progress ?? []).filter((entry: any) => entry.stage === "quality_note").map((entry: any) => entry.message),
           error: current?.error ?? null,
           result_url: `${new URL(request.url).origin}/api/public/v1/design/jobs?id=${job.id}`,
         }, { status: done ? 200 : 202 });
@@ -190,9 +195,10 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
             .select("page, label, kind, url, mime, model, provider_slug")
             .eq("job_id", id)
             .order("page", { ascending: true });
+          const { publicDesignStatus } = await import("@/lib/nexus/design/delivery");
           return json({
             job_id: job.id,
-            status: job.status,
+            status: publicDesignStatus(job as any, assets ?? []),
             kind: job.kind,
             client_ref: job.client_ref,
             company_id: job.company_id,
@@ -201,6 +207,7 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
             references: job.refs,
             progress: job.progress,
             error: job.error,
+            image_url: assets?.find((asset) => asset.url)?.url ?? null,
             assets: assets ?? [],
           });
         }

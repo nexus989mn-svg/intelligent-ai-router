@@ -5,7 +5,8 @@
 // Extras: linha do tempo ao vivo (stage/progress) e modo de interceptação,
 // onde o pedido para na direção de arte para revisão manual.
 
-import { checklist, parseBrief, type DesignSpec } from "./brief";
+import { checklist, parseBrief, validateDesignContent, type DesignSpec } from "./brief";
+import { designDeliveryStatus } from "./delivery";
 import { buildArtDirection, type ArtDirection } from "./director.server";
 import { gatherReferences } from "./references.server";
 import type { DesignReference } from "./references.server";
@@ -33,6 +34,7 @@ export interface DesignRunResult {
   checklist: string[];
   callback?: { delivered: boolean; status?: number; error?: string };
   error?: string;
+  qualityWarnings?: string[];
 }
 
 async function notify(url: string | null, payload: DesignRunResult) {
@@ -161,6 +163,8 @@ async function produce(
       }
       const review = await reviewGeneratedVisual(admin, { imageUrl: generated.url, spec, direction });
       await step(admin, job.id, "reviewing", `${page.label}: ${generated.provider}/${generated.model} · revisão ${review.skipped ? "indisponível" : `${review.score}/10 (${review.reviewer})`}`);
+      // Keep generated pixels even when the quality report recommends a correction.
+      if (!best || review.score >= best.score) best = { url: generated.url, model: generated.model, provider: generated.provider, score: review.score };
       if (review.approved) {
         best = { url: generated.url, model: generated.model, provider: generated.provider, score: review.score };
         break;
@@ -181,7 +185,7 @@ async function produce(
     }
     if (!base) await step(admin, job.id, "producing", noImageRequested ? `${page.label}: pedido sem foto respeitado, diagramação vetorial` : `${page.label}: geradores indisponíveis, criação vetorial própria sem tokens`);
     if ((spec.kind === "catalog" || spec.kind === "menu") && media?.url) {
-      await step(admin, job.id, "reviewing", `${page.label}: conteúdo e limites verificados; arte final disponível para revisão humana, sem aprovação visual automática`);
+      await step(admin, job.id, "quality_note", `${page.label}: conteúdo e limites verificados; entrega sem aprovação humana obrigatória, qualidade visual não certificada`);
     }
   }
 
@@ -197,9 +201,9 @@ async function produce(
     });
   }
 
-  if (!media) throw new Error("A geração profissional não produziu a peça; nenhuma alternativa com marca d'água foi utilizada");
+  if (!media?.url) throw new Error("A geração não produziu uma imagem ou vídeo válido; nenhuma alternativa com marca d'água foi utilizada");
 
-  await admin.from("design_assets").insert({
+  const { error: assetError } = await admin.from("design_assets").insert({
     job_id: job.id,
     label: page.label,
     page: page.page,
@@ -210,6 +214,7 @@ async function produce(
     provider_slug: media.provider ?? null,
     prompt,
   });
+  if (assetError) throw new Error(`Falha ao salvar a peça: ${assetError.message}`);
 
   return { media, prompt, kind, approved };
 }
@@ -257,6 +262,8 @@ export async function runDesignJob(
   };
 
   try {
+    const invalid = validateDesignContent(spec);
+    if (invalid) throw new Error(`${invalid.code}: ${invalid.message}`);
     let direction: ArtDirection;
     let visualReferences: DesignReference[] = [];
 
@@ -349,9 +356,11 @@ export async function runDesignJob(
     }
 
     const ok = result.assets.filter((a) => a.url).length;
-    result.status = ok === result.assets.length && ok > 0 ? "completed" : ok > 0 ? "partial" : "failed";
-    // Só é entrega concluída quando todas as peças passaram na inspeção visual.
-    if (result.status === "completed" && unapproved > 0) result.status = "review";
+    result.status = designDeliveryStatus(result.assets, direction.pages.length);
+    if (unapproved > 0) {
+      result.qualityWarnings = [`${unapproved} peça(s) sem certificação visual automática; imagens entregues sem exigir aprovação humana.`];
+      await step(admin, jobId, "quality_note", result.qualityWarnings[0]);
+    }
     if (pageErrors.length) result.error = pageErrors.join(" | ");
     if (result.status === "failed" && !result.error) result.error = "Nenhuma peça pôde ser gerada";
 
@@ -359,12 +368,12 @@ export async function runDesignJob(
       .from("design_jobs")
       .update({
         status: result.status,
-        stage: result.status === "review" ? "awaiting_final_review" : result.status,
+        stage: result.status,
         error: result.error ?? null,
         finished_at: new Date().toISOString(),
       })
       .eq("id", jobId);
-    await step(admin, jobId, result.status === "review" ? "awaiting_final_review" : result.status, result.status === "review" ? `Arte final aguardando revisão · ${ok} peça(s)` : `Entrega ${result.status} · ${ok} peça(s)`);
+    await step(admin, jobId, result.status, `Entrega ${result.status} · ${ok} peça(s)`);
   } catch (e) {
     result.error = e instanceof Error ? e.message : String(e);
     const completedAssets = result.assets.filter((asset) => asset.url);
@@ -390,6 +399,7 @@ export async function runDesignJob(
   }
   result.callback = job.callback_url ? await notify(job.callback_url, {
     ...result,
+    image_url: result.assets.find((asset) => asset.url)?.url ?? null,
     job_id: result.jobId,
     client_ref: result.clientRef,
     company_id: result.companyId,
