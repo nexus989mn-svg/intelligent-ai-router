@@ -1,7 +1,7 @@
 // Nexus Design — compositor vetorial interno, gratuito e determinístico.
 // Produz SVG original sem chamar geradores externos, preservando literalmente
 // todo o conteúdo recebido no briefing.
-import type { DesignSpec } from "./brief";
+import { validateDesignContent, type DesignSpec } from "./brief";
 import type { ArtDirection } from "./director.server";
 import { catalogLayout, catalogPageItems, catalogColumns } from "./catalog-layout";
 
@@ -350,8 +350,11 @@ function composeBarberPoster(
 }
 
 function composeCatalog(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number, image?: string) {
+  const invalid = validateDesignContent(spec);
+  if (invalid) throw new Error(`${invalid.code}: ${invalid.message}`);
   const layout = catalogLayout(spec, direction);
   const items = catalogPageItems(spec, page.page);
+  if (!items.length) throw new Error("design_page_items_required: Esta página não contém itens. Reduza a quantidade de páginas ou envie mais itens.");
   const columns = catalogColumns(spec, layout, items.length);
   const margin = width * 0.065;
   const gap = width * 0.035;

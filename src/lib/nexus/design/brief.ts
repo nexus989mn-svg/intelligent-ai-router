@@ -1,7 +1,7 @@
 // Nexus Design — leitura do pedido (briefing) do cliente.
 // Puro, sem I/O. Garante que cada pedido seja atendido detalhe por detalhe.
 
-import { resolveCallLanguage } from "../language";
+import { normalizeLanguage, resolveCallLanguage } from "../language";
 
 export type DesignKind =
   | "catalog"
@@ -84,6 +84,7 @@ const SECTION_NAMES: Record<string, string> = {
   copy: "texto|textos|slogan|chamada|frase|t[íi]tulo|headline|oferta|promo[çc][ãa]o",
   contacts: "contato|contatos|telefone|whatsapp|endere[çc]o|instagram|site|e-?mail",
   notes: "observa[çc][õo]es|obs|estilo|cores|paleta",
+  metadata: "material|nicho|proposta|proposal|propuesta|segmento",
 };
 
 /** Divide o texto em seções "Rótulo: conteúdo" até o próximo rótulo conhecido. */
@@ -118,7 +119,7 @@ export function extractFromText(text: string) {
   const sec = sections(text);
   let brand = sec.brand?.[0] ?? text.match(/["“]([^"”]{2,40})["”]/)?.[1] ?? "";
   if (!brand) {
-    const m = text.match(new RegExp(`\\b(${BUSINESS})\\s+((?:[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][\\wÀ-ú'&]*)(?:\\s+(?:(?:d[aeo]s?|di|del|della|la|le)\\s+)?[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][\\wÀ-ú'&]*){0,3})`));
+    const m = text.match(new RegExp(`\\b(${BUSINESS})[ \\t]+((?:[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][\\wÀ-ú'&]*)(?:[ \\t]+(?:(?:d[aeo]s?|di|del|della|la|le)[ \\t]+)?[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9][\\wÀ-ú'&]*){0,3})`));
     if (m) brand = KEEP_WORD.test(m[1]) ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}` : m[2];
   }
   let items = (sec.items ?? []).flatMap(splitItems);
@@ -141,6 +142,9 @@ export function extractFromText(text: string) {
 
 /** Normaliza o pedido: aceita texto livre do n8n + campos estruturados. */
 export function parseBrief(brief: string, raw: Record<string, unknown> = {}): DesignSpec {
+  // n8n may send the same structured fields inside spec instead of at the top level.
+  const nested = raw.spec && typeof raw.spec === "object" && !Array.isArray(raw.spec) ? raw.spec as Record<string, unknown> : {};
+  raw = { ...nested, ...Object.fromEntries(Object.entries(raw).filter(([key, value]) => key !== "spec" && value !== undefined)) };
   const text = brief.trim();
   const kind = (raw.kind as DesignKind) ?? detectKind(text);
   const format =
@@ -172,6 +176,18 @@ export function parseBrief(brief: string, raw: Record<string, unknown> = {}): De
     language: resolveCallLanguage(raw, [text]),
     notes: [...new Set([String(raw.notes ?? "").trim(), extracted.notes ?? "", text].filter(Boolean))].join("\n") || undefined,
   };
+}
+
+/** Missing listing data must never turn into a blank catalog or invented services. */
+export function validateDesignContent(spec: DesignSpec): { code: string; message: string; missing_fields: string[] } | null {
+  if ((spec.kind !== "catalog" && spec.kind !== "menu") || spec.items.length > 0) return null;
+  const lang = normalizeLanguage(spec.language) ?? "pt-BR";
+  const messages = {
+    "pt-BR": "Envie os serviços, produtos ou pratos que devem aparecer no catálogo/cardápio e os preços, se desejar exibi-los. O pedido recebido não contém itens; nenhuma imagem vazia foi criada.",
+    en: "Send the services, products or dishes for the catalog/menu, and prices if you want to display them. The request contains no items; no blank image was created.",
+    es: "Envíe los servicios, productos o platos del catálogo/menú y los precios si desea mostrarlos. La solicitud no contiene elementos; no se creó una imagen vacía.",
+  };
+  return { code: "design_items_required", message: messages[lang], missing_fields: ["items"] };
 }
 
 const NICHES = [
