@@ -1,5 +1,8 @@
 # Roadmap
 
+- [ ] Remover aprovação obrigatória de qualidade no retorno do Designer ao n8n, preservando imagens e observações.
+- [ ] Corrigir a causa comprovada do catálogo vazio mostrado pelo usuário e validar entrega com testes.
+
 - [x] Separar catálogos de posters, preservar instruções, ordenar itens por página e validar conteúdo/limites em cinco testes.
 - [x] Corrigir controles da revisão final: botão visível no pedido antigo, retomada da fila não apaga peças e aprovação rejeita páginas ausentes; sete testes passaram.
 - [x] Arte final integrada guiada pelas capturas das referências, com inspeção visual e até 3 correções; validada com barbearia (aprovada 8.6) e pizzaria.
