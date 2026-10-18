@@ -1,7 +1,7 @@
 # Roadmap
 
-- [ ] Remover aprovação obrigatória de qualidade no retorno do Designer ao n8n, preservando imagens e observações.
-- [ ] Corrigir a causa comprovada do catálogo vazio mostrado pelo usuário e validar entrega com testes.
+- [x] Remover aprovação obrigatória de qualidade no retorno do Designer ao n8n, preservando imagens e observações; API retornou completed com imagem acessível.
+- [x] Corrigir a causa comprovada do catálogo vazio mostrado pelo usuário; 23 testes passaram e pedido sem itens retornou design_items_required sem criar arte vazia. Qualidade profissional de uma nova geração não validada.
 
 - [x] Separar catálogos de posters, preservar instruções, ordenar itens por página e validar conteúdo/limites em cinco testes.
 - [x] Corrigir controles da revisão final: botão visível no pedido antigo, retomada da fila não apaga peças e aprovação rejeita páginas ausentes; sete testes passaram.
