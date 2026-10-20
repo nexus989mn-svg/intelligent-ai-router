@@ -4,6 +4,9 @@
 import { validateDesignContent, type DesignSpec } from "./brief";
 import type { ArtDirection } from "./director.server";
 import { catalogLayout, catalogPageItems, catalogColumns } from "./catalog-layout";
+import { usesPriceTable, priceTableRow } from "./price-table";
+import { normalizeLanguage } from "../language";
+import { serviceIcon } from "./service-icon";
 
 const BUCKET = "nexus-media";
 const SIGNED_TTL = 60 * 60 * 24 * 365;
@@ -349,6 +352,86 @@ function composeBarberPoster(
   return svg;
 }
 
+function composePriceTable(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number) {
+  const items = catalogPageItems(spec, page.page);
+  if (!items.length) throw new Error("design_page_items_required: Envie os itens da tabela de preços.");
+  const labels = {
+    "pt-BR": { title: "Tabela de preços", item: "Serviço / Produto", price: "Preço" },
+    en: { title: "Price table", item: "Service / Product", price: "Price" },
+    es: { title: "Tabla de precios", item: "Servicio / Producto", price: "Precio" },
+  }[normalizeLanguage(spec.language) ?? "pt-BR"];
+  const paper = color(spec.palette[0] ?? direction.palette[0], "#FFFFFF");
+  const ink = contrast(paper);
+  const accent = [...spec.palette, ...direction.palette].map((value) => color(value, ink)).find((value) => Math.abs(luminance(value) - luminance(paper)) > 85) ?? ink;
+  const family = direction.bodyFamily ?? "Arial, sans-serif";
+  const margin = width * 0.065;
+  const contentWidth = width - margin * 2;
+  const padding = width * 0.025;
+  const fit = (value: string, x: number, top: number, boxWidth: number, preferred: number, weight = 400, fill = ink, right = false, typeface = family) => {
+    const size = Math.min(preferred, boxWidth / Math.max(1, ...value.split(/\s+/).map((word) => word.length)) / 0.64);
+    if (size < 16) throw new Error("A tabela precisa de um formato maior para manter o texto legível.");
+    const lines = wrap(value, Math.floor(boxWidth / (size * 0.64)));
+    return { height: lines.length * size * 1.35, markup: textBlock(lines, x, top + size, { size, fill, family: typeface, weight, line: size * 1.35, anchor: right ? "end" : "start", label: value }) };
+  };
+  const brand = spec.brand ?? spec.niche;
+  const emblemSize = width * 0.14;
+  const headerIcon = /barbear/i.test(spec.niche)
+    ? barberEmblem(brand, accent, ink, paper, width - margin - emblemSize * 0.5, margin + emblemSize * 0.5, emblemSize * 0.5)
+    : serviceIcon(spec.niche, spec.niche, width - margin - emblemSize, margin, emblemSize, accent);
+  const headerWidth = headerIcon ? contentWidth - emblemSize - padding : contentWidth;
+  let markup = `<rect width="${width}" height="${height}" fill="${paper}"/><rect x="${margin * 0.45}" y="${margin * 0.45}" width="${width - margin * 0.9}" height="${height - margin * 0.9}" fill="none" stroke="${accent}" stroke-opacity=".35"/><rect x="${margin}" y="${margin * 0.5}" width="${width * 0.13}" height="${height * 0.006}" fill="${accent}"/>${headerIcon}`;
+  const brandBlock = fit(brand, margin, margin, headerWidth, width * 0.058, 800, ink, false, direction.titleFamily ?? "Georgia, serif");
+  markup += brandBlock.markup;
+  let cursor = margin + brandBlock.height + padding;
+  const heading = fit(labels.title, margin, cursor, headerWidth, width * 0.038, 700, accent);
+  markup += heading.markup;
+  cursor += heading.height + padding;
+  for (const value of spec.copy) {
+    const block = fit(value, margin, cursor, contentWidth, width * 0.023);
+    markup += block.markup;
+    cursor += block.height + padding * 0.5;
+  }
+  cursor += padding;
+  const rows = items.map(priceTableRow);
+  const fontSize = width * 0.03;
+  const priceWidth = Math.max(contentWidth * 0.27, Math.max(labels.price.length, ...rows.map((row) => row.price?.length ?? 0)) * fontSize * 0.64 + padding * 2);
+  if (priceWidth > contentWidth * 0.48) throw new Error("A coluna de preços precisa de um formato maior.");
+  const divider = width - margin - priceWidth;
+  const iconSize = width * 0.038;
+  const iconSpace = iconSize + padding * 0.65;
+  const itemWidth = contentWidth - priceWidth - padding * 2 - iconSpace;
+  const headerHeight = fontSize * 1.4 + padding * 2;
+  const tableTop = cursor;
+  markup += `<rect x="${margin}" y="${cursor}" width="${contentWidth}" height="${headerHeight}" fill="${accent}"/>`;
+  markup += textBlock([labels.item], margin + padding, cursor + padding + fontSize, { size: fontSize, fill: contrast(accent), family, weight: 700 });
+  markup += textBlock([labels.price], width - margin - padding, cursor + padding + fontSize, { size: fontSize, fill: contrast(accent), family, weight: 700, anchor: "end" });
+  cursor += headerHeight;
+  const footerBlocks = spec.contacts.map((value) => fit(value, margin, 0, contentWidth, width * 0.02));
+  const footerHeight = footerBlocks.reduce((sum, block) => sum + block.height + padding * 0.4, 0) + padding * 2;
+  const bottom = height - margin - footerHeight;
+  const desiredRowHeight = Math.min(width * 0.19, (bottom - cursor) / rows.length);
+  for (const [index, row] of rows.entries()) {
+    const measure = fit(row.item, margin + padding + iconSpace, 0, itemWidth, fontSize, 600);
+    const rowHeight = Math.max(desiredRowHeight, measure.height + padding * 2, iconSize + padding * 2);
+    const itemTop = cursor + (rowHeight - measure.height) / 2;
+    const item = fit(row.item, margin + padding + iconSpace, itemTop, itemWidth, fontSize, 600);
+    const price = row.price ? fit(row.price, width - margin - padding, cursor + (rowHeight - fontSize * 1.35) / 2, priceWidth - padding * 2, fontSize, 700, ink, true) : null;
+    if (cursor + rowHeight > bottom) throw new Error("A tabela precisa de mais páginas para manter todos os itens e preços legíveis.");
+    const icon = serviceIcon(row.item, spec.niche, margin + padding, cursor + (rowHeight - iconSize) / 2, iconSize, accent);
+    markup += `<g data-content="${xml(row.original)}"><rect x="${margin}" y="${cursor}" width="${contentWidth}" height="${rowHeight}" fill="${ink}" opacity="${index % 2 ? 0.075 : 0.025}"/>${icon}${item.markup}${price?.markup ?? ""}<path d="M${margin} ${cursor + rowHeight} H${width - margin}" stroke="${ink}" stroke-opacity=".22"/></g>`;
+    cursor += rowHeight;
+  }
+  markup += `<rect x="${margin}" y="${tableTop}" width="${contentWidth}" height="${cursor - tableTop}" fill="none" stroke="${ink}" stroke-opacity=".35"/><path d="M${divider} ${tableTop + headerHeight} V${cursor}" stroke="${ink}" stroke-opacity=".22"/>`;
+  cursor += padding * 1.5;
+  for (const value of spec.contacts) {
+    const block = fit(value, margin, cursor, contentWidth, width * 0.02);
+    markup += block.markup;
+    cursor += block.height + padding * 0.4;
+  }
+  if (spec.pages > 1) markup += textBlock([`${page.page} / ${spec.pages}`], width - margin, height - margin * 0.45, { size: width * 0.018, fill: ink, family, anchor: "end" });
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" data-layout="price-table" role="img" aria-label="${xml(`${brand} — ${labels.title}`)}">${markup}</svg>`;
+}
+
 function composeCatalog(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number, image?: string) {
   const invalid = validateDesignContent(spec);
   if (invalid) throw new Error(`${invalid.code}: ${invalid.message}`);
@@ -433,6 +516,7 @@ function composeCatalog(spec: DesignSpec, direction: ArtDirection, page: Page, w
 }
 
 export function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number, baseImageData?: string) {
+  if (usesPriceTable(spec)) return composePriceTable(spec, direction, page, width, height);
   if (spec.kind === "catalog" || spec.kind === "menu") return composeCatalog(spec, direction, page, width, height, baseImageData);
   if (/barbear/.test(spec.niche.toLowerCase()) && spec.kind !== "logo" && spec.kind !== "brand_identity") {
     try {

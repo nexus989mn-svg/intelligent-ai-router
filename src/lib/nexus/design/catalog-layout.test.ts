@@ -32,7 +32,7 @@ describe("instruction-led catalogs", () => {
       items: ["Corte clássico R$ 45,00", "Barba completa R$ 35,00"], contacts: ["@navalhanobre"],
     });
     const svg = composeSvg(spec, direction, { page: 1, label: "Serviços", prompt: "" }, 896, 1280, "data:image/png;base64,AAAA");
-    assert.ok(svg.includes('data-layout="service-list"'));
+    assert.ok(svg.includes('data-layout="price-table"'));
     assert.ok(svg.includes('data-content="Corte clássico R$ 45,00"'));
     assert.ok(!svg.includes("linearGradient"));
     assert.ok(!svg.includes('height="1280" preserveAspectRatio="xMidYMid slice"'));

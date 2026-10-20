@@ -1,5 +1,8 @@
 # Roadmap
 
+- [ ] Corrigir pedidos de tabela de preços: interpretação, tabela com células e preços alinhados, criação sem gerador e validação visual.
+- [ ] Incorporar ícones pertinentes aos serviços e identidade visual do nicho, substituindo as linhas genéricas mostradas na captura.
+
 - [x] Remover aprovação obrigatória de qualidade no retorno do Designer ao n8n, preservando imagens e observações; API retornou completed com imagem acessível.
 - [x] Corrigir a causa comprovada do catálogo vazio mostrado pelo usuário; 23 testes passaram e pedido sem itens retornou design_items_required sem criar arte vazia. Qualidade profissional de uma nova geração não validada.
 
