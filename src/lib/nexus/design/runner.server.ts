@@ -11,6 +11,7 @@ import { buildArtDirection, type ArtDirection } from "./director.server";
 import { gatherReferences } from "./references.server";
 import type { DesignReference } from "./references.server";
 import { analyzeDesignWithNexus } from "./analyst.server";
+import { usesPriceTable } from "./price-table";
 
 export const MAX_CONCURRENT = 2;
 
@@ -114,7 +115,13 @@ async function produce(
   let approved = false;
   const noPhoto = /sem (?:foto|imagem|fotografia)/i.test(spec.notes ?? "");
 
-  if (kind === "image" && !promptOverride && !noPhoto) {
+  if (kind === "image" && usesPriceTable(spec)) {
+    const { composeDesignAsset } = await import("./composer.server");
+    media = await composeDesignAsset(admin, { spec, direction, page, width: size.width, height: size.height });
+    await step(admin, job.id, "producing", `${page.label}: tabela diagramada em células, com itens e preços literais; sem gerador de imagem`);
+  }
+
+  if (kind === "image" && !media && !promptOverride && !noPhoto) {
     // 1º caminho: direção da IA principal Nexus + gerador não pago da fila de mídia
     // recebendo as referências reais como imagens; inspeção e correção limitadas.
     const { createFinalArt } = await import("./final-art.server");

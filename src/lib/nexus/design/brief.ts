@@ -2,6 +2,7 @@
 // Puro, sem I/O. Garante que cada pedido seja atendido detalhe por detalhe.
 
 import { normalizeLanguage, resolveCallLanguage } from "../language";
+import { isPriceTableRequest } from "./price-table";
 
 export type DesignKind =
   | "catalog"
@@ -60,6 +61,7 @@ const FORMAT_HINTS: [RegExp, DesignSpec["format"]][] = [
 ];
 
 export function detectKind(text: string, fallback: DesignKind = "catalog"): DesignKind {
+  if (isPriceTableRequest(text)) return "catalog";
   for (const [re, kind] of KIND_HINTS) if (re.test(text)) return kind;
   return fallback;
 }
@@ -156,7 +158,7 @@ export function parseBrief(brief: string, raw: Record<string, unknown> = {}): De
 
   const pages = Math.min(
     8,
-    Math.max(1, Number(raw.pages ?? raw.quantity ?? defaultPages(kind)) || defaultPages(kind)),
+    Math.max(1, Number(raw.pages ?? raw.quantity ?? (isPriceTableRequest(text) ? 1 : defaultPages(kind))) || defaultPages(kind)),
   );
 
   const extracted = extractFromText(text);
