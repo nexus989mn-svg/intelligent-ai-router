@@ -32,4 +32,9 @@ describe("requested price tables", () => {
   it("never invents a price for a supplied item without one", () => {
     assert.deepEqual(priceTableRow("Avaliação sob consulta"), { item: "Avaliação sob consulta", price: null, original: "Avaliação sob consulta" });
   });
+  it("routes the priced service catalog shown by the user as a table, not a photographic listing", () => {
+    const spec = parseBrief("Catálogo de Serviços – Navalha Nobre", { kind: "catalog", items: ["Corte clássico R$ 45,00", "Barba R$ 35,00", "Corte + Barba R$ 70,00"], pages: 1 });
+    assert.equal(usesPriceTable(spec), true);
+    assert.deepEqual(catalogPageItems(spec, 1), ["Corte clássico R$ 45,00", "Barba R$ 35,00", "Corte + Barba R$ 70,00"]);
+  });
 });
