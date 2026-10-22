@@ -38,3 +38,18 @@ describe("requested price tables", () => {
     assert.deepEqual(catalogPageItems(spec, 1), ["Corte clássico R$ 45,00", "Barba R$ 35,00", "Corte + Barba R$ 70,00"]);
   });
 });
+describe("art-directed price tables", async () => {
+  const { composePriceTableArt, PRICE_TABLE_VARIANTS } = await import("./price-table-art");
+  const spec = parseBrief("Tabela de preços", { niche: "barbearia", brand: "Navalha Nobre", items: ["Corte + Barba R$ 70,00", "Pezinho R$ 10,00", "Avaliação sob consulta"], contacts: ["(11) 99999-1234"], copy: ["Agende seu horário"], format: "story" } as any);
+  const direction = { palette: [], styleWords: [], recipe: [], pages: [], layout: "", concept: "" } as unknown as ArtDirection;
+  for (const variant of PRICE_TABLE_VARIANTS) {
+    it(`prints every supplied row, price and contact literally in the ${variant} composition`, () => {
+      const svg = composePriceTableArt({ spec, direction, page: { page: 1, label: "p", prompt: "" }, items: spec.items, width: 768, height: 1344, variant });
+      for (const text of ["Corte + Barba R$ 70,00", "Pezinho R$ 10,00", "Avaliação sob consulta", "(11) 99999-1234", "Agende seu horário", "Navalha Nobre"]) {
+        assert.ok(svg.includes(`data-content="${text.replaceAll("+", "+")}"`), `${variant}: ${text}`);
+      }
+      assert.ok(svg.includes(">R$ 70,00<") || svg.includes(">70,00<"), `${variant}: amount`);
+      assert.equal(/R\$\s*\d/.test(svg.match(/Avaliação sob consulta[^]*?<\/g>/)?.[0] ?? ""), false, `${variant}: no invented price`);
+    });
+  }
+});
