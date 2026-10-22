@@ -105,16 +105,18 @@ type ArtOptions = {
 /** Shrinks the header lettering before ever dropping or squeezing table rows. */
 export function composePriceTableArt(opts: ArtOptions) {
   let last: unknown;
-  for (const k of [1, 0.84, 0.7, 0.58]) {
-    try { return composeOnce(opts, k); } catch (error) {
-      last = error;
-      if (!/mais páginas/.test(String(error))) throw error;
+  for (const twoColumns of [true, false]) {
+    for (const k of [1, 0.84, 0.7, 0.58]) {
+      try { return composeOnce(opts, k, twoColumns); } catch (error) {
+        last = error;
+        if (!/mais páginas/.test(String(error))) throw error;
+      }
     }
   }
   throw last;
 }
 
-function composeOnce(opts: ArtOptions, k: number) {
+function composeOnce(opts: ArtOptions, k: number, twoColumns: boolean) {
   const { spec, direction, page, width: W, height: H } = opts;
   const fonts = opts.fonts ?? {};
   const variant = opts.variant ?? pickPriceTableVariant(spec, page);
@@ -262,7 +264,7 @@ function composeOnce(opts: ArtOptions, k: number) {
   const tableBottom = footerTop - unit * 0.025;
   const avail = tableBottom - tableTop;
   const wide = W > H * 1.15;
-  const cols = (wide && rows.length > 5) || (W >= H * 0.95 && rows.length > 6) ? 2 : 1;
+  const cols = twoColumns && ((wide && rows.length > 5) || (W >= H * 0.95 && rows.length > 6)) ? 2 : 1;
   const perCol = Math.ceil(rows.length / cols);
   const boxed = variant === "frame";
   const padX = boxed ? unit * 0.035 : 0;
