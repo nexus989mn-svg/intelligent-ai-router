@@ -12,7 +12,7 @@
 Designer creation cascades through unpaid providers from the Providers tab and then local vector composition, never paid Lovable AI; the SVG layer typesets literal client copy and shrinks to fit, because a job must not depend on a paid or exhausted engine.
 
 Catalog and menu composition uses instruction-first editorial grids with contiguous item pagination and an isolated supporting image panel; never route listings through poster overlays, because readable catalogs require a real page hierarchy rather than background photography.
-Explicit price-table requests use deterministic table composition before image generation, with contiguous rows and literal amount columns; tables must not become posters or loose service lists.
+Explicit price-table requests use deterministic art-directed table compositions (reference-derived variants, embedded open fonts, niche icons) before image generation, with contiguous rows and literal amount columns; tables must not become posters, loose service lists or bare spreadsheets.
 Designer delivery status is determined by saved assets, never by mandatory human quality approval; inspection notes stay diagnostic and explicit direction interception is preserved, because n8n must receive generated artwork in the calling response. Catalog/menu composition rejects missing listing data rather than producing blank pages or inventing services.
 
 n8n calls to Executor and Designer wait and return the final result in the same HTTP response by default (async/callback optional), because n8n reads the result from the calling node.
