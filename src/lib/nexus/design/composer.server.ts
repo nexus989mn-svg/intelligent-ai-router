@@ -7,6 +7,8 @@ import { catalogLayout, catalogPageItems, catalogColumns } from "./catalog-layou
 import { usesPriceTable, priceTableRow } from "./price-table";
 import { normalizeLanguage } from "../language";
 import { serviceIcon } from "./service-icon";
+import { composePriceTableArt, type PriceTableFonts } from "./price-table-art";
+import { loadPriceTableFonts } from "./fonts.server";
 
 const BUCKET = "nexus-media";
 const SIGNED_TTL = 60 * 60 * 24 * 365;
@@ -515,8 +517,17 @@ function composeCatalog(spec: DesignSpec, direction: ArtDirection, page: Page, w
   return svg;
 }
 
-export function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number, baseImageData?: string) {
-  if (usesPriceTable(spec)) return composePriceTable(spec, direction, page, width, height);
+export function composeSvg(spec: DesignSpec, direction: ArtDirection, page: Page, width: number, height: number, baseImageData?: string, fonts?: PriceTableFonts) {
+  if (usesPriceTable(spec)) {
+    const items = catalogPageItems(spec, page.page);
+    if (!items.length) throw new Error("design_page_items_required: Envie os itens da tabela de preços.");
+    try {
+      return composePriceTableArt({ spec, direction, page, items, width, height, fonts });
+    } catch (error) {
+      if (/mais páginas|até 3 textos/.test(String(error))) throw error;
+      return composePriceTable(spec, direction, page, width, height);
+    }
+  }
   if (spec.kind === "catalog" || spec.kind === "menu") return composeCatalog(spec, direction, page, width, height, baseImageData);
   if (/barbear/.test(spec.niche.toLowerCase()) && spec.kind !== "logo" && spec.kind !== "brand_identity") {
     try {
@@ -663,7 +674,8 @@ export async function composeDesignAsset(
     }
     baseImageData = `data:${mime};base64,${btoa(binary)}`;
   }
-  const svg = composeSvg(opts.spec, opts.direction, opts.page, opts.width, opts.height, baseImageData);
+  const fonts = usesPriceTable(opts.spec) ? await loadPriceTableFonts() : undefined;
+  const svg = composeSvg(opts.spec, opts.direction, opts.page, opts.width, opts.height, baseImageData, fonts);
   const bytes = new TextEncoder().encode(svg);
   const day = new Date().toISOString().slice(0, 10);
   const path = `design/${day}/${crypto.randomUUID()}.svg`;
@@ -677,7 +689,7 @@ export async function composeDesignAsset(
   return {
     url: signed.data.signedUrl,
     mime: "image/svg+xml",
-    model: opts.sourceModel ? `nexus-layout+${opts.sourceModel}` : "nexus-art-director-v2",
+    model: opts.sourceModel ? `nexus-layout+${opts.sourceModel}` : usesPriceTable(opts.spec) ? `nexus-price-table-art:${svg.match(/data-variant="([a-z]+)"/)?.[1] ?? "classic"}` : "nexus-art-director-v2",
     provider: opts.sourceProvider ? `nexus-router:${opts.sourceProvider}` : "nexus-local",
   };
 }
