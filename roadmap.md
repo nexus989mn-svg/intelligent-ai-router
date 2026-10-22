@@ -40,5 +40,6 @@
 - [x] Usar os provedores da aba Provedores primeiro no Designer, Lovable AI como segunda opção e criação própria sem tokens por último.
 - [x] Casar o serviço pedido com o nome real no site do cliente, sem IA.
 - [x] Mostrar Executor, Designer e Mídia na aba Logs com filtro por fila.
+- [x] Tabela de preços com direção de arte baseada nas referências de barbearia (6 composições, fontes de letreiro, ícones por serviço).
 - [ ] Entregar também em PNG (WhatsApp não exibe SVG) — próximo passo sugerido.
 - [ ] Validar callback n8n ao vivo com uma URL de produção fornecida por um cliente.
