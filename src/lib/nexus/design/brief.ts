@@ -211,7 +211,10 @@ export function parseBrief(brief: string, raw: Record<string, unknown> = {}): De
     contacts: structuredContacts.length ? structuredContacts : extracted.contacts,
     copy: structuredCopy.length ? structuredCopy : extracted.copy,
     format,
-    pages: kind === "logo" ? Math.min(4, pages) : pages,
+    pages: kind === "logo" ? Math.min(4, pages)
+      : (kind === "catalog" || kind === "menu") && raw.pages == null && raw.quantity == null && (structuredItems.length || extracted.items.length)
+        ? Math.min(8, Math.max(1, Math.ceil((structuredItems.length || extracted.items.length) / 6)))
+        : pages,
     language: resolveCallLanguage(raw, [text]),
     notes: [...new Set([String(raw.notes ?? "").trim(), extracted.notes ?? "", text].filter(Boolean))].join("\n") || undefined,
   };

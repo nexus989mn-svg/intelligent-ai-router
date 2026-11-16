@@ -6,8 +6,10 @@ const FONT_URLS = [
   "https://raw.githubusercontent.com/google/fonts/main/apache/yellowtail/Yellowtail-Regular.ttf",
   "https://raw.githubusercontent.com/google/fonts/main/ofl/abrilfatface/AbrilFatface-Regular.ttf",
   "https://raw.githubusercontent.com/google/fonts/main/ofl/barlowcondensed/BarlowCondensed-SemiBold.ttf",
-  "https://raw.githubusercontent.com/google/fonts/main/ofl/montserrat/Montserrat%5Bwght%5D.ttf",
-  "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf",
+  "https://raw.githubusercontent.com/google/fonts/main/ofl/barlow/Barlow-Regular.ttf",
+  "https://raw.githubusercontent.com/google/fonts/main/ofl/barlow/Barlow-Bold.ttf",
+  "https://raw.githubusercontent.com/google/fonts/main/ofl/librebaskerville/LibreBaskerville-Regular.ttf",
+  "https://raw.githubusercontent.com/google/fonts/main/ofl/librebaskerville/LibreBaskerville-Bold.ttf",
 ];
 
 let ready: Promise<void> | null = null;
@@ -58,7 +60,7 @@ export async function svgToPng(svg: string, width: number): Promise<Uint8Array> 
   const fontBuffers = await loadFonts();
   const resvg = new Resvg(normalizeFamilies(svg), {
     fitTo: { mode: "width", value: width },
-    font: { fontBuffers, loadSystemFonts: false, defaultFontFamily: "Montserrat", sansSerifFamily: "Montserrat", serifFamily: "Playfair Display" },
+    font: { fontBuffers, loadSystemFonts: false, defaultFontFamily: "Barlow", sansSerifFamily: "Barlow", serifFamily: "Libre Baskerville" },
   });
   const png = resvg.render().asPng();
   resvg.free();
