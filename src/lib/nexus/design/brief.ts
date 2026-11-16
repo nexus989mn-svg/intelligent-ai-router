@@ -89,6 +89,18 @@ function itemText(v: unknown): string {
   return String(v ?? "").trim();
 }
 
+/** Procura em qualquer nível um array de itens com nome (n8n às vezes aninha em body/dados/catalogo). */
+function findItemArray(value: unknown, depth = 0): unknown[] | undefined {
+  if (depth > 4 || !value || typeof value !== "object") return undefined;
+  if (Array.isArray(value)) {
+    if (value.length && value.every((v) => v && typeof v === "object" && !Array.isArray(v) && itemText(v))) return value;
+    for (const v of value) { const f = findItemArray(v, depth + 1); if (f) return f; }
+    return undefined;
+  }
+  for (const v of Object.values(value as Record<string, unknown>)) { const f = findItemArray(v, depth + 1); if (f) return f; }
+  return undefined;
+}
+
 function list(value: unknown): string[] {
   if (Array.isArray(value)) return value.map(itemText).filter(Boolean);
   if (typeof value === "string")
@@ -181,7 +193,8 @@ export function parseBrief(brief: string, raw: Record<string, unknown> = {}): De
   );
 
   const extracted = extractFromText(text);
-  const structuredItems = list(raw.items ?? raw.itens ?? raw.products ?? raw.produtos ?? raw.dishes ?? raw.pratos ?? raw.services ?? raw.servicos ?? raw["serviços"] ?? raw.productos ?? raw.servicios ?? raw.cardapio ?? raw.catalogo);
+  let structuredItems = list(raw.items ?? raw.itens ?? raw.products ?? raw.produtos ?? raw.dishes ?? raw.pratos ?? raw.services ?? raw.servicos ?? raw["serviços"] ?? raw.productos ?? raw.servicios ?? raw.cardapio ?? raw.catalogo);
+  if (!structuredItems.length) structuredItems = list(findItemArray(raw));
   const structuredCopy = list(raw.copy ?? raw.texts ?? raw.slogan);
   const structuredContacts = list(raw.contacts ?? raw.contact ?? raw.phone);
   return {
