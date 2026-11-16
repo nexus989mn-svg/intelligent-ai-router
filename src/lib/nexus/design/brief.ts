@@ -70,8 +70,44 @@ export function defaultPages(kind: DesignKind) {
   return DESIGN_KINDS.find((k) => k.id === kind)?.pages ?? 1;
 }
 
+const pick = (o: Record<string, unknown>, keys: string[]) => {
+  for (const k of keys) { const v = o[k]; if (v !== undefined && v !== null && String(v).trim()) return String(v).trim(); }
+  return "";
+};
+
+/** Converte item estruturado do n8n ({nome, preco, descricao} / {name, price, description}) no texto do item. */
+function itemText(v: unknown): string {
+  if (v && typeof v === "object" && !Array.isArray(v)) {
+    const o = v as Record<string, unknown>;
+    const name = pick(o, ["nome", "name", "nombre", "titulo", "title", "produto", "product", "servico", "service", "item", "prato"]);
+    let price = pick(o, ["preco", "preço", "price", "precio", "valor", "value"]);
+    if (price && /^\d+(?:[.,]\d{1,2})?$/.test(price)) price = `R$ ${Number(price.replace(",", ".")).toFixed(2).replace(".", ",")}`;
+    const desc = pick(o, ["descricao", "descrição", "description", "descripcion", "descripción", "detalhes", "details"]);
+    const head = [name, price].filter(Boolean).join(" ");
+    return [head, desc].filter(Boolean).join(" — ");
+  }
+  return String(v ?? "").trim();
+}
+
+/** Procura em qualquer nível um array de itens com nome (n8n às vezes aninha em body/dados/catalogo). */
+function findItemArray(value: unknown, depth = 0): unknown[] | undefined {
+  if (typeof value === "string" && /^\s*\[/.test(value)) { try { value = JSON.parse(value); } catch { return undefined; } }
+  if (depth > 4 || !value || typeof value !== "object") return undefined;
+  if (Array.isArray(value)) {
+    if (value.length && value.every((v) => v && typeof v === "object" && !Array.isArray(v) && itemText(v))) return value;
+    for (const v of value) { const f = findItemArray(v, depth + 1); if (f) return f; }
+    return undefined;
+  }
+  for (const v of Object.values(value as Record<string, unknown>)) { const f = findItemArray(v, depth + 1); if (f) return f; }
+  return undefined;
+}
+
 function list(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map((v) => String(v).trim()).filter(Boolean);
+  if (typeof value === "string" && /^\s*[\[{]/.test(value)) {
+    try { value = JSON.parse(value); } catch { /* texto comum */ }
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) value = [value];
+  if (Array.isArray(value)) return value.map(itemText).filter(Boolean);
   if (typeof value === "string")
     return value
       .split(/[\n;•]|,\s(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9])/g)
@@ -162,19 +198,23 @@ export function parseBrief(brief: string, raw: Record<string, unknown> = {}): De
   );
 
   const extracted = extractFromText(text);
-  const structuredItems = list(raw.items ?? raw.products ?? raw.dishes ?? raw.services);
+  let structuredItems = list(raw.items ?? raw.itens ?? raw.products ?? raw.produtos ?? raw.dishes ?? raw.pratos ?? raw.services ?? raw.servicos ?? raw["serviços"] ?? raw.productos ?? raw.servicios ?? raw.cardapio ?? raw.catalogo);
+  if (!structuredItems.length) structuredItems = list(findItemArray(raw));
   const structuredCopy = list(raw.copy ?? raw.texts ?? raw.slogan);
   const structuredContacts = list(raw.contacts ?? raw.contact ?? raw.phone);
   return {
     kind,
     niche: String(raw.niche ?? raw.segment ?? "").trim() || inferNiche(text),
-    brand: String(raw.brand ?? raw.company_name ?? raw.brand_name ?? "").trim() || extracted.brand || undefined,
+    brand: String(raw.brand ?? raw.marca ?? raw.company_name ?? raw.brand_name ?? raw.nome_empresa ?? raw.empresa_nome ?? "").trim() || extracted.brand || undefined,
     items: structuredItems.length ? structuredItems : extracted.items,
     palette: [...new Set([...palette, ...hexes])],
     contacts: structuredContacts.length ? structuredContacts : extracted.contacts,
     copy: structuredCopy.length ? structuredCopy : extracted.copy,
     format,
-    pages: kind === "logo" ? Math.min(4, pages) : pages,
+    pages: kind === "logo" ? Math.min(4, pages)
+      : (kind === "catalog" || kind === "menu") && raw.pages == null && raw.quantity == null && (structuredItems.length || extracted.items.length)
+        ? Math.min(8, Math.max(1, Math.ceil((structuredItems.length || extracted.items.length) / 6)))
+        : pages,
     language: resolveCallLanguage(raw, [text]),
     notes: [...new Set([String(raw.notes ?? "").trim(), extracted.notes ?? "", text].filter(Boolean))].join("\n") || undefined,
   };
