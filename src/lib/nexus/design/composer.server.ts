@@ -676,11 +676,19 @@ export async function composeDesignAsset(
   }
   const fonts = usesPriceTable(opts.spec) ? await loadPriceTableFonts() : undefined;
   const svg = composeSvg(opts.spec, opts.direction, opts.page, opts.width, opts.height, baseImageData, fonts);
-  const bytes = new TextEncoder().encode(svg);
+  let bytes: Uint8Array = new TextEncoder().encode(svg);
+  let mime = "image/svg+xml";
+  try {
+    const { svgToPng } = await import("./png.server");
+    bytes = await svgToPng(svg, opts.width);
+    mime = "image/png";
+  } catch (error) {
+    console.error("[designer] PNG rasterization failed, delivering SVG", error);
+  }
   const day = new Date().toISOString().slice(0, 10);
-  const path = `design/${day}/${crypto.randomUUID()}.svg`;
+  const path = `design/${day}/${crypto.randomUUID()}.${mime === "image/png" ? "png" : "svg"}`;
   const upload = await admin.storage.from(BUCKET).upload(path, bytes, {
-    contentType: "image/svg+xml",
+    contentType: mime,
     upsert: false,
   });
   if (upload.error) throw new Error(`Falha ao salvar a arte: ${upload.error.message}`);
@@ -688,7 +696,7 @@ export async function composeDesignAsset(
   if (!signed.data?.signedUrl) throw new Error("A arte foi criada, mas a URL de entrega não pôde ser emitida");
   return {
     url: signed.data.signedUrl,
-    mime: "image/svg+xml",
+    mime,
     model: opts.sourceModel ? `nexus-layout+${opts.sourceModel}` : usesPriceTable(opts.spec) ? `nexus-price-table-art:${svg.match(/data-variant="([a-z]+)"/)?.[1] ?? "classic"}` : "nexus-art-director-v2",
     provider: opts.sourceProvider ? `nexus-router:${opts.sourceProvider}` : "nexus-local",
   };

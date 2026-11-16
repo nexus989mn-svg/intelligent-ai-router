@@ -45,7 +45,7 @@ function loadFonts() {
 // resvg não lê @font-face; mapeia as famílias embutidas para as fontes reais carregadas.
 function normalizeFamilies(svg: string) {
   return svg
-    .replace(/<style[^>]*>[\s\S]*?@font-face[\s\S]*?<\/style>/g, "")
+    .replace(/@font-face\{[^}]*\}/g, "")
     .replace(/NxDisplay/g, "Bebas Neue")
     .replace(/NxScript/g, "Yellowtail")
     .replace(/NxSerif/g, "Abril Fatface")

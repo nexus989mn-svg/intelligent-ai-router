@@ -70,8 +70,27 @@ export function defaultPages(kind: DesignKind) {
   return DESIGN_KINDS.find((k) => k.id === kind)?.pages ?? 1;
 }
 
+const pick = (o: Record<string, unknown>, keys: string[]) => {
+  for (const k of keys) { const v = o[k]; if (v !== undefined && v !== null && String(v).trim()) return String(v).trim(); }
+  return "";
+};
+
+/** Converte item estruturado do n8n ({nome, preco, descricao} / {name, price, description}) no texto do item. */
+function itemText(v: unknown): string {
+  if (v && typeof v === "object" && !Array.isArray(v)) {
+    const o = v as Record<string, unknown>;
+    const name = pick(o, ["nome", "name", "nombre", "titulo", "title", "produto", "product", "servico", "service", "item", "prato"]);
+    let price = pick(o, ["preco", "preço", "price", "precio", "valor", "value"]);
+    if (price && /^\d+(?:[.,]\d{1,2})?$/.test(price)) price = `R$ ${Number(price.replace(",", ".")).toFixed(2).replace(".", ",")}`;
+    const desc = pick(o, ["descricao", "descrição", "description", "descripcion", "descripción", "detalhes", "details"]);
+    const head = [name, price].filter(Boolean).join(" ");
+    return [head, desc].filter(Boolean).join(" — ");
+  }
+  return String(v ?? "").trim();
+}
+
 function list(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map((v) => String(v).trim()).filter(Boolean);
+  if (Array.isArray(value)) return value.map(itemText).filter(Boolean);
   if (typeof value === "string")
     return value
       .split(/[\n;•]|,\s(?=[A-ZÁÉÍÓÚÂÊÔÃÕÇ0-9])/g)
@@ -162,13 +181,13 @@ export function parseBrief(brief: string, raw: Record<string, unknown> = {}): De
   );
 
   const extracted = extractFromText(text);
-  const structuredItems = list(raw.items ?? raw.products ?? raw.dishes ?? raw.services);
+  const structuredItems = list(raw.items ?? raw.itens ?? raw.products ?? raw.produtos ?? raw.dishes ?? raw.pratos ?? raw.services ?? raw.servicos ?? raw["serviços"] ?? raw.productos ?? raw.servicios ?? raw.cardapio ?? raw.catalogo);
   const structuredCopy = list(raw.copy ?? raw.texts ?? raw.slogan);
   const structuredContacts = list(raw.contacts ?? raw.contact ?? raw.phone);
   return {
     kind,
     niche: String(raw.niche ?? raw.segment ?? "").trim() || inferNiche(text),
-    brand: String(raw.brand ?? raw.company_name ?? raw.brand_name ?? "").trim() || extracted.brand || undefined,
+    brand: String(raw.brand ?? raw.marca ?? raw.company_name ?? raw.brand_name ?? raw.nome_empresa ?? raw.empresa_nome ?? "").trim() || extracted.brand || undefined,
     items: structuredItems.length ? structuredItems : extracted.items,
     palette: [...new Set([...palette, ...hexes])],
     contacts: structuredContacts.length ? structuredContacts : extracted.contacts,
