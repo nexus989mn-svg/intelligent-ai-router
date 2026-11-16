@@ -14,18 +14,22 @@ const FONT_URLS = [
 let ready: Promise<void> | null = null;
 let fonts: Promise<Uint8Array[]> | null = null;
 
+async function init(src: any) {
+  try { await initWasm(src); } catch (e) { if (!String(e).includes("Already initialized")) throw e; }
+}
+
 async function loadWasm() {
   try {
     // Worker: unwasm entrega um WebAssembly.Module pré-compilado.
     const mod: any = await import(/* @vite-ignore */ "@resvg/resvg-wasm/index_bg.wasm?module");
-    await initWasm(mod.default ?? mod);
+    await init(mod.default ?? mod);
     return;
   } catch {
     // Dev (Node): lê o binário do pacote.
     const { readFile } = await import("node:fs/promises");
     const { createRequire } = await import("node:module");
     const path = createRequire(import.meta.url).resolve("@resvg/resvg-wasm/index_bg.wasm");
-    await initWasm(await readFile(path));
+    await init(await readFile(path));
   }
 }
 
