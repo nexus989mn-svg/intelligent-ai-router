@@ -91,6 +91,7 @@ function itemText(v: unknown): string {
 
 /** Procura em qualquer nível um array de itens com nome (n8n às vezes aninha em body/dados/catalogo). */
 function findItemArray(value: unknown, depth = 0): unknown[] | undefined {
+  if (typeof value === "string" && /^\s*\[/.test(value)) { try { value = JSON.parse(value); } catch { return undefined; } }
   if (depth > 4 || !value || typeof value !== "object") return undefined;
   if (Array.isArray(value)) {
     if (value.length && value.every((v) => v && typeof v === "object" && !Array.isArray(v) && itemText(v))) return value;
