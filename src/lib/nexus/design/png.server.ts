@@ -12,7 +12,7 @@ const FONT_URLS = [
 ];
 
 let ready: Promise<void> | null = null;
-let fonts: Promise<Uint8Array[]> | null = null;
+let fonts: Promise<Uint8Array[]> | null = null as Promise<Uint8Array[]> | null;
 
 async function init(src: any) {
   try { await initWasm(src); } catch (e) { if (!String(e).includes("Already initialized")) throw e; }
@@ -21,7 +21,7 @@ async function init(src: any) {
 async function loadWasm() {
   try {
     // Worker: unwasm entrega um WebAssembly.Module pré-compilado.
-    const mod: any = await import(/* @vite-ignore */ "@resvg/resvg-wasm/index_bg.wasm?module");
+    const mod: any = await import(/* @vite-ignore */ ("@resvg/resvg-wasm/index_bg.wasm" + "?module") as string);
     await init(mod.default ?? mod);
     return;
   } catch {
@@ -40,11 +40,11 @@ function loadFonts() {
       return r?.ok ? new Uint8Array(await r.arrayBuffer()) : null;
     }),
   ).then((list) => {
-    const ok = list.filter((f): f is Uint8Array => !!f);
+    const ok = list.filter(Boolean) as Uint8Array[];
     if (ok.length < FONT_URLS.length) fonts = null;
     return ok;
   });
-  return fonts;
+  return fonts as Promise<Uint8Array[]>;
 }
 
 // resvg não lê @font-face; mapeia as famílias embutidas para as fontes reais carregadas.
@@ -60,7 +60,7 @@ function normalizeFamilies(svg: string) {
 export async function svgToPng(svg: string, width: number): Promise<Uint8Array> {
   ready ??= loadWasm().catch((e) => { ready = null; throw e; });
   await ready;
-  const fontBuffers = await loadFonts();
+  const fontBuffers: Uint8Array[] = (await loadFonts()) ?? [];
   const resvg = new Resvg(normalizeFamilies(svg), {
     fitTo: { mode: "width", value: width },
     font: { fontBuffers, loadSystemFonts: false, defaultFontFamily: "Barlow", sansSerifFamily: "Barlow", serifFamily: "DM Serif Display" },
