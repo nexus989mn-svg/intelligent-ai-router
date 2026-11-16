@@ -102,6 +102,10 @@ function findItemArray(value: unknown, depth = 0): unknown[] | undefined {
 }
 
 function list(value: unknown): string[] {
+  if (typeof value === "string" && /^\s*[\[{]/.test(value)) {
+    try { value = JSON.parse(value); } catch { /* texto comum */ }
+  }
+  if (value && typeof value === "object" && !Array.isArray(value)) value = [value];
   if (Array.isArray(value)) return value.map(itemText).filter(Boolean);
   if (typeof value === "string")
     return value
