@@ -41,5 +41,5 @@
 - [x] Casar o serviço pedido com o nome real no site do cliente, sem IA.
 - [x] Mostrar Executor, Designer e Mídia na aba Logs com filtro por fila.
 - [x] Tabela de preços com direção de arte baseada nas referências de barbearia (6 composições, fontes de letreiro, ícones por serviço).
-- [ ] Entregar também em PNG (WhatsApp não exibe SVG) — próximo passo sugerido.
+- [x] Entregar também em PNG (WhatsApp não exibe SVG); conversão corrigida no build e testada no ambiente do servidor publicado.
 - [ ] Validar callback n8n ao vivo com uma URL de produção fornecida por um cliente.
