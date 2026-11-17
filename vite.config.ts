@@ -7,6 +7,12 @@
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
 
 export default defineConfig({
+  vite: {
+    // O SVG→PNG usa WebAssembly; o empacotador do servidor (unwasm) é quem carrega o .wasm.
+    environments: {
+      ssr: { build: { rollupOptions: { external: [/\.wasm\?module$/] } } },
+    },
+  },
   nitro: {
     cloudflare: {
       nodeCompat: true,
