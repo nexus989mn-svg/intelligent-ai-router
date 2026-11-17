@@ -21,7 +21,7 @@ async function init(src: any) {
 async function loadWasm() {
   try {
     // Worker: unwasm entrega um WebAssembly.Module pré-compilado.
-    const mod: any = await import(/* @vite-ignore */ ("@resvg/resvg-wasm/index_bg.wasm" + "?module") as string);
+    const mod: any = await import("@resvg/resvg-wasm/index_bg.wasm?module");
     await init(mod.default ?? mod);
     return;
   } catch {
