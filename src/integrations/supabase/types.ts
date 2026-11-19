@@ -808,6 +808,51 @@ export type Database = {
           },
         ]
       }
+      mesh3d_models: {
+        Row: {
+          created_at: string
+          engine: string | null
+          faces: number | null
+          file_name: string
+          id: string
+          image_path: string | null
+          model_path: string
+          name: string
+          parent_id: string | null
+          settings: Json
+          textured: boolean
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          engine?: string | null
+          faces?: number | null
+          file_name: string
+          id?: string
+          image_path?: string | null
+          model_path: string
+          name: string
+          parent_id?: string | null
+          settings?: Json
+          textured?: boolean
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          engine?: string | null
+          faces?: number | null
+          file_name?: string
+          id?: string
+          image_path?: string | null
+          model_path?: string
+          name?: string
+          parent_id?: string | null
+          settings?: Json
+          textured?: boolean
+          user_id?: string
+        }
+        Relationships: []
+      }
       mq_jobs: {
         Row: {
           attempts: number

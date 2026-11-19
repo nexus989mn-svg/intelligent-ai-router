@@ -43,3 +43,10 @@
 - [x] Tabela de preços com direção de arte baseada nas referências de barbearia (6 composições, fontes de letreiro, ícones por serviço).
 - [x] Entregar também em PNG (WhatsApp não exibe SVG); conversão corrigida no build e testada no ambiente do servidor publicado.
 - [ ] Validar callback n8n ao vivo com uma URL de produção fornecida por um cliente.
+
+## Gerador 3D
+- [ ] ZIP com todos os formatos (trava ao compactar)
+- [ ] Modelo incompleto: mais qualidade (resolução/passos)
+- [ ] Salvar modelos gerados + aba "Modelos gerados"
+- [ ] Assistente IA (chat) para orientar/ajustar a geração (gratuito, gateway Nexus)
+- [ ] Botão de textura abaixo do modelo usando a mesma foto
