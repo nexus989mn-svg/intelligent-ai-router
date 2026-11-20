@@ -50,3 +50,9 @@
 - [ ] Salvar modelos gerados + aba "Modelos gerados"
 - [ ] Assistente IA (chat) para orientar/ajustar a geração (gratuito, gateway Nexus)
 - [ ] Botão de textura abaixo do modelo usando a mesma foto
+
+## Gerador 3D (nov/2026)
+- [ ] Recortar o objeto da foto (fundo removido) antes de gerar, para copiar fiel
+- [ ] Textura usando o recorte
+- [ ] Interface estilo Meshy: Criar / Visualizador / Modelos, abrir o visualizador ao terminar
+- [ ] Geração 3D passando pela fila de provedores (rotação entre motores gratuitos e chaves cadastradas)

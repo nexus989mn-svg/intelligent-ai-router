@@ -9,14 +9,37 @@ async function ensureAdmin(context: any) {
   if (error || !data) throw new Error("Forbidden");
 }
 
-async function hfToken(admin: any): Promise<string | null> {
-  const env = process.env.HUGGINGFACE_API_KEY || process.env.HF_TOKEN || process.env.HUGGINGFACE_TOKEN;
-  if (env) return env;
-  const { data } = await admin.from("providers").select("secret_name").or("slug.ilike.%hug%,name.ilike.%hug%").limit(1);
-  const s = data?.[0]?.secret_name as string | undefined;
-  if (!s) return null;
-  if (/^hf_[A-Za-z0-9]{20,}$/.test(s.trim())) return s.trim();
-  return process.env[s] ?? null;
+// Fila de provedores 3D: junta todas as chaves Hugging Face cadastradas em Provedores (e env), sem pagos.
+async function hfTokens(admin: any): Promise<{ label: string; tok: string | null }[]> {
+  const out: { label: string; tok: string | null }[] = [];
+  const seen = new Set<string>();
+  const add = (label: string, t?: string | null) => { const v = t?.trim(); if (v && !seen.has(v)) { seen.add(v); out.push({ label, tok: v }); } };
+  add("env", process.env.HUGGINGFACE_API_KEY || process.env.HF_TOKEN || process.env.HUGGINGFACE_TOKEN);
+  const { data } = await admin.from("providers").select("slug,secret_name,enabled").or("slug.ilike.%hug%,name.ilike.%hug%,base_url.ilike.%huggingface%");
+  for (const r of data ?? []) {
+    if (r.enabled === false) continue;
+    const s = String(r.secret_name ?? "").trim();
+    add(r.slug, /^hf_[A-Za-z0-9]{20,}$/.test(s) ? s : process.env[s]);
+  }
+  out.push({ label: "anonimo", tok: null });
+  return out;
+}
+
+// Recorta o objeto da foto (remove o fundo) num Space gratuito; o 3D copia só o objeto.
+async function cutout(bytes: Uint8Array, mime: string, tok: string | null): Promise<Uint8Array | null> {
+  const { GradioSession, pickFiles } = await import("./mesh3d/gradio.server");
+  try {
+    const g = new GradioSession("https://not-lain-background-removal.hf.space", tok);
+    await g.init();
+    const img = { ...(await g.upload(bytes, mime, "input.png")), meta: { _type: "gradio.FileData" } };
+    const out = await g.run("image", [img], 120_000);
+    const files = pickFiles(Array.isArray(out[0]) ? out[0] : out);
+    const f = files[1] ?? files[0];
+    if (!f) return null;
+    const r = await fetch(f.url ?? g.fileUrl(f.path));
+    if (!r.ok) return null;
+    return new Uint8Array(await r.arrayBuffer());
+  } catch { return null; }
 }
 
 function b64ToBytes(b64: string) {
@@ -45,11 +68,12 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { GradioSession, MESH3D_SPACES, pickFiles } = await import("./mesh3d/gradio.server");
     const { logActivity } = await import("./activity-log.server");
-    const token = await hfToken(supabaseAdmin);
+    const tokens = await hfTokens(supabaseAdmin);
     let bytes: Uint8Array;
     let mime = data.mime ?? "image/png";
     let imagePath: string | null = null;
     let baseName = data.name ?? "modelo";
+    let cutDone = false;
     if (data.fromModelId) {
       const { data: row } = await supabaseAdmin.from("mesh3d_models").select("image_path,name").eq("id", data.fromModelId).single();
       if (!row?.image_path) throw new Error("photo_not_found");
@@ -62,8 +86,14 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
     } else {
       if (!data.imageBase64) throw new Error("image_required");
       bytes = b64ToBytes(data.imageBase64);
+      if (data.removeBackground) {
+        const cut = await cutout(bytes, mime, tokens[0]?.tok ?? null);
+        if (cut) { bytes = cut; mime = "image/png"; cutDone = true; }
+      }
     }
-    const ext = mime.split("/")[1] ?? "png";
+    // A foto salva já é o recorte; o motor não precisa remover o fundo de novo.
+    const engineRemoveBg = !cutDone && data.removeBackground;
+    const ext = (mime.split("/")[1] ?? "png").replace("jpeg", "jpg");
     if (!imagePath) {
       imagePath = `photos/${crypto.randomUUID()}.${ext}`;
       const up = await supabaseAdmin.storage.from("mesh3d").upload(imagePath, bytes, { contentType: mime });
@@ -74,7 +104,10 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
         ? [{ base: MESH3D_SPACES.hunyuan21, v21: true }]
         : [{ base: MESH3D_SPACES.hunyuan21, v21: true }, { base: MESH3D_SPACES.hunyuan20, v21: false }];
     const errors: string[] = [];
-    const attempts = plan.flatMap((p) => (token ? [{ ...p, tok: token }, { ...p, tok: null }] : [{ ...p, tok: null }]));
+    // Rotação circular: cada chamada começa numa chave diferente da fila.
+    const start = Math.floor(Date.now() / 60000) % Math.max(1, tokens.length);
+    const ring = [...tokens.slice(start), ...tokens.slice(0, start)];
+    const attempts = plan.flatMap((p) => ring.map((t) => ({ ...p, tok: t.tok, label: t.label })));
     for (const p of attempts) {
       const started = Date.now();
       const model = p.v21 ? "hunyuan3d-2.1" : "hunyuan3d-2.0";
@@ -82,14 +115,16 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
         const g = new GradioSession(p.base, p.tok);
         await g.init();
         const img = { ...(await g.upload(bytes, mime, `input.${ext}`)), meta: { _type: "gradio.FileData" } };
-        const common = [img, null, null, null, null, data.steps, 5, 1234, data.octree, data.removeBackground, 8000, true];
+        const common = [img, null, null, null, null, data.steps, 5, 1234, data.octree, engineRemoveBg, 8000, true];
         const args = [p.v21 ? null : "", ...common];
         const out = await g.run(data.mode === "texture" ? "generation_all" : "shape_generation", args);
         const files = pickFiles(out);
-        const chosen = data.mode === "texture" ? files.find((f) => /textured/i.test(f.path)) ?? files[files.length - 1] : files[0];
+        // generation_all devolve [malha, malha texturizada]; a textura é sempre o segundo arquivo.
+        const chosen = data.mode === "texture" ? (files[1] ?? files.find((f) => /textur/i.test(f.path))) : files[0];
+        if (data.mode === "texture" && !chosen) throw new Error("texture_not_returned");
         if (!chosen) throw new Error("no_model_file");
         const stats = out.find((o: any) => o && typeof o === "object" && "number_of_faces" in o) ?? null;
-        await logActivity(supabaseAdmin, { queue: "midia", caller: "painel-3d", provider: "huggingface", model, success: true, latencyMs: Date.now() - started, status: data.mode });
+        await logActivity(supabaseAdmin, { queue: "midia", caller: "painel-3d", provider: `huggingface:${p.label}`, model, success: true, latencyMs: Date.now() - started, status: data.mode });
         const fileName = chosen.path.split("/").pop() ?? "model.glb";
         const fr = await fetch(g.fileUrl(chosen.path), { headers: p.tok ? { Authorization: `Bearer ${p.tok}` } : {} });
         if (!fr.ok) throw new Error(`download_${fr.status}`);
@@ -105,15 +140,16 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
         }).select("id").single();
         if (ie) throw new Error(`save_row: ${ie.message}`);
         const sig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(modelPath, 3600);
+        const isig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(imagePath, 3600);
         return {
-          ok: true as const, id: row.id, model, fileName, url: sig.data?.signedUrl ?? "",
+          ok: true as const, id: row.id, model, fileName, url: sig.data?.signedUrl ?? "", imageUrl: isig.data?.signedUrl ?? "", cut: cutDone,
           faces: stats?.number_of_faces ?? null,
           seconds: Math.round((Date.now() - started) / 1000),
         };
       } catch (e: any) {
         const msg = String(e?.message ?? e);
         errors.push(`${model}: ${msg}`);
-        await logActivity(supabaseAdmin, { queue: "midia", caller: "painel-3d", provider: "huggingface", model, success: false, latencyMs: Date.now() - started, error: msg, status: data.mode });
+        await logActivity(supabaseAdmin, { queue: "midia", caller: "painel-3d", provider: `huggingface:${p.label}`, model, success: false, latencyMs: Date.now() - started, error: msg, status: data.mode });
       }
     }
     return { ok: false as const, error: errors.join(" | ") };

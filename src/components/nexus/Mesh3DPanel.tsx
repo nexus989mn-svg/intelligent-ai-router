@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Box, Upload, Loader2, Paintbrush, Download, Package, RotateCcw, Trash2, Send, Bot, FolderOpen, SlidersHorizontal } from "lucide-react";
+import { Box, Upload, Loader2, Paintbrush, Download, Package, RotateCcw, Trash2, Send, Bot, FolderOpen, SlidersHorizontal, Eye } from "lucide-react";
 import { zipSync } from "fflate";
 import { Button } from "@/components/ui/button";
 import { mesh3dGenerate, mesh3dList, mesh3dDelete, mesh3dAssistant } from "@/lib/nexus/mesh3d.functions";
@@ -141,8 +141,10 @@ async function textureBlob(obj: any): Promise<Blob | null> {
 
 async function blobToU8(b: Blob) { return new Uint8Array(await b.arrayBuffer()); }
 
+type View = "criar" | "ver" | "modelos";
+
 export function Mesh3DPanel() {
-  const [tab, setTab] = useState<"gerar" | "modelos">("gerar");
+  const [tab, setTab] = useState<View>("criar");
   const [model, setModel] = useState<Model | null>(null);
   return (
     <div className="space-y-4">
@@ -150,11 +152,15 @@ export function Mesh3DPanel() {
         <h2 className="flex items-center gap-2 font-display text-xl font-semibold"><Box className="h-5 w-5 text-primary" /> Gerador 3D</h2>
         <p className="text-sm text-muted-foreground">Foto → modelo 3D → textura da mesma foto. Gratuito (Hunyuan3D via Hugging Face). Tudo fica salvo em "Modelos gerados".</p>
       </div>
-      <div className="flex gap-2">
-        <Button size="sm" variant={tab === "gerar" ? "default" : "outline"} onClick={() => setTab("gerar")}><Box className="h-4 w-4" /> Gerar</Button>
-        <Button size="sm" variant={tab === "modelos" ? "default" : "outline"} onClick={() => setTab("modelos")}><FolderOpen className="h-4 w-4" /> Modelos gerados</Button>
+      <div className="sticky top-0 z-10 grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1">
+        {([["criar", "Criar", Box], ["ver", "Visualizador", Eye], ["modelos", "Modelos", FolderOpen]] as const).map(([id, label, Icon]) => (
+          <button key={id} type="button" onClick={() => setTab(id)} className={`flex flex-col items-center gap-0.5 rounded-lg py-2 text-xs ${tab === id ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}>
+            <Icon className="h-4 w-4" />{label}
+          </button>
+        ))}
       </div>
-      {tab === "gerar" ? <Generator model={model} setModel={setModel} /> : <SavedModels onOpen={(m) => { setModel(m); setTab("gerar"); }} />}
+      <Generator model={model} setModel={setModel} view={tab} setView={setTab} />
+      {tab === "modelos" && <SavedModels onOpen={(m) => { setModel(m); setTab("ver"); }} />}
     </div>
   );
 }
@@ -180,7 +186,7 @@ function SavedModels({ onOpen }: { onOpen: (m: Model) => void }) {
             <Button size="sm" disabled={opening === r.id} onClick={async () => {
               setOpening(r.id);
               try {
-                const res = await fetch(r.url); if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await fetch(r.url); if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 onOpen({ id: r.id, bytes: new Uint8Array(await res.arrayBuffer()), name: r.file_name, textured: r.textured, info: `${r.engine} · ${r.faces ?? "?"} faces` });
               } catch (e: any) { toast.error(`Não abriu: ${e.message}`); } finally { setOpening(null); }
             }}>{opening === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />} Abrir</Button>
@@ -192,7 +198,7 @@ function SavedModels({ onOpen }: { onOpen: (m: Model) => void }) {
   );
 }
 
-function Generator({ model, setModel }: { model: Model | null; setModel: (m: Model | null) => void }) {
+function Generator({ model, setModel, view, setView }: { model: Model | null; setModel: (m: Model | null) => void; view: View; setView: (v: View) => void }) {
   const gen = useServerFn(mesh3dGenerate);
   const ask = useServerFn(mesh3dAssistant);
   const qc = useQueryClient();
@@ -217,7 +223,7 @@ function Generator({ model, setModel }: { model: Model | null; setModel: (m: Mod
   }, [stage]);
 
   useEffect(() => {
-    if (!model || !mount.current) return;
+    if (!model || !mount.current || view !== "ver") return;
     let disposed = false;
     let cleanup = () => {};
     (async () => {
@@ -252,7 +258,7 @@ function Generator({ model, setModel }: { model: Model | null; setModel: (m: Mod
       cleanup = () => { cancelAnimationFrame(raf); window.removeEventListener("resize", onResize); ctl.dispose(); renderer.dispose(); };
     })().catch((e) => toast.error(`Falha ao abrir o modelo: ${e?.message ?? e}`));
     return () => { disposed = true; cleanup(); };
-  }, [model]);
+  }, [model, view]);
 
   function pick(f: File | undefined) {
     if (!f) return;
@@ -266,6 +272,7 @@ function Generator({ model, setModel }: { model: Model | null; setModel: (m: Mod
     if (mode === "shape" && !file) return toast.error("Envie uma foto primeiro.");
     if (mode === "texture" && !model?.id) return toast.error("Gere o modelo primeiro.");
     setStage(mode);
+    setView("ver");
     try {
       const payload: any = { mode, steps: s.steps, octree: s.octree, removeBackground: s.removeBackground };
       if (mode === "texture") payload.fromModelId = model!.id;
@@ -276,6 +283,7 @@ function Generator({ model, setModel }: { model: Model | null; setModel: (m: Mod
       }
       const r = await gen({ data: payload });
       if (!r.ok) throw new Error(r.error);
+      if (r.imageUrl) setPreview(r.imageUrl);
       const res = await fetch(r.url);
       if (!res.ok) throw new Error(`download ${res.status}`);
       setModel({ id: r.id, bytes: new Uint8Array(await res.arrayBuffer()), name: r.fileName, textured: mode === "texture", info: `${r.model} · ${r.faces?.toLocaleString("pt-BR") ?? "?"} faces · ${r.seconds}s` });
@@ -343,8 +351,8 @@ function Generator({ model, setModel }: { model: Model | null; setModel: (m: Mod
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
-      <div className="space-y-3">
+    <div className={view === "modelos" ? "hidden" : "space-y-4"}>
+      <div className={view === "criar" ? "space-y-3" : "hidden"}>
         <div className="space-y-3 rounded-xl border border-border bg-card p-4">
           <label className="flex aspect-square cursor-pointer flex-col items-center justify-center overflow-hidden rounded-lg border-2 border-dashed border-border bg-muted/30 text-sm text-muted-foreground hover:border-primary">
             {preview ? <img src={preview} alt="Foto enviada" className="h-full w-full object-contain" /> : (<><Upload className="mb-2 h-6 w-6" />Toque para enviar a foto</>)}
@@ -362,7 +370,7 @@ function Generator({ model, setModel }: { model: Model | null; setModel: (m: Mod
               <label className="flex items-center justify-between gap-2">Resolução da malha
                 <select value={settings.octree} onChange={(e) => setSettings({ ...settings, octree: Number(e.target.value) })} className="rounded border border-border bg-background px-1">
                   <option value={196}>Rápida (196)</option><option value={256}>Média (256)</option><option value={384}>Completa (384)</option></select></label>
-              <label className="flex items-center justify-between gap-2">Remover fundo da foto
+              <label className="flex items-center justify-between gap-2">Recortar o objeto (tirar o fundo)
                 <input type="checkbox" checked={settings.removeBackground} onChange={(e) => setSettings({ ...settings, removeBackground: e.target.checked })} /></label>
             </div>
           </details>
@@ -391,9 +399,17 @@ function Generator({ model, setModel }: { model: Model | null; setModel: (m: Mod
         </div>
       </div>
 
-      <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-        <div ref={mount} className="relative h-[420px] w-full overflow-hidden rounded-lg bg-muted/30">
-          {!model && <div className="flex h-full items-center justify-center text-sm text-muted-foreground">O modelo aparece aqui (arraste para girar)</div>}
+      <div className={view === "ver" ? "space-y-3 rounded-xl border border-border bg-card p-3" : "hidden"}>
+        <div className="relative h-[62vh] min-h-[360px] w-full overflow-hidden rounded-lg bg-muted/30">
+          <div ref={mount} className="absolute inset-0" />
+          {stage !== "idle" && (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background/80 text-sm">
+              {preview && <img src={preview} alt="Objeto recortado" className="h-40 w-40 object-contain" />}
+              <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              <p>{stage === "shape" ? "Recortando o objeto e gerando a malha" : "Pintando a textura da foto"} · {elapsed}s</p>
+            </div>
+          )}
+          {!model && stage === "idle" && <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">Nenhum modelo aberto. Crie um na aba Criar ou abra um em Modelos.</div>}
         </div>
         {model && (
           <>
