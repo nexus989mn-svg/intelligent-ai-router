@@ -99,18 +99,23 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
       const up = await supabaseAdmin.storage.from("mesh3d").upload(imagePath, bytes, { contentType: mime });
       if (up.error) throw new Error(`save_photo: ${up.error.message}`);
     }
-    const plan =
-      data.mode === "texture"
-        ? [{ base: MESH3D_SPACES.hunyuan21, v21: true }]
-        : [{ base: MESH3D_SPACES.hunyuan21, v21: true }, { base: MESH3D_SPACES.hunyuan20, v21: false }];
+    // Fila 3D gratuita: todos os motores Hunyuan3D × todas as chaves HF cadastradas em Provedores,
+    // com rotação circular (cada chamada começa num motor/chave diferente) e failover automático.
+    const engines = [
+      { base: MESH3D_SPACES.hunyuan21, v21: true, model: "hunyuan3d-2.1" },
+      { base: MESH3D_SPACES.hunyuan20, v21: false, model: "hunyuan3d-2.0" },
+      { base: MESH3D_SPACES.hunyuan2mini, v21: false, model: "hunyuan3d-2mini-turbo" },
+    ];
     const errors: string[] = [];
-    // Rotação circular: cada chamada começa numa chave diferente da fila.
-    const start = Math.floor(Date.now() / 60000) % Math.max(1, tokens.length);
-    const ring = [...tokens.slice(start), ...tokens.slice(0, start)];
-    const attempts = plan.flatMap((p) => ring.map((t) => ({ ...p, tok: t.tok, label: t.label })));
+    const slot = Math.floor(Date.now() / 60000);
+    const rot = <T,>(a: T[], n: number) => { const k = n % Math.max(1, a.length); return [...a.slice(k), ...a.slice(0, k)]; };
+    // Textura: 2.1 é o motor mais fiel; mantém-no primeiro e usa os outros como reserva.
+    const engRing = data.mode === "texture" ? engines : rot(engines, slot);
+    const keyRing = rot(tokens, slot);
+    const attempts = engRing.flatMap((e) => keyRing.map((t) => ({ ...e, tok: t.tok, label: t.label })));
     for (const p of attempts) {
       const started = Date.now();
-      const model = p.v21 ? "hunyuan3d-2.1" : "hunyuan3d-2.0";
+      const model = p.model;
       try {
         const g = new GradioSession(p.base, p.tok);
         await g.init();

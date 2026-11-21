@@ -5,6 +5,7 @@ export type GradioFile = { path: string; url?: string; orig_name?: string };
 export const MESH3D_SPACES = {
   hunyuan21: "https://tencent-hunyuan3d-2-1.hf.space",
   hunyuan20: "https://tencent-hunyuan3d-2.hf.space",
+  hunyuan2mini: "https://tencent-hunyuan3d-2mini-turbo.hf.space",
 } as const;
 
 export const ALLOWED_FILE_HOSTS = Object.values(MESH3D_SPACES).map((u) => new URL(u).host);
