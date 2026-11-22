@@ -17,29 +17,12 @@ async function hfTokens(admin: any): Promise<{ label: string; tok: string | null
   add("env", process.env.HUGGINGFACE_API_KEY || process.env.HF_TOKEN || process.env.HUGGINGFACE_TOKEN);
   const { data } = await admin.from("providers").select("slug,secret_name,enabled").or("slug.ilike.%hug%,name.ilike.%hug%,base_url.ilike.%huggingface%");
   for (const r of data ?? []) {
-    if (r.enabled === false) continue;
+    // Chaves desativadas também entram: o failover descarta sozinho as que falharem.
     const s = String(r.secret_name ?? "").trim();
     add(r.slug, /^hf_[A-Za-z0-9]{20,}$/.test(s) ? s : process.env[s]);
   }
   out.push({ label: "anonimo", tok: null });
   return out;
-}
-
-// Recorta o objeto da foto (remove o fundo) num Space gratuito; o 3D copia só o objeto.
-async function cutout(bytes: Uint8Array, mime: string, tok: string | null): Promise<Uint8Array | null> {
-  const { GradioSession, pickFiles } = await import("./mesh3d/gradio.server");
-  try {
-    const g = new GradioSession("https://not-lain-background-removal.hf.space", tok);
-    await g.init();
-    const img = { ...(await g.upload(bytes, mime, "input.png")), meta: { _type: "gradio.FileData" } };
-    const out = await g.run("image", [img], 120_000);
-    const files = pickFiles(Array.isArray(out[0]) ? out[0] : out);
-    const f = files[1] ?? files[0];
-    if (!f) return null;
-    const r = await fetch(f.url ?? g.fileUrl(f.path));
-    if (!r.ok) return null;
-    return new Uint8Array(await r.arrayBuffer());
-  } catch { return null; }
 }
 
 function b64ToBytes(b64: string) {
@@ -73,7 +56,6 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
     let mime = data.mime ?? "image/png";
     let imagePath: string | null = null;
     let baseName = data.name ?? "modelo";
-    let cutDone = false;
     if (data.fromModelId) {
       const { data: row } = await supabaseAdmin.from("mesh3d_models").select("image_path,name").eq("id", data.fromModelId).single();
       if (!row?.image_path) throw new Error("photo_not_found");
@@ -86,13 +68,10 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
     } else {
       if (!data.imageBase64) throw new Error("image_required");
       bytes = b64ToBytes(data.imageBase64);
-      if (data.removeBackground) {
-        const cut = await cutout(bytes, mime, tokens[0]?.tok ?? null);
-        if (cut) { bytes = cut; mime = "image/png"; cutDone = true; }
-      }
     }
-    // A foto salva já é o recorte; o motor não precisa remover o fundo de novo.
-    const engineRemoveBg = !cutDone && data.removeBackground;
+    // A foto original é salva e enviada inteira; o próprio motor separa o objeto internamente
+    // (nenhum recorte é exibido ao usuário nem usado como textura).
+    const engineRemoveBg = data.removeBackground;
     const ext = (mime.split("/")[1] ?? "png").replace("jpeg", "jpg");
     if (!imagePath) {
       imagePath = `photos/${crypto.randomUUID()}.${ext}`;
@@ -147,7 +126,7 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
         const sig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(modelPath, 3600);
         const isig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(imagePath, 3600);
         return {
-          ok: true as const, id: row.id, model, fileName, url: sig.data?.signedUrl ?? "", imageUrl: isig.data?.signedUrl ?? "", cut: cutDone,
+          ok: true as const, id: row.id, model, fileName, url: sig.data?.signedUrl ?? "", imageUrl: isig.data?.signedUrl ?? "",
           faces: stats?.number_of_faces ?? null,
           seconds: Math.round((Date.now() - started) / 1000),
         };

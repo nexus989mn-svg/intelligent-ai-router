@@ -44,6 +44,52 @@ function downloadBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
+const FACE_BUDGET = 180_000;
+
+// Deixa malhas enormes (1M+ faces) leves para abrir no celular sem travar.
+async function lighten(obj: any): Promise<{ before: number; after: number }> {
+  const THREE = await import("three");
+  const { MeshoptSimplifier } = await import("meshoptimizer");
+  await MeshoptSimplifier.ready;
+  const meshes: any[] = [];
+  obj.traverse((c: any) => { if (c.isMesh && c.geometry?.attributes?.position) meshes.push(c); });
+  const faces = (g: any) => (g.index ? g.index.count : g.attributes.position.count) / 3;
+  const before = meshes.reduce((n, m) => n + faces(m.geometry), 0);
+  if (before <= FACE_BUDGET) return { before, after: before };
+  let after = 0;
+  for (const m of meshes) {
+    const g = m.geometry;
+    const pos = g.attributes.position;
+    const positions = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) { positions[i * 3] = pos.getX(i); positions[i * 3 + 1] = pos.getY(i); positions[i * 3 + 2] = pos.getZ(i); }
+    const textured = !!(m.material?.map && g.attributes.uv);
+    let indices: Uint32Array;
+    if (g.index) indices = new Uint32Array(g.index.array);
+    else if (textured) indices = Uint32Array.from({ length: pos.count }, (_, i) => i);
+    else indices = MeshoptSimplifier.generatePositionRemap(positions, 3);
+    const target = Math.max(300, Math.floor((faces(g) / before) * FACE_BUDGET) * 3);
+    // Com textura, preserva as costuras do mapa (LockBorder) para a imagem não escorregar.
+    const [simp] = MeshoptSimplifier.simplify(indices, positions, 3, target, 0.02, textured ? ["LockBorder"] : []);
+    const map = new Int32Array(pos.count).fill(-1);
+    let n = 0;
+    for (let i = 0; i < simp.length; i++) { const v = simp[i]!; if (map[v] === -1) map[v] = n++; }
+    const ng = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries<any>(g.attributes)) {
+      const size = attr.itemSize, out = new Float32Array(n * size);
+      for (let v = 0; v < pos.count; v++) { const k = map[v]!; if (k < 0) continue; for (let c = 0; c < size; c++) out[k * size + c] = attr.getComponent(v, c); }
+      ng.setAttribute(name, new THREE.BufferAttribute(out, size, attr.normalized));
+    }
+    const idx = new Uint32Array(simp.length);
+    for (let i = 0; i < simp.length; i++) idx[i] = map[simp[i]!]!;
+    ng.setIndex(new THREE.BufferAttribute(idx, 1));
+    ng.computeVertexNormals();
+    g.dispose();
+    m.geometry = ng;
+    after += idx.length / 3;
+  }
+  return { before, after };
+}
+
 async function loadObject(model: Model) {
   const THREE = await import("three");
   const blob = new Blob([model.bytes as Uint8Array<ArrayBuffer>]);
@@ -187,7 +233,7 @@ function SavedModels({ onOpen }: { onOpen: (m: Model) => void }) {
               setOpening(r.id);
               try {
       const res = await fetch(r.url); if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                onOpen({ id: r.id, bytes: new Uint8Array(await res.arrayBuffer()), name: r.file_name, textured: r.textured, info: `${r.engine} · ${r.faces ?? "?"} faces` });
+                onOpen({ id: r.id, bytes: new Uint8Array(await res.arrayBuffer()), name: r.file_name, textured: r.textured, info: `${r.engine} · ${r.faces?.toLocaleString("pt-BR") ?? "?"} faces` });
               } catch (e: any) { toast.error(`Não abriu: ${e.message}`); } finally { setOpening(null); }
             }}>{opening === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />} Abrir</Button>
             <Button size="sm" variant="ghost" aria-label="Apagar modelo" onClick={async () => { await del({ data: { id: r.id } }); qc.invalidateQueries({ queryKey: ["mesh3d-list"] }); }}><Trash2 className="h-4 w-4" /></Button>
@@ -212,6 +258,8 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
   const [chat, setChat] = useState<{ role: "user" | "assistant"; content: string }[]>([]);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [lightInfo, setLightInfo] = useState<string | null>(null);
   const mount = useRef<HTMLDivElement>(null);
   const objRef = useRef<any>(null);
 
@@ -229,7 +277,15 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
     (async () => {
       const THREE = await import("three");
       const { OrbitControls } = await import("three/examples/jsm/controls/OrbitControls.js");
+      setOpening("Abrindo o modelo…");
       const obj = await loadObject(model);
+      if (disposed) return;
+      setOpening("Deixando o modelo leve para o celular…");
+      await new Promise((r) => setTimeout(r, 30));
+      const lw = await lighten(obj);
+      setOpening(null);
+      if (lw.after < lw.before) setLightInfo(`${lw.before.toLocaleString("pt-BR")} → ${lw.after.toLocaleString("pt-BR")} faces (versão leve)`);
+      else setLightInfo(null);
       if (disposed || !mount.current) return;
       objRef.current = obj;
       const el = mount.current;
@@ -256,7 +312,7 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
       const onResize = () => { const W = el.clientWidth, H = el.clientHeight; renderer.setSize(W, H); cam.aspect = W / H; cam.updateProjectionMatrix(); };
       window.addEventListener("resize", onResize);
       cleanup = () => { cancelAnimationFrame(raf); window.removeEventListener("resize", onResize); ctl.dispose(); renderer.dispose(); };
-    })().catch((e) => toast.error(`Falha ao abrir o modelo: ${e?.message ?? e}`));
+    })().catch((e) => { setOpening(null); toast.error(`Falha ao abrir o modelo: ${e?.message ?? e}`); });
     return () => { disposed = true; cleanup(); };
   }, [model, view]);
 
@@ -283,7 +339,6 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
       }
       const r = await gen({ data: payload });
       if (!r.ok) throw new Error(r.error);
-      if (r.imageUrl) setPreview(r.imageUrl);
       const res = await fetch(r.url);
       if (!res.ok) throw new Error(`download ${res.status}`);
       setModel({ id: r.id, bytes: new Uint8Array(await res.arrayBuffer()), name: r.fileName, textured: mode === "texture", info: `${r.model} · ${r.faces?.toLocaleString("pt-BR") ?? "?"} faces · ${r.seconds}s` });
@@ -370,7 +425,7 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
               <label className="flex items-center justify-between gap-2">Resolução da malha
                 <select value={settings.octree} onChange={(e) => setSettings({ ...settings, octree: Number(e.target.value) })} className="rounded border border-border bg-background px-1">
                   <option value={196}>Rápida (196)</option><option value={256}>Média (256)</option><option value={384}>Completa (384)</option></select></label>
-              <label className="flex items-center justify-between gap-2">Recortar o objeto (tirar o fundo)
+              <label className="flex items-center justify-between gap-2">Ignorar o fundo da foto (feito pelo motor)
                 <input type="checkbox" checked={settings.removeBackground} onChange={(e) => setSettings({ ...settings, removeBackground: e.target.checked })} /></label>
             </div>
           </details>
@@ -404,16 +459,21 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
           <div ref={mount} className="absolute inset-0" />
           {stage !== "idle" && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background/80 text-sm">
-              {preview && <img src={preview} alt="Objeto recortado" className="h-40 w-40 object-contain" />}
+              {preview && <img src={preview} alt="Foto enviada" className="h-40 w-40 rounded-md object-contain" />}
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
-              <p>{stage === "shape" ? "Recortando o objeto e gerando a malha" : "Pintando a textura da foto"} · {elapsed}s</p>
+              <p>{stage === "shape" ? "Gerando o modelo 3D da foto" : "Pintando a textura da foto"} · {elapsed}s</p>
+            </div>
+          )}
+          {opening && stage === "idle" && (
+            <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background/80 text-sm">
+              <Loader2 className="h-6 w-6 animate-spin text-primary" /><p>{opening}</p>
             </div>
           )}
           {!model && stage === "idle" && <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">Nenhum modelo aberto. Crie um na aba Criar ou abra um em Modelos.</div>}
         </div>
         {model && (
           <>
-            <p className="text-xs text-muted-foreground">{model.textured ? "Com textura" : "Sem textura"} · {model.info}</p>
+            <p className="text-xs text-muted-foreground">{model.textured ? "Com textura" : "Sem textura"} · {model.info}{lightInfo ? ` · ${lightInfo}` : ""}</p>
             {!model.textured && model.id && (
               <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/40 bg-primary/10 p-3">
                 {preview && <img src={preview} alt="Foto usada" className="h-12 w-12 rounded object-cover" />}
