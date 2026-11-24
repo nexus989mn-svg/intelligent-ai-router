@@ -49,7 +49,7 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { GradioSession, MESH3D_SPACES, pickFiles } = await import("./mesh3d/gradio.server");
+    const { GradioSession, MESH3D_SPACES, pickFiles, runTrellis2 } = await import("./mesh3d/gradio.server");
     const { logActivity } = await import("./activity-log.server");
     const tokens = await hfTokens(supabaseAdmin);
     let bytes: Uint8Array;
@@ -80,17 +80,20 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
     }
     // Fila 3D gratuita: todos os motores Hunyuan3D × todas as chaves HF cadastradas em Provedores,
     // com rotação circular (cada chamada começa num motor/chave diferente) e failover automático.
-    const engines = [
-      { base: MESH3D_SPACES.hunyuan21, v21: true, model: "hunyuan3d-2.1" },
-      { base: MESH3D_SPACES.hunyuan20, v21: false, model: "hunyuan3d-2.0" },
-      { base: MESH3D_SPACES.hunyuan2mini, v21: false, model: "hunyuan3d-2mini-turbo" },
+    // TRELLIS.2 vem primeiro: gera geometria + textura da foto num passo só (como o Meshy).
+    // Hunyuan3D fica de reserva; no modo "shape" a reserva entrega ao menos a malha, nunca volta vazio.
+    const trellis = { base: MESH3D_SPACES.trellis2, v21: false, model: "trellis-2", trellis: true };
+    const hunyuan = [
+      { base: MESH3D_SPACES.hunyuan21, v21: true, model: "hunyuan3d-2.1", trellis: false },
+      { base: MESH3D_SPACES.hunyuan20, v21: false, model: "hunyuan3d-2.0", trellis: false },
+      { base: MESH3D_SPACES.hunyuan2mini, v21: false, model: "hunyuan3d-2mini-turbo", trellis: false },
     ];
     const errors: string[] = [];
     const slot = Math.floor(Date.now() / 60000);
     const rot = <T,>(a: T[], n: number) => { const k = n % Math.max(1, a.length); return [...a.slice(k), ...a.slice(0, k)]; };
     // Textura: 2.1 é o motor mais fiel; mantém-no primeiro e usa os outros como reserva.
-    const engRing = data.mode === "texture" ? engines : rot(engines, slot);
     const keyRing = rot(tokens, slot);
+    const engRing = data.mode === "texture" ? [trellis, hunyuan[0]!] : [trellis, ...rot(hunyuan, slot)];
     const attempts = engRing.flatMap((e) => keyRing.map((t) => ({ ...e, tok: t.tok, label: t.label })));
     for (const p of attempts) {
       const started = Date.now();
@@ -99,15 +102,25 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
         const g = new GradioSession(p.base, p.tok);
         await g.init();
         const img = { ...(await g.upload(bytes, mime, `input.${ext}`)), meta: { _type: "gradio.FileData" } };
-        const common = [img, null, null, null, null, data.steps, 5, 1234, data.octree, engineRemoveBg, 8000, true];
-        const args = [p.v21 ? null : "", ...common];
-        const out = await g.run(data.mode === "texture" ? "generation_all" : "shape_generation", args);
-        const files = pickFiles(out);
-        // generation_all devolve [malha, malha texturizada]; a textura é sempre o segundo arquivo.
-        const chosen = data.mode === "texture" ? (files[1] ?? files.find((f) => /textur/i.test(f.path))) : files[0];
-        if (data.mode === "texture" && !chosen) throw new Error("texture_not_returned");
+        let chosen: { path: string } | undefined;
+        let stats: any = null;
+        let textured = data.mode === "texture";
+        if (p.trellis) {
+          const res = data.octree >= 384 ? "1536" : data.octree >= 256 ? "1024" : "512";
+          const files = await runTrellis2(g, img, { resolution: res, steps: Math.min(50, Math.max(8, Math.round(data.steps / 3))), faces: 200_000, texture: 2048 });
+          chosen = files.find((f) => /\.glb$/i.test(f.path)) ?? files[0];
+          textured = true;
+        } else {
+          const common = [img, null, null, null, null, data.steps, 5, 1234, data.octree, engineRemoveBg, 8000, true];
+          const args = [p.v21 ? null : "", ...common];
+          const out = await g.run(data.mode === "texture" ? "generation_all" : "shape_generation", args);
+          const files = pickFiles(out);
+          // generation_all devolve [malha, malha texturizada]; a textura é sempre o segundo arquivo.
+          chosen = data.mode === "texture" ? (files[1] ?? files.find((f) => /textur/i.test(f.path))) : files[0];
+          if (data.mode === "texture" && !chosen) throw new Error("texture_not_returned");
+          stats = out.find((o: any) => o && typeof o === "object" && "number_of_faces" in o) ?? null;
+        }
         if (!chosen) throw new Error("no_model_file");
-        const stats = out.find((o: any) => o && typeof o === "object" && "number_of_faces" in o) ?? null;
         await logActivity(supabaseAdmin, { queue: "midia", caller: "painel-3d", provider: `huggingface:${p.label}`, model, success: true, latencyMs: Date.now() - started, status: data.mode });
         const fileName = chosen.path.split("/").pop() ?? "model.glb";
         const fr = await fetch(g.fileUrl(chosen.path), { headers: p.tok ? { Authorization: `Bearer ${p.tok}` } : {} });
@@ -118,7 +131,7 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
         if (su.error) throw new Error(`save_model: ${su.error.message}`);
         const { data: row, error: ie } = await supabaseAdmin.from("mesh3d_models").insert({
           user_id: context.userId, name: data.mode === "texture" ? `${baseName} (textura)` : baseName,
-          textured: data.mode === "texture", engine: model, faces: stats?.number_of_faces ?? null,
+          textured, engine: model, faces: stats?.number_of_faces ?? null,
           settings: { steps: data.steps, octree: data.octree, removeBackground: data.removeBackground },
           model_path: modelPath, file_name: fileName, image_path: imagePath, parent_id: data.fromModelId ?? null,
         }).select("id").single();
@@ -126,7 +139,7 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
         const sig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(modelPath, 3600);
         const isig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(imagePath, 3600);
         return {
-          ok: true as const, id: row.id, model, fileName, url: sig.data?.signedUrl ?? "", imageUrl: isig.data?.signedUrl ?? "",
+          ok: true as const, id: row.id, model, fileName, textured, url: sig.data?.signedUrl ?? "", imageUrl: isig.data?.signedUrl ?? "",
           faces: stats?.number_of_faces ?? null,
           seconds: Math.round((Date.now() - started) / 1000),
         };

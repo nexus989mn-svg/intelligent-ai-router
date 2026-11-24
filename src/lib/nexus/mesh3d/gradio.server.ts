@@ -3,6 +3,7 @@
 export type GradioFile = { path: string; url?: string; orig_name?: string };
 
 export const MESH3D_SPACES = {
+  trellis2: "https://microsoft-trellis-2.hf.space",
   hunyuan21: "https://tencent-hunyuan3d-2-1.hf.space",
   hunyuan20: "https://tencent-hunyuan3d-2.hf.space",
   hunyuan2mini: "https://tencent-hunyuan3d-2mini-turbo.hf.space",
@@ -93,4 +94,16 @@ export function pickFiles(out: any[]): GradioFile[] {
   return out
     .map((o) => (o && typeof o === "object" ? (o.value ?? o) : null))
     .filter((v) => v && typeof v.path === "string") as GradioFile[];
+}
+
+// TRELLIS.2 (Microsoft, gratuito): foto → modelo 3D já texturizado num passo só (estilo Meshy).
+// Tudo roda na mesma sessão: o estado gerado em image_to_3d fica no servidor do Space e é usado por extract_glb.
+export async function runTrellis2(g: GradioSession, img: unknown, opts: { resolution: "512" | "1024" | "1536"; steps: number; faces: number; texture: number }) {
+  try { await g.run("start_session", [], 30_000); } catch { /* opcional */ }
+  const pre = await g.run("preprocess_image", [img], 90_000);
+  const clean = pre[0] ?? img;
+  const st = opts.steps;
+  await g.run("image_to_3d", [clean, 0, opts.resolution, 7.5, 0.7, st, 5.0, 7.5, 0.5, st, 3.0, 1.0, 0.0, st, 3.0], 280_000);
+  const out = await g.run("extract_glb", [null, opts.faces, opts.texture], 240_000);
+  return pickFiles(out);
 }

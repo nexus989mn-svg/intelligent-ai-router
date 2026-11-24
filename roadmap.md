@@ -55,4 +55,6 @@
 - [ ] Recortar o objeto da foto (fundo removido) antes de gerar, para copiar fiel
 - [ ] Textura usando o recorte
 - [ ] Interface estilo Meshy: Criar / Visualizador / Modelos, abrir o visualizador ao terminar
-- [ ] Geração 3D passando pela fila de provedores (rotação entre motores gratuitos e chaves cadastradas)
+- [x] Geração 3D passando pela fila de provedores (rotação entre motores gratuitos e chaves cadastradas)
+- [x] TRELLIS.2 como motor principal: modelo já sai com textura num passo só (testado com a foto do livro, 101 s)
+- [x] Reserva Hunyuan3D entrega ao menos a malha

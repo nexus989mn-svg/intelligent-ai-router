@@ -196,7 +196,7 @@ export function Mesh3DPanel() {
     <div className="space-y-4">
       <div>
         <h2 className="flex items-center gap-2 font-display text-xl font-semibold"><Box className="h-5 w-5 text-primary" /> Gerador 3D</h2>
-        <p className="text-sm text-muted-foreground">Foto → modelo 3D → textura da mesma foto. Gratuito (Hunyuan3D via Hugging Face). Tudo fica salvo em "Modelos gerados".</p>
+        <p className="text-sm text-muted-foreground">Foto → modelo 3D → textura da mesma foto. Gratuito (TRELLIS.2 + Hunyuan3D via Hugging Face). Tudo fica salvo em "Modelos gerados".</p>
       </div>
       <div className="sticky top-0 z-10 grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1">
         {([["criar", "Criar", Box], ["ver", "Visualizador", Eye], ["modelos", "Modelos", FolderOpen]] as const).map(([id, label, Icon]) => (
@@ -303,7 +303,7 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
       obj.position.sub(box.getCenter(new THREE.Vector3()));
       scene.add(obj);
       const cam = new THREE.PerspectiveCamera(40, w / h, size / 100, size * 100);
-      cam.position.set(0, size * 0.25, size * 1.2);
+      cam.position.set(0, size * 0.3, size * 1.6);
       const ctl = new OrbitControls(cam, renderer.domElement);
       ctl.enableDamping = true; ctl.autoRotate = true; ctl.autoRotateSpeed = 1.2;
       let raf = 0;
@@ -341,9 +341,9 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
       if (!r.ok) throw new Error(r.error);
       const res = await fetch(r.url);
       if (!res.ok) throw new Error(`download ${res.status}`);
-      setModel({ id: r.id, bytes: new Uint8Array(await res.arrayBuffer()), name: r.fileName, textured: mode === "texture", info: `${r.model} · ${r.faces?.toLocaleString("pt-BR") ?? "?"} faces · ${r.seconds}s` });
+      setModel({ id: r.id, bytes: new Uint8Array(await res.arrayBuffer()), name: r.fileName, textured: r.textured, info: `${r.model} · ${r.faces?.toLocaleString("pt-BR") ?? "?"} faces · ${r.seconds}s` });
       qc.invalidateQueries({ queryKey: ["mesh3d-list"] });
-      toast.success(mode === "shape" ? "Modelo 3D gerado e salvo." : "Textura aplicada e salva.");
+      toast.success(r.textured ? "Modelo 3D com textura gerado e salvo." : "Modelo 3D gerado e salvo (sem textura — toque em Aplicar textura).");
     } catch (e: any) {
       const m = String(e?.message ?? e);
       const wait = m.match(/Try again in ([\d:]+)/)?.[1];
@@ -416,7 +416,7 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
           <Button className="w-full" disabled={!file || stage !== "idle"} onClick={() => run("shape")}>
             {stage === "shape" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Box className="h-4 w-4" />} Gerar modelo 3D
           </Button>
-          {stage !== "idle" && <p className="text-xs text-muted-foreground">{stage === "shape" ? "Gerando a malha (≈30–90 s)" : "Aplicando a textura da foto (≈1–3 min)"} · {elapsed}s</p>}
+          {stage !== "idle" && <p className="text-xs text-muted-foreground">{stage === "shape" ? "Gerando o modelo 3D com textura (≈1–3 min)" : "Aplicando a textura da foto (≈1–3 min)"} · {elapsed}s</p>}
           <details className="text-xs">
             <summary className="flex cursor-pointer items-center gap-1 text-muted-foreground"><SlidersHorizontal className="h-3 w-3" /> Qualidade</summary>
             <div className="mt-2 space-y-2">
