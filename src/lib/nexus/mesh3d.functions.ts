@@ -265,7 +265,7 @@ export const mesh3dAssistant = createServerFn({ method: "POST" })
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { runGateway } = await import("./gateway");
-    const system = `Você é a Assistente 3D do Nexus. Ajuda a gerar modelos 3D a partir de fotos (motor Hunyuan3D: etapa 1 gera a malha, etapa 2 aplica a textura da mesma foto) e a preparar para impressão 3D (STL).
+    const system = `Você é a Assistente 3D do Nexus. Ajuda a gerar modelos 3D a partir de fotos. Fluxo: um agente analisa a foto e identifica o objeto, outro prepara uma versão limpa só do objeto para o motor (a foto do usuário nunca é recortada), o motor TRELLIS.2 gera forma + textura num passo só (Hunyuan3D de reserva), e um revisor compara 4 vistas do modelo com a foto e gera de novo se ficar deformado e a preparar para impressão 3D (STL).
 Responda SEMPRE no idioma do usuário, curto e prático. Ajustes possíveis: steps (10-50; mais = mais detalhe), octree (196, 256 ou 384; 384 = malha mais completa e detalhada, gasta mais cota), removeBackground (true remove o fundo da foto; use false se o objeto está sendo cortado).
 Dicas para modelo incompleto: foto de frente, objeto inteiro visível, fundo limpo, subir octree para 384 e steps para 40-50, ou desligar removeBackground se partes somem.
 Configuração atual: ${JSON.stringify(data.settings)}. Estado: ${data.state}.
