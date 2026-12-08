@@ -39,6 +39,10 @@ export class GradioSession {
     return { path };
   }
 
+  has(apiName: string) {
+    return this.index.has(apiName);
+  }
+
   fileUrl(path: string) {
     return `${this.base}${this.prefix}/file=${path}`;
   }
@@ -104,6 +108,13 @@ export async function runTrellis2(g: GradioSession, img: unknown, opts: { seed?:
   const pre = await g.run("preprocess_image", [img], 90_000);
   const clean = pre[0] ?? img;
   const st = opts.steps;
+  // Versão atual do Space: uma única chamada gera e já devolve o GLB texturizado.
+  if (g.has("generate_glb") && !g.has("image_to_3d")) {
+    const faces = Math.min(500_000, Math.max(100_000, Math.round(opts.faces)));
+    const tex = Math.min(4096, Math.max(1024, Math.round(opts.texture)));
+    const out = await g.run("generate_glb", [clean, opts.seed ?? 0, opts.resolution, 7.5, 0.7, st, 5.0, 7.5, 0.5, st, 3.0, 1.0, 0.0, st, 3.0, faces, tex], 300_000);
+    return pickFiles(out);
+  }
   await g.run("image_to_3d", [clean, opts.seed ?? 0, opts.resolution, 7.5, 0.7, st, 5.0, 7.5, 0.5, st, 3.0, 1.0, 0.0, st, 3.0], 280_000);
   const out = await g.run("extract_glb", [null, opts.faces, opts.texture], 240_000);
   return pickFiles(out);
