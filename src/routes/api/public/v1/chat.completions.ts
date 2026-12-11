@@ -2,6 +2,7 @@
 // POST /api/public/v1/chat/completions
 // Header: Authorization: Bearer <NEXUS_GATEWAY_TOKEN>
 import { createFileRoute } from "@tanstack/react-router";
+import { chatBodySchema, hasToolContext, type ToolCall, type Usage } from "@/lib/nexus/tool-calling";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -31,6 +32,9 @@ function streamCompletion(result: {
   provider_name: string;
   attempts: number;
   latency_ms: number;
+  toolCalls?: ToolCall[];
+  finishReason?: string;
+  usage?: Usage;
 }) {
   const encoder = new TextEncoder();
   const id = `nexus-${Date.now()}`;
@@ -48,7 +52,7 @@ function streamCompletion(result: {
       object: "chat.completion.chunk",
       created,
       model: result.model,
-      choices: [{ index: 0, delta: { content: result.text }, finish_reason: null }],
+      choices: [{ index: 0, delta: { ...(result.text ? { content: result.text } : {}), ...(result.toolCalls?.length ? { tool_calls: result.toolCalls.map((call, index) => ({ ...call, index })) } : {}) }, finish_reason: null }],
       nexus: {
         provider: result.provider_slug,
         provider_name: result.provider_name,
@@ -61,7 +65,8 @@ function streamCompletion(result: {
       object: "chat.completion.chunk",
       created,
       model: result.model,
-      choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+      choices: [{ index: 0, delta: {}, finish_reason: result.toolCalls?.length ? "tool_calls" : (result.finishReason ?? "stop") }],
+      usage: result.usage ?? { prompt_tokens: 0, completion_tokens: 0, total_tokens: 0 },
     },
   ];
   const stream = new ReadableStream({
@@ -90,6 +95,9 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         if (!body || !Array.isArray(body.messages)) {
           return json({ error: { message: "Invalid request: messages required" } }, { status: 400 });
         }
+        const validated = chatBodySchema.safeParse(body);
+        if (!validated.success) return json({ error: { message: "Invalid chat/tool request", details: validated.error.issues.map(i => ({ path: i.path, message: i.message })) } }, { status: 400 });
+        // Validate without replacing the original objects: schema extensions/signatures survive.
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
         // Identificação do chamador: n8n → fila principal; Bolt DLY / projeto grande → Project Queue.
@@ -97,6 +105,7 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
 
         // Modelos virtuais de mídia → Media Queue / Voice Queue.
         const mediaKind = detectMediaModel(body.model);
+        if (mediaKind && hasToolContext(body)) return json({ error: { message: "Media models do not support function tools" } }, { status: 400 });
         if (mediaKind) {
           const { runMedia } = await import("@/lib/nexus/media/router");
           const text = (Array.isArray(body.messages) ? body.messages : [])
@@ -189,7 +198,7 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const decision = routeDecision(request, body);
         if (decision.useProjectQueue) {
           const { runSmartRouting } = await import("@/lib/nexus/smart/router");
-          const normalized = body.messages.map((m: any) => ({
+          const normalized = hasToolContext(body) ? body.messages : body.messages.map((m: any) => ({
             role: m.role === "assistant" ? "assistant" : m.role === "system" ? "system" : "user",
             content:
               typeof m.content === "string"
@@ -206,6 +215,8 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           const sr = await runSmartRouting(supabaseAdmin, {
             prompt: prompt || normalized.map((m: any) => m.content).join("\n"),
             messages: normalized,
+            tools: body.tools,
+            tool_choice: body.tool_choice,
             temperature: body.temperature,
             maxTokens: body.max_tokens ?? body.max_completion_tokens,
             source: decision.caller === "bolt" ? "bolt" : "api",
@@ -237,6 +248,9 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
               provider_name: sr.providerName ?? "Project Queue",
               attempts: sr.attempts,
               latency_ms: sr.latencyMs ?? 0,
+              toolCalls: sr.toolCalls,
+              finishReason: sr.finishReason,
+              usage: sr.usage,
             });
           }
           return json({
@@ -247,11 +261,11 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
             choices: [
               {
                 index: 0,
-                message: { role: "assistant", content: sr.text },
-                finish_reason: "stop",
+                message: { role: "assistant", content: sr.text || (sr.toolCalls?.length ? null : ""), ...(sr.toolCalls?.length ? { tool_calls: sr.toolCalls } : {}) },
+                finish_reason: sr.toolCalls?.length ? "tool_calls" : (sr.finishReason ?? "stop"),
               },
             ],
-            usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: sr.estTokens ?? 0 },
+            usage: sr.usage ?? { prompt_tokens: 0, completion_tokens: sr.estTokens ?? 0, total_tokens: sr.estTokens ?? 0 },
             nexus: meta,
           });
         }
@@ -261,6 +275,8 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const result = await runGateway(supabaseAdmin, {
           model: body.model,
           messages: body.messages,
+          tools: body.tools,
+          tool_choice: body.tool_choice,
           temperature: body.temperature,
           max_tokens: body.max_tokens ?? body.max_completion_tokens,
         });
@@ -278,10 +294,10 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           model: result.model,
           choices: [{
             index: 0,
-            message: { role: "assistant", content: result.text },
-            finish_reason: "stop",
+            message: { role: "assistant", content: result.text || (result.toolCalls?.length ? null : ""), ...(result.toolCalls?.length ? { tool_calls: result.toolCalls } : {}) },
+            finish_reason: result.toolCalls?.length ? "tool_calls" : (result.finishReason ?? "stop"),
           }],
-          usage: { prompt_tokens: 0, completion_tokens: 0, total_tokens: result.est_tokens },
+          usage: result.usage ?? { prompt_tokens: 0, completion_tokens: result.est_tokens, total_tokens: result.est_tokens },
           nexus: {
             queue: "main",
             caller: decision.caller,

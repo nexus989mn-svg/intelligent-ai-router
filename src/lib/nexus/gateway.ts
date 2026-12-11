@@ -3,6 +3,8 @@
 import { callProvider, type ChatRequest, type ProviderRow } from "./adapters";
 import type { Database } from "@/integrations/supabase/types";
 
+import { hasToolContext, type ToolCall, type Usage } from "./tool-calling";
+
 type ProviderStatus = Database["public"]["Enums"]["provider_status"];
 
 type DbProvider = {
@@ -50,6 +52,9 @@ export type GatewayResult = {
   latency_ms: number;
   attempts: number;
   est_tokens: number;
+  toolCalls?: ToolCall[];
+  finishReason?: string;
+  usage?: Usage;
 } | {
   ok: false;
   error: string;
@@ -72,7 +77,7 @@ export async function runGateway(
   if (!providers || providers.length === 0) return { ok: false, error: "No active providers configured", attempts: 0, tried: [] };
 
   const requestedModel = req.model;
-  const modelMatched = (providers as DbProvider[]).filter((p) => canServeRequestedModel(p, requestedModel));
+  const modelMatched = (providers as DbProvider[]).filter((p) => canServeRequestedModel(p, requestedModel) || hasToolContext(req));
   if (modelMatched.length === 0) {
     return {
       ok: false,
@@ -108,6 +113,10 @@ export async function runGateway(
       );
     }
   } catch { /* aditivo: nunca quebra o gateway */ }
+
+  if (hasToolContext(req) && !isAutoModel(requestedModel)) {
+    ordered = [...ordered.filter(p => p.default_model === requestedModel), ...ordered.filter(p => p.default_model !== requestedModel)];
+  }
 
   let attempts = 0;
   const tried: string[] = [];
@@ -149,7 +158,14 @@ export async function runGateway(
       return {
         ok: true, provider_slug: p.slug, provider_name: p.name, model: res.model,
         text: res.text, latency_ms: latency, attempts, est_tokens: res.estTokens,
+        toolCalls: res.toolCalls, finishReason: res.finishReason, usage: res.usage,
       };
+    }
+
+    // Capability mismatch must not disable a provider that still serves text.
+    if (hasToolContext(req) && (res.errorCode === "tools_unsupported" || res.errorCode === "bad_request")) {
+      await admin.from("request_logs").insert({ provider_id: p.id, provider_slug: p.slug, model: upstreamReq.model ?? p.default_model, queue: "gateway", caller: "api", latency_ms: latency, status: "tools_unsupported", http_status: res.status, error: "Tool contract rejected", success: false });
+      continue;
     }
 
     // Failure → demote & rotate

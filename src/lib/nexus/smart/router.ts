@@ -1,6 +1,7 @@
 // Smart Routing — núcleo isolado: seleção do melhor modelo GRATUITO, fila própria,
 // cache de decisões, memória de performance e fallback automático.
 // Não usa runGateway nem altera providers/fila principal (apenas LEITURA de providers).
+import { hasToolContext, type Tool, type ToolChoice, type ToolCall, type Usage } from "../tool-calling";
 import { callProvider, type ChatMessage, type ProviderRow } from "../adapters";
 import {
   FREE_MODELS,
@@ -199,6 +200,9 @@ export interface SmartRunResult {
   provider?: string;
   providerName?: string;
   text?: string;
+  toolCalls?: ToolCall[];
+  finishReason?: string;
+  usage?: Usage;
   latencyMs?: number;
   estTokens?: number;
   attempts: number;
@@ -218,6 +222,8 @@ export async function runSmartRouting(
   input: {
     prompt: string;
     messages?: ChatMessage[];
+    tools?: Tool[];
+    tool_choice?: ToolChoice;
     temperature?: number;
     maxTokens?: number;
     source?: string;
@@ -287,6 +293,17 @@ export async function runSmartRouting(
   }
 
   let candidates = await listCandidates(admin, kind, size);
+  if (hasToolContext({ ...input, messages: input.messages ?? [] })) {
+    // For tool turns prefer the current configured model, not stale catalog aliases.
+    const seen = new Set<string>();
+    candidates = candidates.flatMap(c => {
+      const model = c.row.default_model || c.model;
+      const key = `${c.provider}:${model}`;
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ ...c, model }];
+    });
+  }
   if (candidates.length === 0)
     return fail("Nenhum modelo gratuito disponível nos provedores cadastrados");
 
@@ -360,6 +377,8 @@ export async function runSmartRouting(
       callProvider(c.row, {
         model: c.model,
         messages: turnMessages,
+        tools: input.tools,
+        tool_choice: input.tool_choice,
         temperature: input.temperature ?? 0.3,
         max_tokens: input.maxTokens ?? (size === "large" ? 8000 : size === "medium" ? 4000 : 2000),
       }),
@@ -378,6 +397,14 @@ export async function runSmartRouting(
     ]);
     const latency = Date.now() - t0;
     rotation = clearActive(rotation);
+
+    if (res.ok && hasToolContext({ ...input, messages })) {
+      rotation = markUsed(rotation, c.provider, c.model);
+      await saveRotation(admin, rotation);
+      await admin.from("sr_jobs").update({ status: "succeeded", model: c.model, provider_slug: c.provider, attempts, fallbacks, latency_ms: latency, est_tokens: res.estTokens, result: JSON.stringify({ content: res.text, tool_calls: res.toolCalls }), finished_at: new Date().toISOString() }).eq("id", jobId);
+      await admin.from("request_logs").insert({ queue: "project-queue", caller: input.source ?? "api", provider_slug: c.provider, model: c.model, success: true, status: "ok", latency_ms: latency, est_tokens: res.estTokens });
+      return { ok: true, jobId, taskKind: kind, taskSize: size, model: c.model, provider: c.provider, providerName: c.providerName, text: res.text, toolCalls: res.toolCalls, finishReason: res.finishReason, usage: res.usage, latencyMs: latency, estTokens: res.estTokens, attempts, fallbacks, cached, tried };
+    }
 
     if (res.ok && res.text?.trim()) {
       firstModel ??= c;

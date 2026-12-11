@@ -37,3 +37,5 @@ Executor dates are parsed once by src/lib/executor/date.ts (pt-BR, local timezon
 - Designer and Executor both auto-register an unknown company identifier on first call, because many companies call through n8n without pre-registration.
 
 - Server-side WebAssembly (resvg SVG to PNG) is imported as `pkg/x.wasm?module` and kept external in the Vite SSR build (vite.config.ts) so Nitro's unwasm bundles it, because Workers cannot compile wasm from fetched bytes.
+
+OpenAI function-tool requests retain the original tools, tool_choice and ordered message objects through both Nexus queues; structured tool responses bypass code-continuation validation, and capability rejection never disables text providers. Gemini tool turns use its OpenAI compatibility surface so function-call signatures survive round trips.

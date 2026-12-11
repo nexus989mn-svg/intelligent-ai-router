@@ -2,13 +2,16 @@
 // request to the upstream provider, and normalizes the response back to OpenAI shape.
 // All adapters are server-only.
 
-export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+import { hasToolContext, normalizeCompletion, type Tool, type ToolChoice, type ToolCall, type Usage } from "./tool-calling";
+export type ChatMessage = { role: "system" | "user" | "assistant" | "tool"; content: string | null; tool_calls?: ToolCall[]; tool_call_id?: string };
 export type ChatRequest = {
   model?: string;
   messages: ChatMessage[];
   temperature?: number;
   max_tokens?: number;
   stream?: boolean;
+  tools?: Tool[];
+  tool_choice?: ToolChoice;
 };
 
 export type AdapterResult = {
@@ -17,10 +20,13 @@ export type AdapterResult = {
   model: string;
   raw: any;
   estTokens: number;
+  toolCalls?: ToolCall[];
+  finishReason?: string;
+  usage?: Usage;
 } | {
   ok: false;
   status: number;
-  errorCode: "auth" | "no_credit" | "rate_limit" | "timeout" | "unavailable" | "bad_request" | "unknown";
+  errorCode: "auth" | "no_credit" | "rate_limit" | "timeout" | "unavailable" | "bad_request" | "tools_unsupported" | "unknown";
   message: string;
 };
 
@@ -74,13 +80,17 @@ async function openAiCompatible(opts: {
         temperature: opts.req.temperature,
         max_tokens: opts.req.max_tokens,
         stream: false,
+        tools: opts.req.tools,
+        tool_choice: opts.req.tool_choice,
       }),
     }));
     const text = await res.text();
     if (!res.ok) return classify(res.status, text);
     const json = JSON.parse(text);
-    const out = json?.choices?.[0]?.message?.content ?? "";
-    return { ok: true, text: out, model, raw: json, estTokens: json?.usage?.total_tokens ?? estimateTokens(opts.req, out) };
+    let normalized;
+    try { normalized = normalizeCompletion(json, opts.req); }
+    catch { return { ok: false, status: 422, errorCode: "tools_unsupported", message: "Provider returned invalid or missing tool calls" }; }
+    return { ok: true, ...normalized, model, raw: json, estTokens: normalized.usage.total_tokens };
   } catch (e: any) {
     const msg = String(e?.message || e);
     if (msg === "timeout") return { ok: false, status: 408, errorCode: "timeout", message: "Timeout" };
@@ -114,7 +124,8 @@ async function gemini(req: ChatRequest, apiKey: string, baseUrl: string, default
     if (!res.ok) return classify(res.status, text);
     const json = JSON.parse(text);
     const out = json?.candidates?.[0]?.content?.parts?.map((p: any) => p.text).join("") ?? "";
-    return { ok: true, text: out, model, raw: json, estTokens: estimateTokens(req, out) };
+    const normalized = normalizeCompletion({ choices: [{ message: { content: out } }], usage: json.usageMetadata ? { prompt_tokens: json.usageMetadata.promptTokenCount, completion_tokens: (json.usageMetadata.candidatesTokenCount ?? 0) + (json.usageMetadata.thoughtsTokenCount ?? 0), total_tokens: json.usageMetadata.totalTokenCount } : undefined }, req);
+    return { ok: true, ...normalized, model, raw: json, estTokens: normalized.usage.total_tokens };
   } catch (e: any) {
     const msg = String(e?.message || e);
     if (msg === "timeout") return { ok: false, status: 408, errorCode: "timeout", message: "Timeout" };
@@ -138,7 +149,8 @@ async function cloudflare(req: ChatRequest, apiToken: string, defaultModel: stri
     if (!res.ok) return classify(res.status, text);
     const json = JSON.parse(text);
     const out = json?.result?.response ?? "";
-    return { ok: true, text: out, model, raw: json, estTokens: estimateTokens(req, out) };
+    const normalized = normalizeCompletion({ choices: [{ message: { content: out } }], usage: json.result?.usage }, req);
+    return { ok: true, ...normalized, model, raw: json, estTokens: normalized.usage.total_tokens };
   } catch (e: any) {
     const msg = String(e?.message || e);
     if (msg === "timeout") return { ok: false, status: 408, errorCode: "timeout", message: "Timeout" };
@@ -181,8 +193,10 @@ export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<Ad
     case "github":
       return openAiCompatible({ baseUrl: p.base_url, apiKey: key, defaultModel: p.default_model || "", req });
     case "gemini":
+      if (hasToolContext(req)) return openAiCompatible({ baseUrl: `${p.base_url.replace(/\/$/, "")}/openai`, apiKey: key, defaultModel: p.default_model || "gemini-2.5-flash", req });
       return gemini({ ...req, model }, key, p.base_url, p.default_model || "gemini-2.0-flash");
     case "cloudflare":
+      if (hasToolContext(req)) return { ok: false, status: 422, errorCode: "tools_unsupported", message: "Cloudflare adapter has no OpenAI tool contract" };
       return cloudflare(req, key, p.default_model || "@cf/meta/llama-3.1-8b-instruct");
     default:
       return openAiCompatible({ baseUrl: p.base_url, apiKey: key, defaultModel: p.default_model || "", req });

@@ -58,3 +58,8 @@
 - [x] Geração 3D passando pela fila de provedores (rotação entre motores gratuitos e chaves cadastradas)
 - [x] TRELLIS.2 como motor principal: modelo já sai com textura num passo só (testado com a foto do livro, 101 s)
 - [x] Reserva Hunyuan3D entrega ao menos a malha
+
+## OpenAI tool calling
+- [ ] Preservar tools/tool_choice e histórico de ferramentas nas duas filas.
+- [ ] Normalizar tool_calls, finish_reason e usage em JSON e streaming.
+- [ ] Testar required/pegar_hora e verificar provedores disponíveis sem alterar autenticação.
