@@ -59,13 +59,26 @@ import {
   Loader2,
 } from "lucide-react";
 import { NexoMascot } from "@/components/nexus/NexoMascot";
+import { NexusBackdrop } from "@/components/nexus/NexusBackdrop";
+import {
+  DashboardView,
+  LogsView,
+  MonitoringView,
+} from "@/components/nexus/functions/OverviewViews";
+import {
+  EmptyState,
+  Meter,
+  Panel,
+  StatTile,
+  StatusDot,
+  ms,
+  providerTone,
+} from "@/components/nexus/ui-kit";
+import { FUNCTIONS, FUNCTION_GROUPS, type SectionId } from "@/components/nexus/functions-nav";
 import { QuickTestCard } from "@/components/nexus/QuickTestCard";
 // Painéis pesados carregam só quando a aba é aberta (o 3D/three.js não pesa no resto).
 const ExecutorPanel = lazy(() =>
   import("@/components/nexus/ExecutorPanel").then((m) => ({ default: m.ExecutorPanel })),
-);
-const NexusChatPanel = lazy(() =>
-  import("@/components/nexus/NexusChatPanel").then((m) => ({ default: m.NexusChatPanel })),
 );
 const NexusBoltPanel = lazy(() =>
   import("@/components/nexus/NexusBoltPanel").then((m) => ({ default: m.NexusBoltPanel })),
@@ -140,29 +153,6 @@ export const Route = createFileRoute("/_authenticated/admin/")({
   component: AdminApp,
 });
 
-type SectionId =
-  | "dashboard"
-  | "credentials"
-  | "providers"
-  | "queue"
-  | "logs"
-  | "monitoring"
-  | "n8n"
-  | "executor"
-  | "missions"
-  | "nexus_ia"
-  | "nexus_bolt"
-  | "smart_routing"
-  | "media_queue"
-  | "voice_queue"
-  | "mesh3d"
-  | "design_studio"
-  | "flows_guide"
-  | "system"
-  | "security"
-  | "skills"
-  | "agents";
-
 type IconCmp = ComponentType<{ className?: string; strokeWidth?: number | string }>;
 
 const NX_ICON = "size-[20px] text-primary opacity-90 shrink-0";
@@ -172,31 +162,9 @@ function Ico({ as: As, className }: { as: IconCmp; className?: string }) {
   return <As className={className ?? NX_ICON} strokeWidth={1.75} />;
 }
 
-const SECTIONS: { id: SectionId; label: string; icon: IconCmp; group: string }[] = [
-  { id: "dashboard", label: "Dashboard", icon: BarChart3, group: "Visão geral" },
-  { id: "monitoring", label: "Monitoramento", icon: Activity, group: "Visão geral" },
-  { id: "logs", label: "Logs", icon: FileText, group: "Visão geral" },
-  { id: "nexus_ia", label: "Nexus IA", icon: Sparkles, group: "Nexus" },
-  { id: "agents", label: "Agentes", icon: Bot, group: "Nexus" },
-  { id: "skills", label: "Skills", icon: BookOpenCheck, group: "Nexus" },
-  { id: "credentials", label: "Credenciais", icon: KeyRound, group: "Gateway IA" },
-  { id: "providers", label: "Provedores", icon: Bot, group: "Gateway IA" },
-  { id: "queue", label: "Fila", icon: RefreshCw, group: "Gateway IA" },
-  { id: "smart_routing", label: "Smart Routing", icon: Target, group: "Gateway IA" },
-  { id: "n8n", label: "Configuração n8n", icon: PlugZap, group: "Gateway IA" },
-  { id: "executor", label: "Executor", icon: MonitorPlay, group: "Automação" },
-  { id: "missions", label: "Missões", icon: Rocket, group: "Automação" },
-  { id: "nexus_bolt", label: "Nexus Bolt", icon: Zap, group: "Automação" },
-  { id: "flows_guide", label: "Fluxos n8n", icon: Workflow, group: "Automação" },
-  { id: "design_studio", label: "Design Studio", icon: Palette, group: "Criação" },
-  { id: "media_queue", label: "Imagem & Vídeo", icon: ImageIcon, group: "Criação" },
-  { id: "voice_queue", label: "Voz & TTS", icon: Mic, group: "Criação" },
-  { id: "mesh3d", label: "Gerador 3D", icon: Package, group: "Criação" },
-  { id: "security", label: "Segurança", icon: ShieldCheck, group: "Sistema" },
-  { id: "system", label: "Sistema", icon: Settings, group: "Sistema" },
-];
-
-const SECTION_GROUPS = Array.from(new Set(SECTIONS.map((s) => s.group)));
+// As funções vêm da lista compartilhada com o chat (o chat é o app principal).
+const SECTIONS = FUNCTIONS;
+const SECTION_GROUPS = FUNCTION_GROUPS;
 
 function useLiveClock() {
   const [now, setNow] = useState(() => new Date());
@@ -262,7 +230,7 @@ function AdminApp() {
   const current = SECTIONS.find((s) => s.id === section)!;
 
   const nav = (
-    <nav className="flex flex-col gap-4" aria-label="Seções do painel">
+    <nav className="flex flex-col gap-4" aria-label="Funções">
       {SECTION_GROUPS.map((g) => (
         <div key={g}>
           <p className="nx-eyebrow px-3">{g}</p>
@@ -272,10 +240,10 @@ function AdminApp() {
                 key={s.id}
                 onClick={() => go(s.id)}
                 aria-current={section === s.id ? "page" : undefined}
-                className={`flex items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition ${
+                className={`flex items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition ${
                   section === s.id
-                    ? "bg-primary/15 text-primary"
-                    : "text-foreground/85 hover:bg-accent/10"
+                    ? "bg-primary/15 text-primary shadow-[inset_2px_0_0_var(--color-primary)]"
+                    : "text-foreground/80 hover:bg-white/[0.06] hover:text-foreground"
                 }`}
               >
                 <Ico as={s.icon} className={NX_ICON_SM} />
@@ -288,87 +256,83 @@ function AdminApp() {
     </nav>
   );
 
-  const footerLinks = (
-    <div className="flex flex-col gap-2 pt-4 text-xs">
-      <Link
-        to="/nexus"
-        className="inline-flex items-center justify-center gap-2 rounded-md border border-primary/30 px-3 py-2 text-center hover:bg-primary/10"
-      >
-        <MessageSquare className="size-[14px] text-primary" strokeWidth={1.75} />
-        Conversar com a Nexus
-      </Link>
-      <Link
-        to="/"
-        className="inline-flex items-center justify-center gap-2 rounded-md border border-border px-3 py-2 text-center"
-      >
-        <ArrowLeft className="size-[14px] text-primary opacity-90" strokeWidth={1.75} />
-        Área operacional
-      </Link>
-      <button
-        onClick={async () => {
-          await supabase.auth.signOut();
-          navigate({ to: "/auth" });
-        }}
-        className="inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-center text-muted-foreground hover:text-foreground"
-      >
-        <LogOut className="size-[14px]" strokeWidth={1.75} />
-        Sair
-      </button>
-    </div>
+  const backToChat = (
+    <Link
+      to="/nexus"
+      className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground shadow-[0_8px_24px_-10px_var(--color-primary)]"
+    >
+      <ArrowLeft className="size-4" strokeWidth={2.2} /> Voltar ao chat
+    </Link>
   );
 
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[260px_minmax(0,1fr)]">
-      {/* Menu lateral fixo (computador) */}
-      <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r border-border bg-card/60 p-4 backdrop-blur lg:flex">
-        <Link to="/" className="mb-5 px-1">
-          <Logo />
+    <div className="relative min-h-dvh lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
+      <NexusBackdrop intensity={0.75} offsetX={0.55} offsetY={-0.35} zoom={0.9} shade={0.62} />
+
+      {/* menu de funções (computador) */}
+      <aside className="sticky top-0 z-10 hidden h-dvh flex-col overflow-y-auto border-r border-white/[0.07] bg-[oklch(0.12_0.005_250/0.72)] p-4 backdrop-blur-xl lg:flex">
+        <Link to="/nexus" className="mb-4 flex items-center gap-2 px-1">
+          <NexoMascot size={30} compact />
+          <span className="font-display text-base font-semibold">
+            Nexus <span className="text-primary">IA</span>
+          </span>
         </Link>
-        {nav}
-        <div className="mt-auto">{footerLinks}</div>
+        {backToChat}
+        <div className="mt-5">{nav}</div>
+        <button
+          onClick={async () => {
+            await supabase.auth.signOut();
+            navigate({ to: "/auth" });
+          }}
+          className="mt-auto inline-flex items-center gap-2 rounded-lg px-3 py-2 pt-6 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <LogOut className="size-[14px]" strokeWidth={1.75} /> Sair
+        </button>
       </aside>
 
-      <div className="mx-auto flex w-full max-w-md flex-col px-4 pb-10 pt-4 md:max-w-3xl lg:max-w-none lg:px-8 lg:pt-6 xl:px-10">
-        <header className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 lg:grid-cols-[minmax(0,1fr)_auto]">
-          <button
-            onClick={() => setDrawer(true)}
-            aria-label="Abrir menu"
-            className="grid size-10 shrink-0 place-items-center rounded-md border border-border hover:bg-accent/10 lg:hidden"
+      <div className="relative z-10 mx-auto flex w-full max-w-md flex-col px-4 pb-12 pt-3 md:max-w-3xl lg:max-w-6xl lg:px-8 lg:pt-6">
+        <header className="sticky top-0 z-20 -mx-4 flex items-center gap-2 border-b border-white/[0.06] bg-[oklch(0.11_0.004_250/0.7)] px-4 py-2.5 backdrop-blur-xl lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-blur-0">
+          <Link
+            to="/nexus"
+            aria-label="Voltar ao chat"
+            className="grid size-9 shrink-0 place-items-center rounded-lg border border-white/10 lg:hidden"
           >
-            <Menu className="size-[18px] text-primary opacity-90" strokeWidth={1.75} />
-          </button>
-          <div className="min-w-0">
-            <p className="nx-eyebrow hidden lg:block">{current.group}</p>
-            <h1 className="flex min-w-0 items-center gap-2 font-display text-lg font-semibold lg:text-2xl">
-              <Ico as={current.icon} />
+            <ArrowLeft className="size-[18px] text-primary" />
+          </Link>
+          <div className="min-w-0 flex-1">
+            <p className="nx-eyebrow">{current.group}</p>
+            <h1 className="flex min-w-0 items-center gap-2 font-display text-lg font-semibold lg:text-3xl">
+              <Ico as={current.icon} className="size-5 text-primary lg:size-7" />
               <span className="truncate">{current.label}</span>
             </h1>
-            <p className="truncate text-[11px] text-muted-foreground lg:hidden">olá, {userName}</p>
+            <p className="hidden text-sm text-muted-foreground lg:block">{current.hint}</p>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="hidden text-xs text-muted-foreground lg:inline">olá, {userName}</span>
-            <NexoMascot size={40} compact />
-          </div>
+          <button
+            onClick={() => setDrawer(true)}
+            aria-label="Todas as funções"
+            className="grid size-9 shrink-0 place-items-center rounded-lg border border-white/10 lg:hidden"
+          >
+            <Menu className="size-[18px] text-primary" strokeWidth={1.75} />
+          </button>
         </header>
 
-        <main className="mt-5 min-w-0">
+        <main className="mt-5 min-w-0 nx-rise" key={section}>
           <Suspense
             fallback={
-              <div className="grid place-items-center py-20 text-sm text-muted-foreground">
-                <Loader2 className="size-5 animate-spin text-primary" />
+              <div className="grid place-items-center py-20">
+                <NexoMascot size={64} state="thinking" />
               </div>
             }
           >
-            {section === "dashboard" && <DashboardSection />}
+            {section === "dashboard" && <DashboardView />}
             {section === "credentials" && <CredentialsSection />}
             {section === "providers" && <ProvidersSection />}
             {section === "queue" && <QueueSection />}
-            {section === "logs" && <LogsSection />}
-            {section === "monitoring" && <MonitoringSection />}
+            {section === "logs" && <LogsView />}
+            {section === "monitoring" && <MonitoringView />}
             {section === "n8n" && <N8nSection />}
             {section === "executor" && <ExecutorPanel />}
             {section === "missions" && <MissionsSection />}
-            {section === "nexus_ia" && <NexusChatPanel embedded />}
             {section === "skills" && <SkillsPanel />}
             {section === "agents" && <AgentsPanel />}
             {section === "nexus_bolt" && <NexusBoltPanel />}
@@ -388,10 +352,10 @@ function AdminApp() {
         <div className="fixed inset-0 z-50 lg:hidden" onClick={() => setDrawer(false)}>
           <div className="absolute inset-0 bg-black/60" />
           <aside
-            className="absolute inset-y-0 left-0 flex w-[80%] max-w-[300px] flex-col overflow-y-auto border-r border-border bg-card p-4"
+            className="absolute inset-y-0 right-0 flex w-[84%] max-w-[300px] flex-col overflow-y-auto border-l border-white/10 bg-[oklch(0.13_0.005_250)] p-4"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
-            aria-label="Menu"
+            aria-label="Funções"
           >
             <div className="mb-4 flex items-center justify-between">
               <Logo />
@@ -403,8 +367,8 @@ function AdminApp() {
                 <X className="size-[18px]" strokeWidth={1.75} />
               </button>
             </div>
-            {nav}
-            <div className="mt-auto">{footerLinks}</div>
+            {backToChat}
+            <div className="mt-5">{nav}</div>
           </aside>
         </div>
       )}
@@ -414,109 +378,8 @@ function AdminApp() {
 
 /* ============================ DASHBOARD ============================ */
 
-function DashboardSection() {
-  const clock = useLiveClock();
-  const getStats = useServerFn(adminGetStats);
-  const { data, refetch } = useQuery({
-    queryKey: ["admin-stats"],
-    queryFn: () => getStats(),
-    refetchInterval: 10_000,
-  });
-  const testAll = useServerFn(adminTestAllProviders);
-  const m = useMutation({
-    mutationFn: () => testAll(),
-    onSuccess: (r: any) => {
-      const ok = r.results.filter((x: any) => x.status === "active").length;
-      toast.success(`${ok}/${r.results.length} provedores ativos`);
-      refetch();
-    },
-    onError: (e: any) => toast.error(e.message),
-  });
-
-  const providers = data?.providers ?? [];
-  const counts = useMemo(() => {
-    let active = 0,
-      limited = 0,
-      errored = 0,
-      models = 0;
-    for (const p of providers as any[]) {
-      if (p.status === "active") active++;
-      else if (p.status === "no_credit") limited++;
-      else if (p.status === "error") errored++;
-      const m = /(\d+)\s*modelos/i.exec(p.notes ?? "");
-      if (m) models += parseInt(m[1], 10);
-    }
-    return { active, limited, errored, models };
-  }, [providers]);
-
-  const avg = useMemo(() => {
-    const vals = providers.map((p: any) => p.avg_response_ms).filter((v: number) => v > 0);
-    if (!vals.length) return 0;
-    return Math.round(vals.reduce((a: number, b: number) => a + b, 0) / vals.length);
-  }, [providers]);
-
-  return (
-    <div className="space-y-3">
-      <div className="nx-card p-4">
-        <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">Agora</p>
-        <p className="mt-1 font-display text-2xl font-semibold tabular-nums">{clock.time}</p>
-        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-          <span className="inline-flex items-center gap-1.5">
-            <Calendar className={NX_ICON_SM} strokeWidth={1.75} />
-            {clock.date}
-          </span>
-          <span className="opacity-50">·</span>
-          <span className="inline-flex items-center gap-1.5">
-            <Clock3 className={NX_ICON_SM} strokeWidth={1.75} />
-            {clock.time.slice(0, 5)}
-          </span>
-          <span className="opacity-50">·</span>
-          <span className="inline-flex items-center gap-1.5">
-            <Globe className={NX_ICON_SM} strokeWidth={1.75} />
-            {clock.tz}
-          </span>
-        </p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Card icon={CircleCheck} label="Ativos" value={String(counts.active)} />
-        <Card icon={TriangleAlert} label="Limitados" value={String(counts.limited)} />
-        <Card icon={CircleX} label="Erro" value={String(counts.errored)} />
-        <Card icon={BarChart3} label="Total" value={String(data?.totalProviders ?? 0)} />
-        <Card
-          icon={Activity}
-          label="Requisições"
-          value={(data?.totalRequests ?? 0).toLocaleString("pt-BR")}
-        />
-        <Card icon={Gauge} label="Tempo médio" value={avg ? `${avg}ms` : "—"} />
-        <Card icon={Brain} label="Modelos" value={String(counts.models)} />
-        <Card icon={Bot} label="Atual" value={data?.currentProvider ?? "—"} />
-      </div>
-
-      <button
-        disabled={m.isPending}
-        onClick={() => m.mutate()}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-      >
-        <FlaskConical className="size-[16px]" strokeWidth={2} />
-        {m.isPending ? "Validando…" : "Validar todos os provedores"}
-      </button>
-    </div>
-  );
-}
-
 function Card({ label, value, icon: IconC }: { label: string; value: string; icon?: IconCmp }) {
-  return (
-    <div className="nx-card p-3">
-      <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
-        {IconC ? (
-          <IconC className="size-[14px] text-primary opacity-90" strokeWidth={1.75} />
-        ) : null}
-        <span className="truncate">{label}</span>
-      </p>
-      <p className="mt-1 truncate font-display text-base font-semibold">{value}</p>
-    </div>
-  );
+  return <StatTile icon={(IconC ?? Activity) as any} label={label} value={value} />;
 }
 
 /* ============================ CREDENCIAIS ============================ */
@@ -568,29 +431,42 @@ function CredentialsSection() {
   });
 
   const [showNew, setShowNew] = useState(false);
+  const all = (providers ?? []) as any[];
+  const withKey = all.filter((p) => keyStatus?.[p.id]).length;
 
   return (
-    <div className="space-y-3">
-      <p className="text-xs text-muted-foreground">
-        Edite endpoint, modelo padrão e nome do secret. A chave em si é gerenciada via secrets do
-        projeto.
-      </p>
-
-      <button
-        onClick={() => setShowNew((v) => !v)}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-md border border-border py-2 text-sm"
-      >
-        {showNew ? (
-          <X className="size-[14px]" strokeWidth={1.75} />
-        ) : (
-          <Plus className="size-[14px] text-primary" strokeWidth={1.75} />
-        )}
-        {showNew ? "Cancelar" : "Adicionar provedor"}
-      </button>
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <StatTile icon={KeyRound} label="Total" value={all.length} />
+        <StatTile icon={Unlock} label="Com chave" value={withKey} tone="ok" />
+        <StatTile
+          icon={Lock}
+          label="Sem chave"
+          value={all.length - withKey}
+          tone={all.length - withKey ? "warn" : "default"}
+        />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="max-w-xl text-xs text-muted-foreground">
+          Endpoint, modelo padrão e nome do secret de cada provedor. A chave fica guardada nos
+          Secrets do Lovable — aqui só aparece se ela existe.
+        </p>
+        <button
+          onClick={() => setShowNew((v) => !v)}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+        >
+          {showNew ? (
+            <X className="size-[14px]" strokeWidth={1.75} />
+          ) : (
+            <Plus className="size-[14px] text-primary" strokeWidth={1.75} />
+          )}
+          {showNew ? "Cancelar" : "Adicionar provedor"}
+        </button>
+      </div>
 
       {showNew && <NewProviderForm onSave={(v) => mCreate.mutate(v)} pending={mCreate.isPending} />}
 
-      <ul className="space-y-2">
+      <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {(providers ?? []).map((p: any) => (
           <CredentialCard
             key={p.id}
@@ -638,10 +514,27 @@ function CredentialCard({
   }, [p.id]);
 
   return (
-    <li className="nx-card p-3">
+    <li className={`nx-card p-4 ${open ? "md:col-span-2 xl:col-span-3" : ""}`}>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
         <div className="min-w-0">
-          <p className="truncate text-sm font-medium">{p.name}</p>
+          <p className="flex items-center gap-2 truncate text-sm font-semibold">
+            <StatusDot tone={providerTone(p.status, p.enabled)} />
+            <span className="truncate">{p.name}</span>
+            <span
+              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-normal ${hasKey ? "bg-[oklch(0.74_0.17_150/0.12)] text-[oklch(0.8_0.16_150)]" : "bg-[var(--color-warning)]/10 text-[var(--color-warning)]"}`}
+            >
+              {hasKey ? "chave ok" : "sem chave"}
+            </span>
+          </p>
+          <p className="mt-1 truncate font-mono text-[11px] text-muted-foreground">
+            {(() => {
+              try {
+                return new URL(p.base_url).host;
+              } catch {
+                return p.base_url;
+              }
+            })()}
+          </p>
           <p className="flex items-center gap-1.5 truncate font-mono text-[11px] text-muted-foreground">
             {hasKey ? (
               <Unlock className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
@@ -663,16 +556,16 @@ function CredentialCard({
           )}
         </button>
       </div>
-      <p className="mt-2 text-[11px] text-muted-foreground">
+      <p className="mt-2 border-t border-white/[0.06] pt-2 text-[11px] text-muted-foreground">
         Última validação: {p.last_used_at ? new Date(p.last_used_at).toLocaleString("pt-BR") : "—"}
       </p>
       {open && (
-        <div className="mt-3 space-y-2">
+        <div className="mt-3 grid gap-2 md:grid-cols-2">
           <Field label="Nome" value={name} onChange={setName} />
           <Field label="Nome do secret" value={secretName} onChange={setSecretName} mono />
           <Field label="Endpoint" value={baseUrl} onChange={setBaseUrl} mono />
           <Field label="Modelo padrão" value={model} onChange={setModel} mono />
-          <div className="flex flex-wrap gap-2 pt-1">
+          <div className="flex flex-wrap gap-2 pt-1 md:col-span-2">
             <button
               onClick={() =>
                 onSave({
@@ -726,7 +619,7 @@ function Field({
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className={`mt-1 w-full rounded-md bg-input/60 px-2.5 py-2 text-sm outline-none focus:bg-input ${mono ? "font-mono text-xs" : ""}`}
+        className={`mt-1 w-full rounded-lg border border-white/[0.08] bg-black/30 px-3 py-2 text-sm outline-none transition focus:border-primary/50 ${mono ? "font-mono text-xs" : ""}`}
       />
     </label>
   );
@@ -739,7 +632,8 @@ function NewProviderForm({ onSave, pending }: { onSave: (v: any) => void; pendin
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
   return (
-    <div className="nx-card p-3 space-y-2">
+    <div className="nx-card grid gap-2 p-4 md:grid-cols-2">
+      <p className="text-sm font-semibold md:col-span-2">Novo provedor</p>
       <Field label="Slug" value={slug} onChange={setSlug} mono />
       <Field label="Nome" value={name} onChange={setName} />
       <Field label="Nome do secret (env)" value={secretName} onChange={setSecretName} mono />
@@ -756,7 +650,7 @@ function NewProviderForm({ onSave, pending }: { onSave: (v: any) => void; pendin
             default_model: model || undefined,
           })
         }
-        className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-primary py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-primary py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50 md:col-span-2"
       >
         <Plus className="size-[14px]" strokeWidth={2} />
         Criar
@@ -794,77 +688,154 @@ function ProvidersSection() {
     onSuccess: () => refetch(),
   });
 
+  const rows = (data ?? []) as any[];
+  const [filter, setFilter] = useState<"all" | "on" | "off" | "problem">("all");
+  const shown = rows.filter((p) =>
+    filter === "on"
+      ? p.enabled
+      : filter === "off"
+        ? !p.enabled
+        : filter === "problem"
+          ? p.enabled && p.status !== "active"
+          : true,
+  );
+  const activeCount = rows.filter((p) => p.enabled && p.status === "active").length;
+
   return (
-    <ul className="space-y-2">
-      {(data ?? []).map((p: any) => (
-        <li key={p.id} className="nx-card p-3">
-          <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3">
-            <Bot className="size-[18px] text-primary opacity-90" strokeWidth={1.75} />
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{p.name}</p>
-              <p className="truncate font-mono text-[11px] text-muted-foreground">
-                {p.default_model ?? "—"}
-              </p>
-            </div>
-            <StatusBadge status={p.status} />
-          </div>
-          <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] text-muted-foreground">
-            <span className="inline-flex items-center justify-center gap-1">
-              <Gauge className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
-              {p.avg_response_ms}ms
-            </span>
-            <span className="inline-flex items-center justify-center gap-1">
-              <Activity className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
-              {p.request_count}
-            </span>
-            <span className="inline-flex items-center justify-center gap-1">
-              <Tag className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />#
-              {p.queue_position}
-            </span>
-          </div>
-          {p.last_error && (
-            <p className="mt-2 inline-flex items-center gap-1.5 truncate text-[11px] text-destructive/90">
-              <TriangleAlert className="size-[12px]" strokeWidth={1.75} />
-              <span className="truncate">{p.last_error}</span>
-            </p>
-          )}
-          <div className="mt-3 flex flex-wrap gap-2">
-            <button
-              onClick={() => mToggle.mutate({ id: p.id, enabled: !p.enabled })}
-              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs ${p.enabled ? "bg-primary text-primary-foreground" : "border border-border"}`}
-            >
-              {p.enabled ? (
-                <CircleCheck className="size-[12px]" strokeWidth={2} />
-              ) : (
-                <Circle className="size-[12px]" strokeWidth={1.75} />
-              )}
-              {p.enabled ? "Ativo" : "Inativo"}
-            </button>
-            <button
-              onClick={() => mTest.mutate(p.id)}
-              className="inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs"
-            >
-              <FlaskConical className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
-              Testar
-            </button>
-            <button
-              onClick={() => mMove.mutate({ id: p.id, direction: "up" })}
-              aria-label="Subir"
-              className="grid size-7 place-items-center rounded-md border border-border"
-            >
-              <ArrowUp className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
-            </button>
-            <button
-              onClick={() => mMove.mutate({ id: p.id, direction: "down" })}
-              aria-label="Descer"
-              className="grid size-7 place-items-center rounded-md border border-border"
-            >
-              <ArrowDown className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
-            </button>
-          </div>
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile icon={Bot} label="Cadastrados" value={rows.length} />
+        <StatTile icon={CircleCheck} label="Respondendo" value={activeCount} tone="ok" />
+        <StatTile
+          icon={TriangleAlert}
+          label="Com problema"
+          value={rows.filter((p) => p.enabled && p.status !== "active").length}
+          tone="warn"
+        />
+        <StatTile icon={Circle} label="Desligados" value={rows.filter((p) => !p.enabled).length} />
+      </div>
+      <div
+        className="flex w-fit gap-1 rounded-xl border border-white/10 bg-black/20 p-1 text-xs"
+        role="group"
+        aria-label="Filtro"
+      >
+        {(
+          [
+            ["all", "Todos"],
+            ["on", "Ligados"],
+            ["problem", "Com problema"],
+            ["off", "Desligados"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            onClick={() => setFilter(id)}
+            className={`rounded-lg px-3 py-1.5 ${filter === id ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <ul className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        {shown.map((p: any) => {
+          const total = (p.success_count ?? 0) + (p.error_count ?? 0);
+          const rate = total ? Math.round(((p.success_count ?? 0) / total) * 100) : null;
+          return (
+            <li key={p.id} className={`nx-card flex flex-col p-4 ${p.enabled ? "" : "opacity-60"}`}>
+              <div className="flex items-start gap-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-primary/25 bg-primary/10 font-display text-sm font-bold text-primary">
+                  #{p.queue_position}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="flex items-center gap-2 truncate text-sm font-semibold">
+                    <StatusDot
+                      tone={providerTone(p.status, p.enabled)}
+                      pulse={p.enabled && p.status === "active"}
+                    />
+                    <span className="truncate">{p.name}</span>
+                  </p>
+                  <p className="truncate font-mono text-[11px] text-muted-foreground">
+                    {p.default_model ?? "modelo automático"}
+                  </p>
+                </div>
+                <StatusBadge status={p.status} />
+              </div>
+              <div className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
+                <div>
+                  <p className="text-muted-foreground">Tempo</p>
+                  <p className="font-semibold tabular-nums">{ms(p.avg_response_ms)}</p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Chamadas</p>
+                  <p className="font-semibold tabular-nums">
+                    {(p.request_count ?? 0).toLocaleString("pt-BR")}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-muted-foreground">Sucesso</p>
+                  <p className="font-semibold tabular-nums">{rate == null ? "—" : `${rate}%`}</p>
+                </div>
+              </div>
+              <div className="mt-2">
+                <Meter
+                  value={rate ?? 0}
+                  tone={rate == null ? "default" : rate >= 80 ? "ok" : rate >= 50 ? "warn" : "bad"}
+                />
+              </div>
+              {p.last_error ? (
+                <p
+                  className="mt-2 line-clamp-2 break-all text-[10.5px] text-destructive/90"
+                  title={p.last_error}
+                >
+                  {p.last_error}
+                </p>
+              ) : null}
+              <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
+                <button
+                  onClick={() => mToggle.mutate({ id: p.id, enabled: !p.enabled })}
+                  role="switch"
+                  aria-checked={p.enabled}
+                  className={`inline-flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs ${p.enabled ? "bg-primary/15 text-primary" : "border border-white/10 text-muted-foreground"}`}
+                >
+                  <span
+                    className={`relative h-4 w-7 rounded-full transition ${p.enabled ? "bg-primary" : "bg-white/15"}`}
+                  >
+                    <span
+                      className={`absolute top-0.5 size-3 rounded-full bg-background transition ${p.enabled ? "left-3.5" : "left-0.5"}`}
+                    />
+                  </span>
+                  {p.enabled ? "Ligado" : "Desligado"}
+                </button>
+                <button
+                  onClick={() => mTest.mutate(p.id)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-2.5 py-1.5 text-xs hover:bg-white/5"
+                >
+                  <FlaskConical className="size-[12px] text-primary" strokeWidth={1.75} />
+                  Testar
+                </button>
+                <span className="ml-auto flex gap-1">
+                  <button
+                    onClick={() => mMove.mutate({ id: p.id, direction: "up" })}
+                    aria-label={`Subir ${p.name} na fila`}
+                    className="grid size-8 place-items-center rounded-lg border border-white/10 hover:bg-white/5"
+                  >
+                    <ArrowUp className="size-[13px] text-primary" strokeWidth={1.75} />
+                  </button>
+                  <button
+                    onClick={() => mMove.mutate({ id: p.id, direction: "down" })}
+                    aria-label={`Descer ${p.name} na fila`}
+                    className="grid size-8 place-items-center rounded-lg border border-white/10 hover:bg-white/5"
+                  >
+                    <ArrowDown className="size-[13px] text-primary" strokeWidth={1.75} />
+                  </button>
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {!shown.length ? <EmptyState icon={Bot} title="Nenhum provedor neste filtro" /> : null}
+    </div>
   );
 }
 
@@ -883,266 +854,52 @@ function QueueSection() {
       <div className="xl:order-2">
         <QuickTestCard />
       </div>
-      <ol className="space-y-2 xl:order-1">
-        {active.map((p: any, i: number) => (
-          <li
-            key={p.id}
-            className="nx-card grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-3"
-          >
-            <span className="grid size-7 shrink-0 place-items-center rounded-md bg-primary/15 font-display text-sm font-bold text-primary">
-              {i + 1}
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{p.name}</p>
-              <p className="truncate font-mono text-[11px] text-muted-foreground">
-                {p.default_model ?? "—"}
-              </p>
-              <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
-                <Gauge className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
-                <span>{p.avg_response_ms}ms</span>
-                <span className="opacity-50">·</span>
-                <Clock3 className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
-                <span className="truncate">
-                  {p.last_used_at ? new Date(p.last_used_at).toLocaleString("pt-BR") : "—"}
-                </span>
-              </p>
-            </div>
-            <StatusBadge status={p.status} />
-          </li>
-        ))}
-        {active.length === 0 && (
-          <p className="text-sm text-muted-foreground">Nenhum provedor ativo na fila.</p>
-        )}
-      </ol>
+      <Panel title="Ordem de rotação" icon={RefreshCw} className="xl:order-1">
+        <p className="-mt-1 mb-3 text-xs text-muted-foreground">
+          A Nexus tenta de cima para baixo. Se um falhar, o próximo responde. Para mudar a ordem,
+          use as setas em Funções → Provedores.
+        </p>
+        <ol className="relative space-y-2 before:absolute before:bottom-4 before:left-[17px] before:top-4 before:w-px before:bg-gradient-to-b before:from-primary/60 before:to-transparent">
+          {active.map((p: any, i: number) => (
+            <li
+              key={p.id}
+              className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border border-white/[0.07] bg-black/25 p-3"
+            >
+              <span
+                className={`relative z-10 grid size-9 shrink-0 place-items-center rounded-full font-display text-sm font-bold ${i === 0 ? "bg-primary text-primary-foreground shadow-[0_0_18px_var(--color-primary)]" : "border border-primary/30 bg-background text-primary"}`}
+              >
+                {i + 1}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{p.name}</p>
+                <p className="truncate font-mono text-[11px] text-muted-foreground">
+                  {p.default_model ?? "—"}
+                </p>
+                <p className="mt-0.5 flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+                  <Gauge className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+                  <span>{p.avg_response_ms}ms</span>
+                  <span className="opacity-50">·</span>
+                  <Clock3 className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
+                  <span className="truncate">
+                    {p.last_used_at ? new Date(p.last_used_at).toLocaleString("pt-BR") : "—"}
+                  </span>
+                </p>
+              </div>
+              <StatusBadge status={p.status} />
+            </li>
+          ))}
+          {active.length === 0 && (
+            <EmptyState icon={RefreshCw} title="Nenhum provedor ativo na fila" />
+          )}
+        </ol>
+      </Panel>
     </div>
   );
 }
 
 /* ============================ LOGS ============================ */
 
-function LogsSection() {
-  const list = useServerFn(adminListLogs);
-  const clear = useServerFn(adminClearLogs);
-  const { data, refetch } = useQuery({
-    queryKey: ["admin-logs"],
-    queryFn: () => list(),
-    refetchInterval: 5000,
-  });
-  const [fProvider, setFProvider] = useState("");
-  const [fStatus, setFStatus] = useState<"all" | "ok" | "err">("all");
-  const [fDate, setFDate] = useState("");
-  const [fQueue, setFQueue] = useState<"all" | "gateway" | "executor" | "designer" | "midia">(
-    "all",
-  );
-
-  const mClear = useMutation({
-    mutationFn: () => clear(),
-    onSuccess: () => {
-      toast.success("Logs limpos");
-      refetch();
-    },
-  });
-
-  const filtered = (data ?? []).filter((l: any) => {
-    if (fQueue !== "all" && (l.queue ?? "gateway") !== fQueue) return false;
-    if (fProvider && !(l.provider_slug ?? "").includes(fProvider.toLowerCase())) return false;
-    if (fStatus === "ok" && !l.success) return false;
-    if (fStatus === "err" && l.success) return false;
-    if (fDate && !new Date(l.ts).toISOString().startsWith(fDate)) return false;
-    return true;
-  });
-
-  function exportLogs() {
-    const blob = new Blob([JSON.stringify(filtered, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `nexus-logs-${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-2">
-        <input
-          placeholder="provedor"
-          value={fProvider}
-          onChange={(e) => setFProvider(e.target.value)}
-          className="rounded-md bg-input/60 px-2.5 py-2 text-xs outline-none focus:bg-input"
-        />
-        <input
-          type="date"
-          value={fDate}
-          onChange={(e) => setFDate(e.target.value)}
-          className="rounded-md bg-input/60 px-2.5 py-2 text-xs outline-none focus:bg-input"
-        />
-        <select
-          value={fStatus}
-          onChange={(e) => setFStatus(e.target.value as any)}
-          className="col-span-2 rounded-md bg-input/60 px-2.5 py-2 text-xs outline-none focus:bg-input"
-        >
-          <option value="all">Todos</option>
-          <option value="ok">Sucesso</option>
-          <option value="err">Erros</option>
-        </select>
-      </div>
-      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filtrar por fila">
-        {(
-          [
-            ["all", "Todas"],
-            ["gateway", "Gateway"],
-            ["executor", "Executor"],
-            ["designer", "Designer"],
-            ["midia", "Mídia"],
-          ] as const
-        ).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setFQueue(id)}
-            className={`rounded-full border px-3 py-1 text-[11px] ${fQueue === id ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"}`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-      <div className="flex gap-2">
-        <button
-          onClick={exportLogs}
-          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-border py-2 text-xs"
-        >
-          <Download className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
-          Exportar
-        </button>
-        <button
-          onClick={() => {
-            if (confirm("Apagar todos os logs?")) mClear.mutate();
-          }}
-          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md border border-destructive/30 py-2 text-xs text-destructive"
-        >
-          <Trash2 className="size-[12px]" strokeWidth={1.75} />
-          Limpar
-        </button>
-      </div>
-      <ul className="space-y-2">
-        {filtered.map((l: any) => (
-          <li key={l.id} className="nx-card p-3">
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 text-xs">
-              <span
-                className={`inline-flex items-center gap-1.5 truncate ${l.success ? "text-[oklch(0.85_0.17_145)]" : "text-destructive"}`}
-              >
-                {l.success ? (
-                  <CircleCheck className="size-[12px]" strokeWidth={2} />
-                ) : (
-                  <CircleX className="size-[12px]" strokeWidth={2} />
-                )}
-                <span className="truncate">{l.provider_slug ?? "—"}</span>
-              </span>
-              <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground">
-                <Calendar className="size-[11px] text-primary opacity-90" strokeWidth={1.75} />
-                {new Date(l.ts).toLocaleString("pt-BR")}
-              </span>
-            </div>
-            <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-              <span className="truncate">{l.model ?? "—"}</span>
-              <span className="shrink-0">{l.latency_ms}ms</span>
-            </div>
-            <div className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
-              <span className="rounded-full border border-primary/40 px-2 py-0.5 text-primary">
-                fila: {l.queue ?? "gateway"}
-              </span>
-              {l.caller && <span className="truncate">origem: {l.caller}</span>}
-            </div>
-            {l.error && (
-              <p className="mt-1 inline-flex items-center gap-1.5 truncate text-[11px] text-destructive/80">
-                <TriangleAlert className="size-[11px]" strokeWidth={1.75} />
-                <span className="truncate">{l.error}</span>
-              </p>
-            )}
-          </li>
-        ))}
-        {filtered.length === 0 && <p className="text-sm text-muted-foreground">Sem registros.</p>}
-      </ul>
-    </div>
-  );
-}
-
 /* ============================ MONITORAMENTO ============================ */
-
-function MonitoringSection() {
-  const list = useServerFn(adminListProviders);
-  const logs = useServerFn(adminListLogs);
-  const { data: providers } = useQuery({
-    queryKey: ["mon-prov"],
-    queryFn: () => list(),
-    refetchInterval: 10_000,
-  });
-  const { data: logsData } = useQuery({
-    queryKey: ["mon-logs"],
-    queryFn: () => logs(),
-    refetchInterval: 10_000,
-  });
-
-  const now = Date.now();
-  const last1h = (logsData ?? []).filter((l: any) => now - new Date(l.ts).getTime() < 3600_000);
-  const last24h = (logsData ?? []).filter((l: any) => now - new Date(l.ts).getTime() < 86400_000);
-  const failures = (logsData ?? []).filter((l: any) => !l.success).length;
-  const total = (logsData ?? []).length;
-  const successRate = total ? Math.round(((total - failures) / total) * 100) : 100;
-  const avg = (() => {
-    const v = (logsData ?? []).map((l: any) => l.latency_ms).filter(Boolean);
-    if (!v.length) return 0;
-    return Math.round(v.reduce((a: number, b: number) => a + b, 0) / v.length);
-  })();
-
-  const perProvider: Record<string, number> = {};
-  for (const l of (logsData ?? []) as any[]) {
-    perProvider[l.provider_slug ?? "—"] = (perProvider[l.provider_slug ?? "—"] ?? 0) + 1;
-  }
-
-  return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
-        <Card icon={Activity} label="1h" value={String(last1h.length)} />
-        <Card icon={BarChart3} label="24h" value={String(last24h.length)} />
-        <Card icon={CircleX} label="Falhas" value={String(failures)} />
-        <Card icon={Gauge} label="Médio" value={avg ? `${avg}ms` : "—"} />
-        <Card icon={CircleCheck} label="Disponibilidade" value={`${successRate}%`} />
-        <Card icon={Settings} label="Provedores" value={String(providers?.length ?? 0)} />
-      </div>
-
-      <div className="nx-card p-3">
-        <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
-          <Brain className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
-          Consumo por provedor
-        </p>
-        <ul className="mt-2 space-y-1.5">
-          {Object.entries(perProvider)
-            .sort((a, b) => b[1] - a[1])
-            .map(([slug, count]) => {
-              const max = Math.max(...Object.values(perProvider));
-              const pct = Math.round((count / max) * 100);
-              return (
-                <li key={slug}>
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="truncate">{slug}</span>
-                    <span className="text-muted-foreground">{count}</span>
-                  </div>
-                  <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-muted">
-                    <div className="h-full bg-primary" style={{ width: `${pct}%` }} />
-                  </div>
-                </li>
-              );
-            })}
-          {!Object.keys(perProvider).length && (
-            <p className="text-xs text-muted-foreground">Sem dados.</p>
-          )}
-        </ul>
-      </div>
-    </div>
-  );
-}
 
 /* ============================ N8N ============================ */
 
@@ -1175,7 +932,7 @@ Content-Type: application/json
   }
 
   return (
-    <div className="space-y-3">
+    <div className="grid gap-4 lg:grid-cols-2 [&>.nx-card]:p-4">
       <div className="nx-card p-3">
         <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">
           <Globe className="size-[12px] text-primary opacity-90" strokeWidth={1.75} />
@@ -1353,7 +1110,7 @@ function KV({
 
 /* ============================ SISTEMA ============================ */
 
-const NEXUS_VERSION = "1.4.0";
+const NEXUS_VERSION = "2.0.0";
 
 function SystemSection() {
   const getStats = useServerFn(adminGetStats);
@@ -1399,8 +1156,22 @@ function SystemSection() {
       : "text-destructive";
 
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
+    <div className="space-y-4">
+      <div className="nx-card nx-scan relative overflow-hidden p-6 text-center">
+        <div className="mx-auto flex w-fit items-center gap-4">
+          <NexoMascot size={64} state={overallActive ? "idle" : "error"} />
+          <div className="text-left">
+            <p className="nx-eyebrow">Status geral</p>
+            <p
+              className={`mt-1 inline-flex items-center gap-2 font-display text-2xl font-semibold ${statusColor}`}
+            >
+              <StatusIcon className="size-6" strokeWidth={2} />
+              {statusLabel}
+            </p>
+          </div>
+        </div>
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         <Card icon={Tag} label="Versão" value={NEXUS_VERSION} />
         <Card
           icon={Calendar}
@@ -1411,17 +1182,6 @@ function SystemSection() {
         <Card icon={Brain} label="Modelos" value={String(totalModels)} />
         <Card icon={Package} label="Gratuitos" value={String(freeModels)} />
         <Card icon={Package} label="Pagos" value={String(paidModels)} />
-      </div>
-      <div className="nx-card p-4 text-center">
-        <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-          Status geral
-        </p>
-        <p
-          className={`mt-2 inline-flex items-center justify-center gap-2 font-display text-xl font-semibold ${statusColor}`}
-        >
-          <StatusIcon className="size-[20px]" strokeWidth={2} />
-          {statusLabel}
-        </p>
       </div>
     </div>
   );
@@ -1472,8 +1232,8 @@ function MissionsSection() {
   const ranked = learning?.stats ?? [];
 
   return (
-    <div className="space-y-3">
-      <div className="nx-card p-4">
+    <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:items-start">
+      <div className="nx-card p-4 lg:col-span-2">
         <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
           <Target className={NX_ICON_SM} strokeWidth={1.75} />
           Nova missão
@@ -1482,7 +1242,7 @@ function MissionsSection() {
           value={objective}
           onChange={(e) => setObjective(e.target.value)}
           placeholder="Descreva o objetivo. Ex: criar um logo minimalista em amarelo para a Nexus."
-          className="mt-2 h-24 w-full resize-none rounded-md border border-border bg-background/50 p-2 text-sm outline-none focus:border-primary"
+          className="mt-2 h-24 w-full resize-none rounded-xl border border-white/10 bg-black/30 p-3 text-sm outline-none focus:border-primary/60"
         />
         <button
           onClick={() => objective.trim() && mCreate.mutate({ objective: objective.trim() })}
@@ -1494,7 +1254,7 @@ function MissionsSection() {
         </button>
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 lg:col-span-2 lg:grid-cols-4">
         <Card icon={Rocket} label="Missões" value={String(missions?.length ?? 0)} />
         <Card icon={Brain} label="Aprendizado" value={String(totalRecords)} />
       </div>
@@ -1509,7 +1269,7 @@ function MissionsSection() {
         ) : (
           <ul className="mt-2 space-y-2">
             {missions.map((m: any) => (
-              <li key={m.id} className="rounded-md border border-border p-2">
+              <li key={m.id} className="rounded-xl border border-white/[0.07] bg-black/25 p-3">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{m.objective}</p>

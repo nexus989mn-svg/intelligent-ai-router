@@ -1,10 +1,11 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { Logo } from "@/components/nexus/Logo";
 import { NexoMascot, type NexoState } from "@/components/nexus/NexoMascot";
 import { NexusCosmos } from "@/components/nexus/NexusCosmos";
+import { NexusCore3D } from "@/components/nexus/NexusCore3D";
 import { supabase } from "@/integrations/supabase/client";
 import { publicGetStatus } from "@/lib/nexus/public.functions";
 import {
@@ -88,6 +89,7 @@ function Home() {
   const [bootDone, setBootDone] = useState(false);
   const clock = useLiveClock();
 
+  const navigate = useNavigate();
   useEffect(() => {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     supabase.auth.getUser().then(async ({ data }) => {
@@ -97,11 +99,17 @@ function Home() {
           .from("user_roles")
           .select("role")
           .eq("user_id", data.user.id);
-        setIsAdmin(!!r?.some((x) => x.role === "admin"));
+        const admin = !!r?.some((x) => x.role === "admin");
+        setIsAdmin(admin);
+        // Logado: a Nexus abre direto no chat (a Central Operacional é a tela de quem está fora).
+        if (admin) {
+          navigate({ to: "/nexus" });
+          return;
+        }
       }
       setTimeout(() => setBootDone(true), reduce ? 0 : 1500);
     });
-  }, []);
+  }, [navigate]);
 
   const getStatus = useServerFn(publicGetStatus);
   const { data: status } = useQuery({
@@ -121,20 +129,26 @@ function Home() {
       {!bootDone && <Splash />}
       <div className="fixed inset-0 z-0 overflow-hidden">
         <NexusCosmos
-          className="absolute inset-0 h-full w-full lg:hidden"
+          className="absolute inset-0 h-full w-full opacity-50"
           cx={0.5}
-          cy={0.22}
-          intensity={0.55}
-          pulseKey={status?.totalRequests}
+          cy={0.3}
+          intensity={0.45}
         />
-        <NexusCosmos
-          className="absolute inset-0 hidden h-full w-full lg:block"
-          cx={0.3}
-          cy={0.45}
+        <NexusCore3D
+          className="absolute inset-x-0 top-0 h-[62vh] w-full lg:hidden"
+          pulseKey={status?.totalRequests}
           intensity={1}
-          pulseKey={status?.totalRequests}
+          zoom={1.35}
         />
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,oklch(0.11_0.004_250/0.35)_10%,oklch(0.11_0.004_250/0.88)_100%)]" />
+        <NexusCore3D
+          className="absolute inset-0 hidden h-full w-full lg:block"
+          pulseKey={status?.totalRequests}
+          intensity={1}
+          offsetX={-0.95}
+          offsetY={0.05}
+          zoom={1.1}
+        />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_25%,oklch(0.11_0.004_250/0.8)_100%)]" />
       </div>
 
       <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-10 pt-5 md:max-w-3xl lg:max-w-6xl lg:px-10">

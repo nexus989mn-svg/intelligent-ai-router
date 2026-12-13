@@ -270,3 +270,35 @@ export const adminRunTestChat = createServerFn({ method: "POST" })
       max_tokens: 256,
     });
   });
+
+/** Visão geral das últimas 24h (dashboard e monitoramento), agregada no servidor. */
+export const adminOverview = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const since = new Date(Date.now() - 86_400_000).toISOString();
+    const [{ data: providers }, { data: logs }, { count: totalRequests }, { data: lastOk }] =
+      await Promise.all([
+        context.supabase
+          .from("providers")
+          .select("slug, name, status, enabled, queue_position, avg_response_ms, last_error")
+          .order("queue_position"),
+        context.supabase
+          .from("request_logs")
+          .select("ts, success, latency_ms, provider_slug, queue, switch_reason, error")
+          .gte("ts", since)
+          .order("ts", { ascending: false })
+          .limit(5000),
+        context.supabase.from("request_logs").select("*", { count: "exact", head: true }),
+        context.supabase
+          .from("request_logs")
+          .select("ts")
+          .eq("success", true)
+          .order("ts", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+      ]);
+    const { buildOverview } = await import("./overview");
+    const o = buildOverview((logs ?? []) as any, (providers ?? []) as any);
+    return { ...o, totalRequests: totalRequests ?? 0, lastActivity: lastOk?.ts ?? null };
+  });

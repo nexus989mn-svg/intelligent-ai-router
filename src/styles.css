@@ -153,10 +153,25 @@
 }
 
 @layer utilities {
+  /* Cartão padrão de todas as abas: vidro escuro com borda dourada sutil e luz no topo. */
   .nx-card {
-    background: var(--color-card);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-lg);
+    position: relative;
+    background:
+      linear-gradient(180deg, oklch(0.86 0.18 95 / 0.045), transparent 38%),
+      oklch(0.15 0.006 250 / 0.78);
+    border: 1px solid oklch(0.86 0.18 95 / 0.13);
+    border-radius: var(--radius-xl);
+    box-shadow:
+      inset 0 1px 0 oklch(1 0 0 / 0.04),
+      0 10px 30px -18px oklch(0 0 0 / 0.8);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition:
+      border-color 0.25s,
+      box-shadow 0.25s;
+  }
+  .nx-card:hover {
+    border-color: oklch(0.86 0.18 95 / 0.24);
   }
   .nx-glow {
     box-shadow:
@@ -247,43 +262,40 @@
   }
 }
 
-/* Mascote Nexo */
+/* Mascote Nexus (lobo cibernético) */
 .nexo .nexo-float {
-  animation: nexo-float 3.6s ease-in-out infinite;
+  animation: nexo-float 4.2s ease-in-out infinite;
   transform-origin: 60px 60px;
 }
-.nexo .nexo-shadow {
-  animation: nexo-shadow 3.6s ease-in-out infinite;
-  transform-origin: 60px 112px;
-}
-.nexo .nexo-vortex {
-  animation: nexo-spin 6s linear infinite;
+.nexo .nexo-halo {
+  animation: nexo-halo 4.2s ease-in-out infinite;
+  transform-origin: 60px 62px;
 }
 .nexo .nexo-eyes {
-  animation: nexo-blink 5s infinite;
-  transform-origin: 60px 55px;
+  animation: nexo-eyes 3.2s ease-in-out infinite;
 }
-.nexo .nexo-tip {
-  animation: nexo-tip 2.4s ease-in-out infinite;
+.nexo .nexo-core {
+  animation: nexo-core 2.4s ease-in-out infinite;
+  transform-origin: 60px 44px;
 }
 .nexo .nexo-code {
-  opacity: 0.35;
+  opacity: 0.25;
 }
-.nexo--thinking .nexo-vortex {
-  animation-duration: 1.1s;
+.nexo--thinking .nexo-eyes {
+  animation-duration: 0.9s;
 }
-.nexo--thinking .nexo-float {
-  animation-duration: 2.2s;
+.nexo--thinking .nexo-core {
+  animation-duration: 0.8s;
 }
 .nexo--working .nexo-code {
   opacity: 1;
-  animation: nexo-code 0.9s linear infinite;
+  animation: nexo-code 0.8s linear infinite;
 }
-.nexo--working .nexo-vortex {
-  animation-duration: 2s;
+.nexo--working .nexo-core {
+  animation-duration: 1.2s;
 }
 .nexo--error .nexo-float {
-  animation: nexo-shake 0.5s ease-in-out 2;
+  animation: nexo-shake 0.45s ease-in-out 2;
 }
 @keyframes nexo-float {
   0%,
@@ -291,56 +303,43 @@
     transform: translateY(0);
   }
   50% {
-    transform: translateY(-5px);
+    transform: translateY(-3px);
   }
 }
-@keyframes nexo-shadow {
+@keyframes nexo-halo {
   0%,
   100% {
-    transform: scaleX(1);
-    opacity: 0.18;
+    opacity: 0.75;
+    transform: scale(1);
   }
   50% {
-    transform: scaleX(0.82);
-    opacity: 0.1;
+    opacity: 1;
+    transform: scale(1.06);
   }
 }
-@keyframes nexo-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes nexo-blink {
-  0%,
-  46%,
-  50%,
-  100% {
-    transform: scaleY(1);
-  }
-  48% {
-    transform: scaleY(0.1);
-  }
-}
-@keyframes nexo-tip {
+@keyframes nexo-eyes {
   0%,
   100% {
     opacity: 1;
   }
   50% {
-    opacity: 0.45;
+    opacity: 0.55;
+  }
+}
+@keyframes nexo-core {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.75;
   }
 }
 @keyframes nexo-code {
-  from {
-    transform: translateY(-4px);
-    opacity: 0.2;
-  }
-  40% {
-    opacity: 1;
-  }
   to {
-    transform: translateY(6px);
-    opacity: 0;
+    stroke-dashoffset: -16;
   }
 }
 @keyframes nexo-shake {
@@ -416,5 +415,78 @@
   }
   100% {
     width: 1.2em;
+  }
+}
+
+/* ---------- 3D: cartões que inclinam com o ponteiro ---------- */
+.nx-tilt {
+  transform-style: preserve-3d;
+  transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(0);
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+.nx-tilt > * {
+  transform: translateZ(18px);
+}
+.nx-tilt::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    420px circle at var(--mx, 50%) var(--my, 0%),
+    oklch(0.86 0.18 95 / 0.12),
+    transparent 45%
+  );
+  opacity: var(--glow, 0);
+  transition: opacity 0.3s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-tilt {
+    transform: none !important;
+  }
+}
+
+/* Faixa de varredura no topo dos painéis (efeito holograma) */
+.nx-scan {
+  position: relative;
+  overflow: hidden;
+}
+.nx-scan::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -40%;
+  height: 40%;
+  background: linear-gradient(180deg, transparent, oklch(0.85 0.12 210 / 0.06), transparent);
+  animation: nx-scan 6s linear infinite;
+  pointer-events: none;
+}
+@keyframes nx-scan {
+  to {
+    top: 140%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-scan::after {
+    animation: none;
+    display: none;
+  }
+}
+
+.nx-bar-in {
+  animation: nx-bar-in 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform-origin: bottom;
+}
+@keyframes nx-bar-in {
+  from {
+    transform: scaleY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-bar-in {
+    animation: none;
   }
 }

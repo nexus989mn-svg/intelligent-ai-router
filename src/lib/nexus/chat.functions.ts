@@ -129,6 +129,8 @@ const SendInput = z.object({
   autoWeb: z.boolean().default(true),
   skills: z.array(z.string().max(80)).max(3).default([]),
   autoSkills: z.boolean().default(true),
+  /** refaz a última resposta da conversa (sem repetir a mensagem do usuário) */
+  regenerate: z.boolean().default(false),
 });
 
 function titleFrom(text: string) {
@@ -162,7 +164,9 @@ export const chatSend = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => {
     const v = SendInput.parse(d);
-    if (!v.message.trim() && !v.attachments.length) throw new Error("Mensagem vazia");
+    if (!v.regenerate && !v.message.trim() && !v.attachments.length)
+      throw new Error("Mensagem vazia");
+    if (v.regenerate && !v.conversationId) throw new Error("Nada para regenerar");
     return v;
   })
   .handler(async ({ context, data }) => {
@@ -193,6 +197,30 @@ export const chatSend = createServerFn({ method: "POST" })
       if (!own || own.user_id !== context.userId) throw new Error("Conversa não encontrada");
     }
 
+    // Regenerar: apaga a(s) resposta(s) depois da última mensagem do usuário e responde de novo.
+    let skipUserInsert = false;
+    if (data.regenerate) {
+      const { data: lastUser } = await db
+        .from("nexus_messages")
+        .select("id, content, meta")
+        .eq("conversation_id", conversationId)
+        .eq("role", "user")
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (!lastUser) throw new Error("Nada para regenerar");
+      await db
+        .from("nexus_messages")
+        .delete()
+        .eq("conversation_id", conversationId)
+        .gt("id", lastUser.id);
+      data.message = String(lastUser.content ?? "");
+      const prevTool = lastUser.meta?.tool;
+      if (prevTool && ["chat", "image", "voice", "video", "web"].includes(prevTool))
+        data.tool = prevTool;
+      skipUserInsert = true;
+    }
+
     const savedAttachments = data.attachments.map((a) => ({
       kind: a.kind,
       name: a.name,
@@ -200,13 +228,14 @@ export const chatSend = createServerFn({ method: "POST" })
       preview:
         a.kind === "image" ? (a.data.length < 900_000 ? a.data : null) : a.data.slice(0, 400),
     }));
-    await db.from("nexus_messages").insert({
-      conversation_id: conversationId,
-      role: "user",
-      content: data.message,
-      attachments: savedAttachments.length ? savedAttachments : null,
-      meta: { tool: data.tool },
-    });
+    if (!skipUserInsert)
+      await db.from("nexus_messages").insert({
+        conversation_id: conversationId,
+        role: "user",
+        content: data.message,
+        attachments: savedAttachments.length ? savedAttachments : null,
+        meta: { tool: data.tool },
+      });
 
     const { detectAgentRequest } = await import("./agents/agents");
     const agentRequest =

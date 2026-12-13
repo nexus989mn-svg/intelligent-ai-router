@@ -37,6 +37,15 @@
   e testa com 3 conversas antes de mostrar. Você salva e conversa com ele no chat.
 - **Skills da internet:** na aba Skills, "Buscar na internet", "Nexus escreve" ou importar por link de SKILL.md.
 
+## Visual novo (v2.1)
+
+- **O chat é o app.** Ao entrar você cai direto no chat (estilo ChatGPT/Claude), com histórico na lateral, "+" para anexar, criar imagem, vídeo, voz, pesquisar na web, criar agente e escolher skills. Botão de regenerar na última resposta.
+- **Funções abrem como páginas de configuração** (botão "Funções" no chat ou ícone de grade): Dashboard, Monitoramento, Logs, Agentes, Skills, Provedores, Credenciais, Fila, Smart Routing, n8n, Executor, Missões, Bolt, Fluxos, Design Studio, Imagem & Vídeo, Voz, 3D, Segurança e Sistema. "Voltar ao chat" no topo.
+- **Mascote novo:** lobo cibernético dourado (olhos ciano; vermelhos quando dá erro).
+- **Fundo 3D real (three.js):** galáxia com núcleo, anéis e partículas no chat, nas funções e no Dashboard. Pausa fora da tela e respeita "reduzir movimento". Dá para desligar em "Efeitos 3D" na lateral do chat.
+- **Dashboard / Monitoramento / Logs refeitos:** chamadas por hora, motivos de falha em português, saúde de cada provedor, disponibilidade e p95.
+- **Provedores, Credenciais, Fila, n8n, Sistema, Missões:** cartões em grade, filtros, status claro e barra de sucesso.
+
 ## Variáveis opcionais (Secrets do Lovable)
 | Nome | Padrão | Para quê |
 |---|---|---|

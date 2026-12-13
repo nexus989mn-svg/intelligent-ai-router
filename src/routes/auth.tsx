@@ -32,7 +32,7 @@ function AuthPage() {
       if (!data.user) return;
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") setStep("mfa");
-      else navigate({ to: "/" });
+      else navigate({ to: "/nexus" });
     })();
   }, [navigate]);
 
@@ -48,7 +48,7 @@ function AuthPage() {
         return;
       }
       toast.success("Bem-vindo");
-      navigate({ to: "/" });
+      navigate({ to: "/nexus" });
     } catch (err: any) {
       toast.error(
         err?.message === "Invalid login credentials"
@@ -74,7 +74,7 @@ function AuthPage() {
       });
       if (error) throw error;
       toast.success("Verificado");
-      navigate({ to: "/" });
+      navigate({ to: "/nexus" });
     } catch (err: any) {
       toast.error(
         err?.message?.includes("Invalid")

@@ -52,3 +52,10 @@ OpenAI function-tool requests retain the original tools, tool_choice and ordered
 - 3D: each generate call has a time budget (MESH3D_CALL_BUDGET_MS) and returns `retryable`; the panel queues automatic retries. Meshy/Tripo are optional fallbacks, off unless MESH3D_EXTRA_ENGINE + key are set.
 - Web browsing (src/lib/nexus/web): free search chain Tavily/Brave/Jina (only if their free keys exist) → DuckDuckGo HTML → Wikipedia; pages read directly, then via r.jina.ai for JS sites. `isPublicUrl` must guard every fetched URL. Chat browses automatically when `needsWeb` matches or the "Pesquisar" tool is used, and answers cite [n] sources.
 - Agents (table nexus_agents, src/lib/nexus/agents): Nexus drafts niche agents (research → JSON spec → skills linked/searched/written → 3 simulated tests → rule fixes). Drafts are only saved when the admin taps "Salvar agente"; skills found or written for an agent stay disabled unless approved. Agents are used only inside the Nexus chat — they are not exposed in the public API.
+
+### UI v2.1
+- `/nexus` = chat full-screen (`NexusChatPanel`), app principal. Admin redireciona para lá após login.
+- `/admin#<id>` = páginas de funções; lista única em `src/components/nexus/functions-nav.ts`.
+- Kit visual: `src/components/nexus/ui-kit.tsx` (StatTile, Panel, Tilt, Meter, Ring, StatusDot). Fundo: `NexusBackdrop` + `NexusCore3D` (three.js lazy; toggle `localStorage["nexus:fx"]`).
+- Mascote: `NexoMascot` (lobo cibernético, estados idle/thinking/working/error).
+- Visão geral: `adminOverview` (admin.functions.ts) + agregação pura `lib/nexus/overview.ts` (testada).
