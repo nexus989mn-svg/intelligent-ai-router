@@ -20,8 +20,17 @@ export const Route = createFileRoute("/api/public/v1/design/process")({
     handlers: {
       OPTIONS: () => new Response(null, { status: 204, headers: CORS }),
       POST: async ({ request }) => {
+        {
+          const { rateLimit } = await import("@/lib/nexus/security.server");
+          const limited = rateLimit(request, "v1/design/process");
+          if (limited) return limited;
+        }
         const token = process.env["NEXUS_GATEWAY_TOKEN"];
-        if (!token) return json({ error: { message: "NEXUS_GATEWAY_TOKEN não configurado" } }, { status: 503 });
+        if (!token)
+          return json(
+            { error: { message: "NEXUS_GATEWAY_TOKEN não configurado" } },
+            { status: 503 },
+          );
         const h = request.headers.get("authorization") || "";
         if (h !== `Bearer ${token}` && request.headers.get("x-api-key") !== token)
           return json({ error: { message: "Unauthorized" } }, { status: 401 });

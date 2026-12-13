@@ -4,11 +4,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { SmartConfig } from "./router";
 
 async function ensureAdmin(context: any) {
-  const { data, error } = await context.supabase.rpc("has_role", {
-    _user_id: context.userId,
-    _role: "admin",
-  });
-  if (error || !data) throw new Error("Forbidden");
+  const { requireAdmin } = await import("@/lib/nexus/security.server");
+  await requireAdmin(context);
 }
 
 export const srListJobs = createServerFn({ method: "GET" })

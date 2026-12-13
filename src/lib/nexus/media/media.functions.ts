@@ -3,11 +3,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 async function ensureAdmin(context: any) {
-  const { data, error } = await context.supabase.rpc("has_role", {
-    _user_id: context.userId,
-    _role: "admin",
-  });
-  if (error || !data) throw new Error("Forbidden");
+  const { requireAdmin } = await import("@/lib/nexus/security.server");
+  await requireAdmin(context);
 }
 
 export const mqCatalog = createServerFn({ method: "GET" })
@@ -161,6 +158,7 @@ export const mqGenerate = createServerFn({ method: "POST" })
       forceKey: data.forceKey,
       source: "panel",
       createdBy: context.userId,
+      strictClone: data.kind === "voice_clone",
     });
   });
 
@@ -172,7 +170,6 @@ export const mqListVoices = createServerFn({ method: "GET" })
       .from("mq_voices")
       .select(
         "id, name, description, sample_url, engine, language, provider, external_voice_id, status, sample_seconds, api_token, created_at",
-
       )
       .order("created_at", { ascending: false });
     if (error) throw new Error(error.message);
@@ -378,6 +375,6 @@ export const mqSpeakVoice = createServerFn({ method: "POST" })
       sampleUrl: voice.sample_url,
       source: "panel",
       createdBy: context.userId,
+      strictClone: true,
     });
   });
-

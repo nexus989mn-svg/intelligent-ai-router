@@ -3,15 +3,18 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 async function ensureAdmin(context: any) {
-  const { data, error } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
-  if (error || !data) throw new Error("Forbidden");
+  const { requireAdmin } = await import("@/lib/nexus/security.server");
+  await requireAdmin(context);
 }
 
 export const adminListProviders = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await ensureAdmin(context);
-    const { data, error } = await context.supabase.from("providers").select("*").order("queue_position", { ascending: true });
+    const { data, error } = await context.supabase
+      .from("providers")
+      .select("*")
+      .order("queue_position", { ascending: true });
     if (error) throw new Error(error.message);
     return data ?? [];
   });
@@ -23,17 +26,27 @@ export const adminTestAllProviders = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { validateProvider } = await import("./validator");
 
-    const { data: providers } = await supabaseAdmin.from("providers").select("*").order("queue_position", { ascending: true });
+    const { data: providers } = await supabaseAdmin
+      .from("providers")
+      .select("*")
+      .order("queue_position", { ascending: true });
     if (!providers) return { results: [] };
 
     const results: any[] = [];
     for (const p of providers) {
       const r = await validateProvider(supabaseAdmin, p as any);
       results.push({
-        slug: p.slug, name: (p as any).name, status: r.final_status,
-        picked_model: r.picked_model, pick_reason: r.pick_reason,
-        models_total: r.models_total, models_free: r.models_free, models_paid: r.models_paid,
-        is_limited: r.is_limited, latency_ms: r.test_latency_ms, message: r.message,
+        slug: p.slug,
+        name: (p as any).name,
+        status: r.final_status,
+        picked_model: r.picked_model,
+        pick_reason: r.pick_reason,
+        models_total: r.models_total,
+        models_free: r.models_free,
+        models_paid: r.models_paid,
+        is_limited: r.is_limited,
+        latency_ms: r.test_latency_ms,
+        message: r.message,
       });
     }
     return { results };
@@ -46,7 +59,11 @@ export const adminTestProvider = createServerFn({ method: "POST" })
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { validateProvider } = await import("./validator");
-    const { data: p } = await supabaseAdmin.from("providers").select("*").eq("id", data.id).single();
+    const { data: p } = await supabaseAdmin
+      .from("providers")
+      .select("*")
+      .eq("id", data.id)
+      .single();
     if (!p) throw new Error("Provider not found");
     const r = await validateProvider(supabaseAdmin, p as any);
     return {
@@ -63,10 +80,13 @@ export const adminToggleProvider = createServerFn({ method: "POST" })
   .inputValidator((d: { id: string; enabled: boolean }) => d)
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
-    const { error } = await context.supabase.from("providers").update({
-      enabled: data.enabled,
-      status: data.enabled ? "active" : "disabled",
-    }).eq("id", data.id);
+    const { error } = await context.supabase
+      .from("providers")
+      .update({
+        enabled: data.enabled,
+        status: data.enabled ? "active" : "disabled",
+      })
+      .eq("id", data.id);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
@@ -76,15 +96,25 @@ export const adminReorderProvider = createServerFn({ method: "POST" })
   .inputValidator((d: { id: string; direction: "up" | "down" }) => d)
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
-    const { data: list } = await context.supabase.from("providers").select("id, queue_position").order("queue_position", { ascending: true });
+    const { data: list } = await context.supabase
+      .from("providers")
+      .select("id, queue_position")
+      .order("queue_position", { ascending: true });
     if (!list) return { ok: false };
     const idx = list.findIndex((p: any) => p.id === data.id);
     if (idx === -1) return { ok: false };
     const swapIdx = data.direction === "up" ? idx - 1 : idx + 1;
     if (swapIdx < 0 || swapIdx >= list.length) return { ok: false };
-    const a = list[idx], b = list[swapIdx];
-    await context.supabase.from("providers").update({ queue_position: b.queue_position }).eq("id", a.id);
-    await context.supabase.from("providers").update({ queue_position: a.queue_position }).eq("id", b.id);
+    const a = list[idx],
+      b = list[swapIdx];
+    await context.supabase
+      .from("providers")
+      .update({ queue_position: b.queue_position })
+      .eq("id", a.id);
+    await context.supabase
+      .from("providers")
+      .update({ queue_position: a.queue_position })
+      .eq("id", b.id);
     return { ok: true };
   });
 
@@ -100,14 +130,30 @@ export const adminDeleteProvider = createServerFn({ method: "POST" })
 
 export const adminCreateProvider = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { slug: string; name: string; secret_name: string; base_url: string; default_model?: string }) => d)
+  .inputValidator(
+    (d: {
+      slug: string;
+      name: string;
+      secret_name: string;
+      base_url: string;
+      default_model?: string;
+    }) => d,
+  )
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
-    const { data: maxRow } = await context.supabase.from("providers").select("queue_position").order("queue_position", { ascending: false }).limit(1).maybeSingle();
+    const { data: maxRow } = await context.supabase
+      .from("providers")
+      .select("queue_position")
+      .order("queue_position", { ascending: false })
+      .limit(1)
+      .maybeSingle();
     const next = (maxRow?.queue_position ?? 0) + 1;
     const { error } = await context.supabase.from("providers").insert({
-      slug: data.slug, name: data.name, secret_name: data.secret_name,
-      base_url: data.base_url, default_model: data.default_model ?? null,
+      slug: data.slug,
+      name: data.name,
+      secret_name: data.secret_name,
+      base_url: data.base_url,
+      default_model: data.default_model ?? null,
       queue_position: next,
     });
     if (error) throw new Error(error.message);
@@ -116,7 +162,15 @@ export const adminCreateProvider = createServerFn({ method: "POST" })
 
 export const adminUpdateProvider = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { id: string; name?: string; secret_name?: string; base_url?: string; default_model?: string | null }) => d)
+  .inputValidator(
+    (d: {
+      id: string;
+      name?: string;
+      secret_name?: string;
+      base_url?: string;
+      default_model?: string | null;
+    }) => d,
+  )
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
     const patch: any = {};
@@ -143,7 +197,9 @@ export const adminGetSecretsStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await ensureAdmin(context);
-    const { data: providers } = await context.supabase.from("providers").select("id, slug, secret_name");
+    const { data: providers } = await context.supabase
+      .from("providers")
+      .select("id, slug, secret_name");
     const status: Record<string, boolean> = {};
     for (const p of providers ?? []) {
       status[(p as any).id] = !!process.env[(p as any).secret_name];
@@ -165,7 +221,10 @@ export const adminListLogs = createServerFn({ method: "GET" })
   .handler(async ({ context }) => {
     await ensureAdmin(context);
     const { data, error } = await context.supabase
-      .from("request_logs").select("*").order("ts", { ascending: false }).limit(200);
+      .from("request_logs")
+      .select("*")
+      .order("ts", { ascending: false })
+      .limit(200);
     if (error) throw new Error(error.message);
     return data ?? [];
   });
@@ -174,9 +233,20 @@ export const adminGetStats = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await ensureAdmin(context);
-    const { data: providers } = await context.supabase.from("providers").select("*").order("queue_position", { ascending: true });
-    const { count: totalRequests } = await context.supabase.from("request_logs").select("*", { count: "exact", head: true });
-    const { data: lastOk } = await context.supabase.from("request_logs").select("ts, provider_slug").eq("success", true).order("ts", { ascending: false }).limit(1).maybeSingle();
+    const { data: providers } = await context.supabase
+      .from("providers")
+      .select("*")
+      .order("queue_position", { ascending: true });
+    const { count: totalRequests } = await context.supabase
+      .from("request_logs")
+      .select("*", { count: "exact", head: true });
+    const { data: lastOk } = await context.supabase
+      .from("request_logs")
+      .select("ts, provider_slug")
+      .eq("success", true)
+      .order("ts", { ascending: false })
+      .limit(1)
+      .maybeSingle();
     const active = (providers ?? []).filter((p: any) => p.enabled && p.status === "active");
     return {
       providers: providers ?? [],

@@ -13,9 +13,11 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/route'
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/admin/route'
+import { Route as AuthenticatedNexusRouteImport } from './routes/_authenticated/nexus'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as ApiExecutorSplatRouteImport } from './routes/api/executor/$'
 import { Route as ApiPublicExecutorSplatRouteImport } from './routes/api/public/executor/$'
+import { Route as ApiPublicV1MessagesRouteImport } from './routes/api/public/v1/messages'
 import { Route as ApiPublicV1MissionsRouteImport } from './routes/api/public/v1/missions'
 import { Route as ApiPublicV1ModelsRouteImport } from './routes/api/public/v1/models'
 import { Route as ApiPublicV1AudioSpeechRouteImport } from './routes/api/public/v1/audio.speech'
@@ -51,6 +53,11 @@ const AuthenticatedAdminRouteRoute = AuthenticatedAdminRouteRouteImport.update({
   path: '/admin',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedNexusRoute = AuthenticatedNexusRouteImport.update({
+  id: '/nexus',
+  path: '/nexus',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -64,6 +71,11 @@ const ApiExecutorSplatRoute = ApiExecutorSplatRouteImport.update({
 const ApiPublicExecutorSplatRoute = ApiPublicExecutorSplatRouteImport.update({
   id: '/api/public/executor/$',
   path: '/api/public/executor/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicV1MessagesRoute = ApiPublicV1MessagesRouteImport.update({
+  id: '/api/public/v1/messages',
+  path: '/api/public/v1/messages',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicV1MissionsRoute = ApiPublicV1MissionsRouteImport.update({
@@ -155,9 +167,11 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/admin': typeof AuthenticatedAdminRouteRouteWithChildren
+  '/nexus': typeof AuthenticatedNexusRoute
   '/api/executor/$': typeof ApiExecutorSplatRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
+  '/api/public/v1/messages': typeof ApiPublicV1MessagesRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/audio/speech': typeof ApiPublicV1AudioSpeechRoute
@@ -177,9 +191,11 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
+  '/nexus': typeof AuthenticatedNexusRoute
   '/api/executor/$': typeof ApiExecutorSplatRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
+  '/api/public/v1/messages': typeof ApiPublicV1MessagesRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/audio/speech': typeof ApiPublicV1AudioSpeechRoute
@@ -202,9 +218,11 @@ export interface FileRoutesById {
   '/_authenticated': typeof AuthenticatedRouteRouteWithChildren
   '/auth': typeof AuthRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteRouteWithChildren
+  '/_authenticated/nexus': typeof AuthenticatedNexusRoute
   '/api/executor/$': typeof ApiExecutorSplatRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
+  '/api/public/v1/messages': typeof ApiPublicV1MessagesRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
   '/api/public/v1/audio/speech': typeof ApiPublicV1AudioSpeechRoute
@@ -227,9 +245,11 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/admin'
+    | '/nexus'
     | '/api/executor/$'
     | '/admin/'
     | '/api/public/executor/$'
+    | '/api/public/v1/messages'
     | '/api/public/v1/missions'
     | '/api/public/v1/models'
     | '/api/public/v1/audio/speech'
@@ -249,9 +269,11 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/auth'
+    | '/nexus'
     | '/api/executor/$'
     | '/admin'
     | '/api/public/executor/$'
+    | '/api/public/v1/messages'
     | '/api/public/v1/missions'
     | '/api/public/v1/models'
     | '/api/public/v1/audio/speech'
@@ -273,9 +295,11 @@ export interface FileRouteTypes {
     | '/_authenticated'
     | '/auth'
     | '/_authenticated/admin'
+    | '/_authenticated/nexus'
     | '/api/executor/$'
     | '/_authenticated/admin/'
     | '/api/public/executor/$'
+    | '/api/public/v1/messages'
     | '/api/public/v1/missions'
     | '/api/public/v1/models'
     | '/api/public/v1/audio/speech'
@@ -299,6 +323,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   ApiExecutorSplatRoute: typeof ApiExecutorSplatRoute
   ApiPublicExecutorSplatRoute: typeof ApiPublicExecutorSplatRoute
+  ApiPublicV1MessagesRoute: typeof ApiPublicV1MessagesRoute
   ApiPublicV1MissionsRoute: typeof ApiPublicV1MissionsRoute
   ApiPublicV1ModelsRoute: typeof ApiPublicV1ModelsRoute
   ApiPublicV1AudioSpeechRoute: typeof ApiPublicV1AudioSpeechRoute
@@ -346,6 +371,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminRouteRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/nexus': {
+      id: '/_authenticated/nexus'
+      path: '/nexus'
+      fullPath: '/nexus'
+      preLoaderRoute: typeof AuthenticatedNexusRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/admin/': {
       id: '/_authenticated/admin/'
       path: '/'
@@ -365,6 +397,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/executor/$'
       fullPath: '/api/public/executor/$'
       preLoaderRoute: typeof ApiPublicExecutorSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/messages': {
+      id: '/api/public/v1/messages'
+      path: '/api/public/v1/messages'
+      fullPath: '/api/public/v1/messages'
+      preLoaderRoute: typeof ApiPublicV1MessagesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/v1/missions': {
@@ -491,10 +530,12 @@ const AuthenticatedAdminRouteRouteWithChildren =
 
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminRouteRoute: typeof AuthenticatedAdminRouteRouteWithChildren
+  AuthenticatedNexusRoute: typeof AuthenticatedNexusRoute
 }
 
 const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminRouteRoute: AuthenticatedAdminRouteRouteWithChildren,
+  AuthenticatedNexusRoute: AuthenticatedNexusRoute,
 }
 
 const AuthenticatedRouteRouteWithChildren =
@@ -506,6 +547,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   ApiExecutorSplatRoute: ApiExecutorSplatRoute,
   ApiPublicExecutorSplatRoute: ApiPublicExecutorSplatRoute,
+  ApiPublicV1MessagesRoute: ApiPublicV1MessagesRoute,
   ApiPublicV1MissionsRoute: ApiPublicV1MissionsRoute,
   ApiPublicV1ModelsRoute: ApiPublicV1ModelsRoute,
   ApiPublicV1AudioSpeechRoute: ApiPublicV1AudioSpeechRoute,

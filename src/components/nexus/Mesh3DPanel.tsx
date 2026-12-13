@@ -2,15 +2,58 @@
 import { useEffect, useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Box, Upload, Loader2, Paintbrush, Download, Package, RotateCcw, Trash2, Send, Bot, FolderOpen, SlidersHorizontal, Eye } from "lucide-react";
-import { zipSync } from "fflate";
+import {
+  Box,
+  Upload,
+  Loader2,
+  Paintbrush,
+  Download,
+  Package,
+  RotateCcw,
+  Trash2,
+  Send,
+  Bot,
+  FolderOpen,
+  SlidersHorizontal,
+  Eye,
+  Cpu,
+  CheckCircle2,
+  Clock,
+  XCircle,
+} from "lucide-react";
+import { NexoMascot } from "@/components/nexus/NexoMascot";
+import { zip as zipAsync } from "fflate";
+
+// Compacta fora da thread principal (antes o ZIP travava a tela ao compactar).
+function zipInWorker(entries: Record<string, Uint8Array>): Promise<Uint8Array> {
+  return new Promise((resolve, reject) =>
+    zipAsync(entries, { level: 0 }, (err, out) => (err ? reject(err) : resolve(out))),
+  );
+}
 import { Button } from "@/components/ui/button";
-import { mesh3dGenerate, mesh3dList, mesh3dDelete, mesh3dAssistant, mesh3dPrepare, mesh3dSavePreview, mesh3dReview } from "@/lib/nexus/mesh3d.functions";
+import {
+  mesh3dGenerate,
+  mesh3dList,
+  mesh3dDelete,
+  mesh3dAssistant,
+  mesh3dPrepare,
+  mesh3dSavePreview,
+  mesh3dReview,
+  mesh3dEngines,
+} from "@/lib/nexus/mesh3d.functions";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 type Stage = "idle" | "prepare" | "shape" | "texture";
 // fresh = número da tentativa de um modelo recém-gerado (passa pelo revisor); hasPreview = já tem prévia 3D salva.
-type Model = { id?: string; bytes: Uint8Array; name: string; textured: boolean; info: string; fresh?: number; hasPreview?: boolean };
+type Model = {
+  id?: string;
+  bytes: Uint8Array;
+  name: string;
+  textured: boolean;
+  info: string;
+  fresh?: number;
+  hasPreview?: boolean;
+};
 type Review = { score: number; faithful: boolean; issues: string[] };
 type Settings = { steps: number; octree: number; removeBackground: boolean };
 
@@ -41,8 +84,11 @@ function b64ToBytes(b: string) {
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  a.href = url; a.download = filename;
-  document.body.appendChild(a); a.click(); a.remove();
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
@@ -55,7 +101,9 @@ async function lighten(obj: any, budget = FACE_BUDGET): Promise<{ before: number
   const { MeshoptSimplifier } = await import("meshoptimizer");
   await MeshoptSimplifier.ready;
   const meshes: any[] = [];
-  obj.traverse((c: any) => { if (c.isMesh && c.geometry?.attributes?.position) meshes.push(c); });
+  obj.traverse((c: any) => {
+    if (c.isMesh && c.geometry?.attributes?.position) meshes.push(c);
+  });
   const faces = (g: any) => (g.index ? g.index.count : g.attributes.position.count) / 3;
   const before = meshes.reduce((n, m) => n + faces(m.geometry), 0);
   if (before <= FACE_BUDGET) return { before, after: before };
@@ -64,7 +112,11 @@ async function lighten(obj: any, budget = FACE_BUDGET): Promise<{ before: number
     const g = m.geometry;
     const pos = g.attributes.position;
     const positions = new Float32Array(pos.count * 3);
-    for (let i = 0; i < pos.count; i++) { positions[i * 3] = pos.getX(i); positions[i * 3 + 1] = pos.getY(i); positions[i * 3 + 2] = pos.getZ(i); }
+    for (let i = 0; i < pos.count; i++) {
+      positions[i * 3] = pos.getX(i);
+      positions[i * 3 + 1] = pos.getY(i);
+      positions[i * 3 + 2] = pos.getZ(i);
+    }
     const textured = !!(m.material?.map && g.attributes.uv);
     let indices: Uint32Array;
     if (g.index) indices = new Uint32Array(g.index.array);
@@ -72,14 +124,29 @@ async function lighten(obj: any, budget = FACE_BUDGET): Promise<{ before: number
     else indices = MeshoptSimplifier.generatePositionRemap(positions, 3);
     const target = Math.max(300, Math.floor((faces(g) / before) * FACE_BUDGET) * 3);
     // Com textura, preserva as costuras do mapa (LockBorder) para a imagem não escorregar.
-    const [simp] = MeshoptSimplifier.simplify(indices, positions, 3, target, 0.02, textured ? ["LockBorder"] : []);
+    const [simp] = MeshoptSimplifier.simplify(
+      indices,
+      positions,
+      3,
+      target,
+      0.02,
+      textured ? ["LockBorder"] : [],
+    );
     const map = new Int32Array(pos.count).fill(-1);
     let n = 0;
-    for (let i = 0; i < simp.length; i++) { const v = simp[i]!; if (map[v] === -1) map[v] = n++; }
+    for (let i = 0; i < simp.length; i++) {
+      const v = simp[i]!;
+      if (map[v] === -1) map[v] = n++;
+    }
     const ng = new THREE.BufferGeometry();
     for (const [name, attr] of Object.entries<any>(g.attributes)) {
-      const size = attr.itemSize, out = new Float32Array(n * size);
-      for (let v = 0; v < pos.count; v++) { const k = map[v]!; if (k < 0) continue; for (let c = 0; c < size; c++) out[k * size + c] = attr.getComponent(v, c); }
+      const size = attr.itemSize,
+        out = new Float32Array(n * size);
+      for (let v = 0; v < pos.count; v++) {
+        const k = map[v]!;
+        if (k < 0) continue;
+        for (let c = 0; c < size; c++) out[k * size + c] = attr.getComponent(v, c);
+      }
       ng.setAttribute(name, new THREE.BufferAttribute(out, size, attr.normalized));
     }
     const idx = new Uint32Array(simp.length);
@@ -101,12 +168,21 @@ async function loadObject(model: Model) {
     if (/\.obj$/i.test(model.name)) {
       const { OBJLoader } = await import("three/examples/jsm/loaders/OBJLoader.js");
       const obj = await new OBJLoader().loadAsync(url);
-      obj.traverse((c: any) => { if (c.isMesh) c.material = new THREE.MeshStandardMaterial({ color: 0xdddddd, roughness: 0.7, side: THREE.DoubleSide }); });
+      obj.traverse((c: any) => {
+        if (c.isMesh)
+          c.material = new THREE.MeshStandardMaterial({
+            color: 0xdddddd,
+            roughness: 0.7,
+            side: THREE.DoubleSide,
+          });
+      });
       return obj;
     }
     const { GLTFLoader } = await import("three/examples/jsm/loaders/GLTFLoader.js");
     const g = await new GLTFLoader().loadAsync(url);
-    g.scene.traverse((c: any) => { if (c.isMesh && c.material) c.material.side = THREE.DoubleSide; });
+    g.scene.traverse((c: any) => {
+      if (c.isMesh && c.material) c.material.side = THREE.DoubleSide;
+    });
     return g.scene;
   } finally {
     URL.revokeObjectURL(url);
@@ -117,7 +193,15 @@ async function exportAs(obj: any, fmt: Fmt, base: string): Promise<{ name: strin
   if (fmt === "glb" || fmt === "gltf") {
     const { GLTFExporter } = await import("three/examples/jsm/exporters/GLTFExporter.js");
     const res = await new GLTFExporter().parseAsync(obj, { binary: fmt === "glb" });
-    return [{ name: `${base}.${fmt}`, data: fmt === "glb" ? new Blob([res as ArrayBuffer], { type: "model/gltf-binary" }) : new Blob([JSON.stringify(res)], { type: "model/gltf+json" }) }];
+    return [
+      {
+        name: `${base}.${fmt}`,
+        data:
+          fmt === "glb"
+            ? new Blob([res as ArrayBuffer], { type: "model/gltf-binary" })
+            : new Blob([JSON.stringify(res)], { type: "model/gltf+json" }),
+      },
+    ];
   }
   if (fmt === "obj") {
     let text = await fastObj(obj);
@@ -135,16 +219,25 @@ async function exportAs(obj: any, fmt: Fmt, base: string): Promise<{ name: strin
   if (fmt === "stl") {
     const { STLExporter } = await import("three/examples/jsm/exporters/STLExporter.js");
     const dv = new STLExporter().parse(obj, { binary: true }) as DataView;
-    return [{ name: `${base}.stl`, data: new Blob([dv.buffer as ArrayBuffer], { type: "model/stl" }) }];
+    return [
+      { name: `${base}.stl`, data: new Blob([dv.buffer as ArrayBuffer], { type: "model/stl" }) },
+    ];
   }
   if (fmt === "ply") {
     const { PLYExporter } = await import("three/examples/jsm/exporters/PLYExporter.js");
-    const buf = await new Promise<ArrayBuffer>((r) => new PLYExporter().parse(obj, (d: any) => r(d), { binary: true }));
+    const buf = await new Promise<ArrayBuffer>((r) =>
+      new PLYExporter().parse(obj, (d: any) => r(d), { binary: true }),
+    );
     return [{ name: `${base}.ply`, data: new Blob([buf], { type: "application/octet-stream" }) }];
   }
   const { USDZExporter } = await import("three/examples/jsm/exporters/USDZExporter.js");
   const u8 = await new USDZExporter().parseAsync(obj);
-  return [{ name: `${base}.usdz`, data: new Blob([u8 as Uint8Array<ArrayBuffer>], { type: "model/vnd.usdz+zip" }) }];
+  return [
+    {
+      name: `${base}.usdz`,
+      data: new Blob([u8 as Uint8Array<ArrayBuffer>], { type: "model/vnd.usdz+zip" }),
+    },
+  ];
 }
 
 async function fastObj(obj: any): Promise<string> {
@@ -156,20 +249,25 @@ async function fastObj(obj: any): Promise<string> {
   obj.traverse((m: any) => {
     if (!m.isMesh) return;
     const g = m.geometry;
-    const pos = g.attributes.position, uv = g.attributes.uv;
+    const pos = g.attributes.position,
+      uv = g.attributes.uv;
     const lines: string[] = new Array(pos.count * (uv ? 2 : 1));
     let k = 0;
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
       lines[k++] = `v ${v.x.toFixed(5)} ${v.y.toFixed(5)} ${v.z.toFixed(5)}`;
     }
-    if (uv) for (let i = 0; i < uv.count; i++) lines[k++] = `vt ${uv.getX(i).toFixed(5)} ${uv.getY(i).toFixed(5)}`;
+    if (uv)
+      for (let i = 0; i < uv.count; i++)
+        lines[k++] = `vt ${uv.getX(i).toFixed(5)} ${uv.getY(i).toFixed(5)}`;
     parts.push(lines.join("\n"));
     const idx = g.index;
     const n = idx ? idx.count : pos.count;
     const f: string[] = new Array(n / 3);
     for (let i = 0, j = 0; i < n; i += 3, j++) {
-      const a = (idx ? idx.getX(i) : i) + 1 + vOff, b = (idx ? idx.getX(i + 1) : i + 1) + 1 + vOff, c = (idx ? idx.getX(i + 2) : i + 2) + 1 + vOff;
+      const a = (idx ? idx.getX(i) : i) + 1 + vOff,
+        b = (idx ? idx.getX(i + 1) : i + 1) + 1 + vOff,
+        c = (idx ? idx.getX(i + 2) : i + 2) + 1 + vOff;
       f[j] = uv ? `f ${a}/${a} ${b}/${b} ${c}/${c}` : `f ${a} ${b} ${c}`;
     }
     parts.push(f.join("\n"));
@@ -180,18 +278,24 @@ async function fastObj(obj: any): Promise<string> {
 
 async function textureBlob(obj: any): Promise<Blob | null> {
   let img: any = null;
-  obj.traverse((c: any) => { if (!img && c.isMesh && c.material?.map?.image) img = c.material.map.image; });
+  obj.traverse((c: any) => {
+    if (!img && c.isMesh && c.material?.map?.image) img = c.material.map.image;
+  });
   if (!img) return null;
   const c = document.createElement("canvas");
-  c.width = img.width; c.height = img.height;
+  c.width = img.width;
+  c.height = img.height;
   c.getContext("2d")!.drawImage(img, 0, 0);
   return new Promise((r) => c.toBlob((b) => r(b), "image/png"));
 }
 
-async function blobToU8(b: Blob) { return new Uint8Array(await b.arrayBuffer()); }
+async function blobToU8(b: Blob) {
+  return new Uint8Array(await b.arrayBuffer());
+}
 function bytesToB64(u8: Uint8Array) {
   let bin = "";
-  for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
+  for (let i = 0; i < u8.length; i += 0x8000)
+    bin += String.fromCharCode(...u8.subarray(i, i + 0x8000));
   return btoa(bin);
 }
 
@@ -203,15 +307,18 @@ async function makePreview(obj: any): Promise<{ copy: any; glb: Uint8Array }> {
     if (!c.isMesh) return;
     c.geometry = c.geometry.clone();
     const mat = c.material?.clone?.() ?? new THREE.MeshStandardMaterial({ color: 0xdddddd });
-    for (const k of ["normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap"]) if (k in mat) mat[k] = null;
+    for (const k of ["normalMap", "roughnessMap", "metalnessMap", "aoMap", "emissiveMap"])
+      if (k in mat) mat[k] = null;
     const img = c.material?.map?.image;
     if (img?.width) {
       const sc = Math.min(1, 512 / Math.max(img.width, img.height));
       const cv = document.createElement("canvas");
-      cv.width = Math.max(1, Math.round(img.width * sc)); cv.height = Math.max(1, Math.round(img.height * sc));
+      cv.width = Math.max(1, Math.round(img.width * sc));
+      cv.height = Math.max(1, Math.round(img.height * sc));
       cv.getContext("2d")!.drawImage(img, 0, 0, cv.width, cv.height);
       const t = new THREE.CanvasTexture(cv);
-      t.flipY = c.material.map.flipY; t.colorSpace = c.material.map.colorSpace;
+      t.flipY = c.material.map.flipY;
+      t.colorSpace = c.material.map.colorSpace;
       mat.map = t;
     }
     c.material = mat;
@@ -227,39 +334,60 @@ async function renderViews(obj: any): Promise<string> {
   const THREE = await import("three");
   const S = 384;
   const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
-  r.setPixelRatio(1); r.setSize(S, S);
+  r.setPixelRatio(1);
+  r.setSize(S, S);
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xf0f0f0);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x666666, 2.4));
-  const dl = new THREE.DirectionalLight(0xffffff, 1.4); dl.position.set(3, 5, 4); scene.add(dl);
+  const dl = new THREE.DirectionalLight(0xffffff, 1.4);
+  dl.position.set(3, 5, 4);
+  scene.add(dl);
   const o = obj.clone(true);
   const box = new THREE.Box3().setFromObject(o);
   o.position.sub(box.getCenter(new THREE.Vector3()));
   scene.add(o);
   const d = (box.getSize(new THREE.Vector3()).length() || 1) * 1.3;
   const cam = new THREE.PerspectiveCamera(40, 1, d / 100, d * 100);
-  const out = document.createElement("canvas"); out.width = S * 2; out.height = S * 2;
+  const out = document.createElement("canvas");
+  out.width = S * 2;
+  out.height = S * 2;
   const ctx = out.getContext("2d")!;
   [0, 90, 180, 270].forEach((deg, i) => {
     const a = (deg * Math.PI) / 180;
-    cam.position.set(Math.sin(a) * d, d * 0.25, Math.cos(a) * d); cam.lookAt(0, 0, 0);
+    cam.position.set(Math.sin(a) * d, d * 0.25, Math.cos(a) * d);
+    cam.lookAt(0, 0, 0);
     r.render(scene, cam);
     ctx.drawImage(r.domElement, (i % 2) * S, Math.floor(i / 2) * S);
   });
-  r.dispose(); r.forceContextLoss();
+  r.dispose();
+  r.forceContextLoss();
   return out.toDataURL("image/jpeg", 0.85).split(",")[1] ?? "";
 }
 
 // Fila de criação de prévias para modelos antigos: um por vez, para não pesar o celular.
 let previewChain: Promise<unknown> = Promise.resolve();
 
-function ModelThumb({ id, previewUrl, url, fileName, onSave }: { id: string; previewUrl: string; url: string; fileName: string; onSave: (id: string, glb: Uint8Array) => Promise<unknown> }) {
+function ModelThumb({
+  id,
+  previewUrl,
+  url,
+  fileName,
+  onSave,
+}: {
+  id: string;
+  previewUrl: string;
+  url: string;
+  fileName: string;
+  onSave: (id: string, glb: Uint8Array) => Promise<unknown>;
+}) {
   const el = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [state, setState] = useState<"wait" | "ok" | "fail">("wait");
   useEffect(() => {
     if (!el.current) return;
-    const io = new IntersectionObserver(([e]) => setVisible(!!e?.isIntersecting), { rootMargin: "100px" });
+    const io = new IntersectionObserver(([e]) => setVisible(!!e?.isIntersecting), {
+      rootMargin: "100px",
+    });
     io.observe(el.current);
     return () => io.disconnect();
   }, []);
@@ -271,47 +399,92 @@ function ModelThumb({ id, previewUrl, url, fileName, onSave }: { id: string; pre
       const THREE = await import("three");
       let obj: any;
       if (previewUrl) {
-        const res = await fetch(previewUrl); if (!res.ok) throw new Error(String(res.status));
-        obj = await loadObject({ bytes: new Uint8Array(await res.arrayBuffer()), name: "preview.glb", textured: true, info: "" });
+        const res = await fetch(previewUrl);
+        if (!res.ok) throw new Error(String(res.status));
+        obj = await loadObject({
+          bytes: new Uint8Array(await res.arrayBuffer()),
+          name: "preview.glb",
+          textured: true,
+          info: "",
+        });
       } else {
-        obj = await (previewChain = previewChain.catch(() => {}).then(async () => {
-          if (disposed) return null;
-          const res = await fetch(url); if (!res.ok) throw new Error(String(res.status));
-          const full = await loadObject({ bytes: new Uint8Array(await res.arrayBuffer()), name: fileName, textured: true, info: "" });
-          const p = await makePreview(full);
-          onSave(id, p.glb).catch(() => {});
-          return p.copy;
-        }));
+        obj = await (previewChain = previewChain
+          .catch(() => {})
+          .then(async () => {
+            if (disposed) return null;
+            const res = await fetch(url);
+            if (!res.ok) throw new Error(String(res.status));
+            const full = await loadObject({
+              bytes: new Uint8Array(await res.arrayBuffer()),
+              name: fileName,
+              textured: true,
+              info: "",
+            });
+            const p = await makePreview(full);
+            onSave(id, p.glb).catch(() => {});
+            return p.copy;
+          }));
       }
       if (disposed || !obj || !el.current) return;
       const host = el.current;
       const W = host.clientWidth || 200;
       const r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-      r.setPixelRatio(Math.min(window.devicePixelRatio, 2)); r.setSize(W, W);
+      r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      r.setSize(W, W);
       host.querySelector("canvas")?.remove();
       host.appendChild(r.domElement);
       const scene = new THREE.Scene();
       scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2.2));
-      const dl = new THREE.DirectionalLight(0xffffff, 1.4); dl.position.set(3, 5, 4); scene.add(dl);
+      const dl = new THREE.DirectionalLight(0xffffff, 1.4);
+      dl.position.set(3, 5, 4);
+      scene.add(dl);
       const box = new THREE.Box3().setFromObject(obj);
       obj.position.sub(box.getCenter(new THREE.Vector3()));
-      const pivot = new THREE.Group(); pivot.add(obj); scene.add(pivot);
+      const pivot = new THREE.Group();
+      pivot.add(obj);
+      scene.add(pivot);
       const d = (box.getSize(new THREE.Vector3()).length() || 1) * 1.25;
       const cam = new THREE.PerspectiveCamera(40, 1, d / 100, d * 100);
-      cam.position.set(0, d * 0.3, d); cam.lookAt(0, 0, 0);
+      cam.position.set(0, d * 0.3, d);
+      cam.lookAt(0, 0, 0);
       setState("ok");
       let raf = 0;
-      const loop = () => { pivot.rotation.y += 0.01; r.render(scene, cam); raf = requestAnimationFrame(loop); };
+      const loop = () => {
+        pivot.rotation.y += 0.01;
+        r.render(scene, cam);
+        raf = requestAnimationFrame(loop);
+      };
       loop();
-      cleanup = () => { cancelAnimationFrame(raf); r.dispose(); r.forceContextLoss(); r.domElement.remove(); };
-    })().catch(() => { if (!disposed) setState("fail"); });
-    return () => { disposed = true; cleanup(); };
+      cleanup = () => {
+        cancelAnimationFrame(raf);
+        r.dispose();
+        r.forceContextLoss();
+        r.domElement.remove();
+      };
+    })().catch(() => {
+      if (!disposed) setState("fail");
+    });
+    return () => {
+      disposed = true;
+      cleanup();
+    };
   }, [visible, previewUrl, url]);
   return (
-    <div ref={el} className="relative aspect-square w-full overflow-hidden rounded-md bg-muted/30 [&>canvas]:h-full! [&>canvas]:w-full!">
+    <div
+      ref={el}
+      className="relative aspect-square w-full overflow-hidden rounded-md bg-muted/30 [&>canvas]:h-full! [&>canvas]:w-full!"
+    >
       {state !== "ok" && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-          {state === "wait" ? <><Loader2 className="h-5 w-5 animate-spin" /> Preparando prévia 3D…</> : <><Box className="h-5 w-5" /> Prévia 3D indisponível</>}
+          {state === "wait" ? (
+            <>
+              <Loader2 className="h-5 w-5 animate-spin" /> Preparando prévia 3D…
+            </>
+          ) : (
+            <>
+              <Box className="h-5 w-5" /> Prévia 3D indisponível
+            </>
+          )}
         </div>
       )}
     </div>
@@ -331,19 +504,108 @@ export function Mesh3DPanel() {
   const [model, setModel] = useState<Model | null>(null);
   return (
     <div className="space-y-4">
-      <div>
-        <h2 className="flex items-center gap-2 font-display text-xl font-semibold"><Box className="h-5 w-5 text-primary" /> Gerador 3D</h2>
-        <p className="text-sm text-muted-foreground">Foto → modelo 3D → textura da mesma foto. Gratuito (TRELLIS.2 + Hunyuan3D via Hugging Face). Tudo fica salvo em "Modelos gerados".</p>
+      <div className="nx-glass flex flex-wrap items-center gap-4 p-4">
+        <NexoMascot size={56} state="idle" />
+        <div className="min-w-0 flex-1">
+          <h2 className="flex items-center gap-2 font-display text-xl font-semibold">
+            <Box className="h-5 w-5 text-primary" /> Gerador 3D
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Foto → modelo 3D com textura. Gratuito (TRELLIS.2 + Hunyuan3D). Se a GPU gratuita
+            estiver ocupada, a fila espera e tenta de novo sozinha.
+          </p>
+        </div>
       </div>
-      <div className="sticky top-0 z-10 grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1">
-        {([["criar", "Criar", Box], ["ver", "Visualizador", Eye], ["modelos", "Modelos", FolderOpen]] as const).map(([id, label, Icon]) => (
-          <button key={id} type="button" onClick={() => setTab(id)} className={`flex flex-col items-center gap-0.5 rounded-lg py-2 text-xs ${tab === id ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}>
-            <Icon className="h-4 w-4" />{label}
+      <div className="sticky top-0 z-10 grid grid-cols-3 gap-1 rounded-xl border border-border bg-card/90 p-1 backdrop-blur md:max-w-md">
+        {(
+          [
+            ["criar", "Criar", Box],
+            ["ver", "Visualizador", Eye],
+            ["modelos", "Meus modelos", FolderOpen],
+          ] as const
+        ).map(([id, label, Icon]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            aria-pressed={tab === id}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs sm:text-sm ${tab === id ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+          >
+            <Icon className="h-4 w-4" />
+            {label}
           </button>
         ))}
       </div>
       <Generator model={model} setModel={setModel} view={tab} setView={setTab} />
-      {tab === "modelos" && <SavedModels onOpen={(m) => { setModel(m); setTab("ver"); }} />}
+      {tab === "modelos" && (
+        <SavedModels
+          onOpen={(m) => {
+            setModel(m);
+            setTab("ver");
+          }}
+        />
+      )}
+      {tab === "criar" && <EnginesCard />}
+    </div>
+  );
+}
+
+function EnginesCard() {
+  const fn = useServerFn(mesh3dEngines);
+  const q = useQuery({ queryKey: ["mesh3d-engines"], queryFn: () => fn() });
+  const d: any = q.data;
+  return (
+    <div className="nx-glass p-4 text-xs">
+      <p className="flex items-center gap-2 text-sm font-semibold">
+        <Cpu className="h-4 w-4 text-primary" /> Motores 3D
+      </p>
+      <div className="mt-3 grid gap-3 md:grid-cols-2">
+        <div>
+          <p className="nx-eyebrow">Gratuitos (ativos)</p>
+          <ul className="mt-1.5 space-y-1">
+            {(d?.free ?? ["TRELLIS.2", "Hunyuan3D"]).map((e: string) => (
+              <li key={e} className="flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[oklch(0.78_0.16_145)]" />
+                {e}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-muted-foreground">
+            Chaves Hugging Face cadastradas:{" "}
+            <strong className="text-foreground">{d?.hfKeys ?? "…"}</strong>. Cada chave tem sua cota
+            diária de GPU — quanto mais chaves, menos espera.
+          </p>
+        </div>
+        <div>
+          <p className="nx-eyebrow">Com créditos grátis por mês (opcional)</p>
+          <ul className="mt-1.5 space-y-1">
+            {(["meshy", "tripo"] as const).map((e) => {
+              const active = d?.extra?.active === e;
+              return (
+                <li key={e} className="flex items-center gap-1.5">
+                  {active ? (
+                    <CheckCircle2 className="h-3.5 w-3.5 text-[oklch(0.78_0.16_145)]" />
+                  ) : (
+                    <XCircle className="h-3.5 w-3.5 text-muted-foreground" />
+                  )}
+                  {e === "meshy" ? "Meshy" : "Tripo"} ·{" "}
+                  {active
+                    ? "ligado (reserva)"
+                    : d?.extra?.keys?.[e]
+                      ? "chave configurada, desligado"
+                      : "desligado"}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="mt-2 text-muted-foreground">
+            Para ligar: nos Secrets do Lovable crie{" "}
+            <code className="text-primary">MESH3D_EXTRA_ENGINE</code> = <code>meshy</code> ou{" "}
+            <code>tripo</code> e a chave (<code>MESHY_API_KEY</code> ou <code>TRIPO_API_KEY</code>).
+            Ele só entra quando os gratuitos falham.
+          </p>
+        </div>
+      </div>
     </div>
   );
 }
@@ -354,28 +616,79 @@ function SavedModels({ onOpen }: { onOpen: (m: Model) => void }) {
   const savePreview = useServerFn(mesh3dSavePreview);
   const qc = useQueryClient();
   const q = useQuery({ queryKey: ["mesh3d-list"], queryFn: () => list() });
-  const onSave = (id: string, glb: Uint8Array) => savePreview({ data: { id, glbBase64: bytesToB64(glb) } });
+  const onSave = (id: string, glb: Uint8Array) =>
+    savePreview({ data: { id, glbBase64: bytesToB64(glb) } });
   const [opening, setOpening] = useState<string | null>(null);
-  if (q.isLoading) return <p className="text-sm text-muted-foreground"><Loader2 className="inline h-4 w-4 animate-spin" /> Carregando…</p>;
-  if (q.error) return <p className="text-sm text-destructive">Erro: {String((q.error as any).message)}</p>;
+  if (q.isLoading)
+    return (
+      <p className="text-sm text-muted-foreground">
+        <Loader2 className="inline h-4 w-4 animate-spin" /> Carregando…
+      </p>
+    );
+  if (q.error)
+    return <p className="text-sm text-destructive">Erro: {String((q.error as any).message)}</p>;
   const rows = q.data ?? [];
-  if (!rows.length) return <p className="text-sm text-muted-foreground">Nenhum modelo gerado ainda.</p>;
+  if (!rows.length)
+    return <p className="text-sm text-muted-foreground">Nenhum modelo gerado ainda.</p>;
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
       {rows.map((r: any) => (
-        <div key={r.id} className="space-y-2 rounded-xl border border-border bg-card p-3">
-          <ModelThumb id={r.id} previewUrl={r.previewUrl} url={r.url} fileName={r.file_name} onSave={onSave} />
+        <div key={r.id} className="space-y-2 nx-glass p-3">
+          <ModelThumb
+            id={r.id}
+            previewUrl={r.previewUrl}
+            url={r.url}
+            fileName={r.file_name}
+            onSave={onSave}
+          />
           <p className="text-sm font-medium">{r.name}</p>
-          <p className="text-xs text-muted-foreground">{r.textured ? "Com textura" : "Sem textura"} · {r.engine} · {r.faces?.toLocaleString("pt-BR") ?? "?"} faces · {new Date(r.created_at).toLocaleString("pt-BR")}</p>
+          <p className="text-xs text-muted-foreground">
+            {r.textured ? "Com textura" : "Sem textura"} · {r.engine} ·{" "}
+            {r.faces?.toLocaleString("pt-BR") ?? "?"} faces ·{" "}
+            {new Date(r.created_at).toLocaleString("pt-BR")}
+          </p>
           <div className="flex gap-2">
-            <Button size="sm" disabled={opening === r.id} onClick={async () => {
-              setOpening(r.id);
-              try {
-      const res = await fetch(r.url); if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                onOpen({ id: r.id, bytes: new Uint8Array(await res.arrayBuffer()), name: r.file_name, textured: r.textured, info: `${r.engine} · ${r.faces?.toLocaleString("pt-BR") ?? "?"} faces${r.settings?.review ? ` · revisão ${r.settings.review.score}/10` : ""}`, hasPreview: !!r.previewUrl });
-              } catch (e: any) { toast.error(`Não abriu: ${e.message}`); } finally { setOpening(null); }
-            }}>{opening === r.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <FolderOpen className="h-4 w-4" />} Abrir</Button>
-            <Button size="sm" variant="ghost" aria-label="Apagar modelo" onClick={async () => { await del({ data: { id: r.id } }); qc.invalidateQueries({ queryKey: ["mesh3d-list"] }); }}><Trash2 className="h-4 w-4" /></Button>
+            <Button
+              size="sm"
+              disabled={opening === r.id}
+              onClick={async () => {
+                setOpening(r.id);
+                try {
+                  const res = await fetch(r.url);
+                  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                  onOpen({
+                    id: r.id,
+                    bytes: new Uint8Array(await res.arrayBuffer()),
+                    name: r.file_name,
+                    textured: r.textured,
+                    info: `${r.engine} · ${r.faces?.toLocaleString("pt-BR") ?? "?"} faces${r.settings?.review ? ` · revisão ${r.settings.review.score}/10` : ""}`,
+                    hasPreview: !!r.previewUrl,
+                  });
+                } catch (e: any) {
+                  toast.error(`Não abriu: ${e.message}`);
+                } finally {
+                  setOpening(null);
+                }
+              }}
+            >
+              {opening === r.id ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <FolderOpen className="h-4 w-4" />
+              )}{" "}
+              Abrir
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Apagar modelo"
+              onClick={async () => {
+                await del({ data: { id: r.id } });
+                qc.invalidateQueries({ queryKey: ["mesh3d-list"] });
+              }}
+            >
+              <Trash2 className="h-4 w-4" />
+            </Button>
           </div>
         </div>
       ))}
@@ -383,7 +696,17 @@ function SavedModels({ onOpen }: { onOpen: (m: Model) => void }) {
   );
 }
 
-function Generator({ model, setModel, view, setView }: { model: Model | null; setModel: (m: Model | null) => void; view: View; setView: (v: View) => void }) {
+function Generator({
+  model,
+  setModel,
+  view,
+  setView,
+}: {
+  model: Model | null;
+  setModel: (m: Model | null) => void;
+  view: View;
+  setView: (v: View) => void;
+}) {
   const gen = useServerFn(mesh3dGenerate);
   const ask = useServerFn(mesh3dAssistant);
   const prepare = useServerFn(mesh3dPrepare);
@@ -402,12 +725,24 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
   const [busyFmt, setBusyFmt] = useState<string | null>(null);
   const [zipStep, setZipStep] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const [settings, setSettings] = useState<Settings>({ steps: 40, octree: 384, removeBackground: true });
+  const [settings, setSettings] = useState<Settings>({
+    steps: 40,
+    octree: 384,
+    removeBackground: true,
+  });
   const [chat, setChat] = useState<{ role: "user" | "assistant"; content: string }[]>([]);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
   const [lightInfo, setLightInfo] = useState<string | null>(null);
+  // Fila com espera: quando a GPU gratuita está ocupada, espera e tenta de novo sozinha.
+  const [queueInfo, setQueueInfo] = useState<{
+    attempt: number;
+    max: number;
+    waitLeft: number;
+    reason: string;
+  } | null>(null);
+  const cancelRef = useRef(false);
   const mount = useRef<HTMLDivElement>(null);
   const objRef = useRef<any>(null);
 
@@ -432,12 +767,16 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
       await new Promise((r) => setTimeout(r, 30));
       const lw = await lighten(obj);
       setOpening(null);
-      if (lw.after < lw.before) setLightInfo(`${lw.before.toLocaleString("pt-BR")} → ${lw.after.toLocaleString("pt-BR")} faces (versão leve)`);
+      if (lw.after < lw.before)
+        setLightInfo(
+          `${lw.before.toLocaleString("pt-BR")} → ${lw.after.toLocaleString("pt-BR")} faces (versão leve)`,
+        );
       else setLightInfo(null);
       if (disposed || !mount.current) return;
       objRef.current = obj;
       const el = mount.current;
-      const w = el.clientWidth, h = el.clientHeight;
+      const w = el.clientWidth,
+        h = el.clientHeight;
       const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.setSize(w, h);
@@ -445,7 +784,9 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
       el.appendChild(renderer.domElement);
       const scene = new THREE.Scene();
       scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 2.2));
-      const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(3, 5, 4); scene.add(dl);
+      const dl = new THREE.DirectionalLight(0xffffff, 1.6);
+      dl.position.set(3, 5, 4);
+      scene.add(dl);
       const box = new THREE.Box3().setFromObject(obj);
       const size = box.getSize(new THREE.Vector3()).length() || 1;
       obj.position.sub(box.getCenter(new THREE.Vector3()));
@@ -453,27 +794,56 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
       const cam = new THREE.PerspectiveCamera(40, w / h, size / 100, size * 100);
       cam.position.set(0, size * 0.3, size * 1.6);
       const ctl = new OrbitControls(cam, renderer.domElement);
-      ctl.enableDamping = true; ctl.autoRotate = true; ctl.autoRotateSpeed = 1.2;
+      ctl.enableDamping = true;
+      ctl.autoRotate = true;
+      ctl.autoRotateSpeed = 1.2;
       let raf = 0;
-      const loop = () => { ctl.update(); renderer.render(scene, cam); raf = requestAnimationFrame(loop); };
+      const loop = () => {
+        ctl.update();
+        renderer.render(scene, cam);
+        raf = requestAnimationFrame(loop);
+      };
       loop();
       if (model.id && !processed.current.has(model.id)) {
         processed.current.add(model.id);
         postProcess(model, obj).catch((e) => console.warn("[3d-post]", e?.message ?? e));
       }
-      const onResize = () => { const W = el.clientWidth, H = el.clientHeight; renderer.setSize(W, H); cam.aspect = W / H; cam.updateProjectionMatrix(); };
+      const onResize = () => {
+        const W = el.clientWidth,
+          H = el.clientHeight;
+        renderer.setSize(W, H);
+        cam.aspect = W / H;
+        cam.updateProjectionMatrix();
+      };
       window.addEventListener("resize", onResize);
-      cleanup = () => { cancelAnimationFrame(raf); window.removeEventListener("resize", onResize); ctl.dispose(); renderer.dispose(); };
-    })().catch((e) => { setOpening(null); toast.error(`Falha ao abrir o modelo: ${e?.message ?? e}`); });
-    return () => { disposed = true; cleanup(); };
+      cleanup = () => {
+        cancelAnimationFrame(raf);
+        window.removeEventListener("resize", onResize);
+        ctl.dispose();
+        renderer.dispose();
+      };
+    })().catch((e) => {
+      setOpening(null);
+      toast.error(`Falha ao abrir o modelo: ${e?.message ?? e}`);
+    });
+    return () => {
+      disposed = true;
+      cleanup();
+    };
   }, [model, view]);
 
   function pick(f: File | undefined) {
     if (!f) return;
-    if (!/^image\/(png|jpe?g|webp)$/.test(f.type)) return toast.error("Envie uma foto PNG, JPG ou WEBP.");
+    if (!/^image\/(png|jpe?g|webp)$/.test(f.type))
+      return toast.error("Envie uma foto PNG, JPG ou WEBP.");
     if (f.size > 10 * 1024 * 1024) return toast.error("Foto acima de 10 MB.");
-    setFile(f); setModel(null); objRef.current = null;
-    prepRef.current = null; firstRef.current = null; setReview(null); setPrepNotes([]);
+    setFile(f);
+    setModel(null);
+    objRef.current = null;
+    prepRef.current = null;
+    firstRef.current = null;
+    setReview(null);
+    setPrepNotes([]);
     setPreview(URL.createObjectURL(f));
   }
 
@@ -483,7 +853,10 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
     const needPreview = !m.hasPreview;
     if (!needPreview && !m.fresh) return;
     const { copy, glb } = await makePreview(obj);
-    if (needPreview) savePreview({ data: { id: m.id, glbBase64: bytesToB64(glb) } }).then(() => qc.invalidateQueries({ queryKey: ["mesh3d-list"] })).catch(() => {});
+    if (needPreview)
+      savePreview({ data: { id: m.id, glbBase64: bytesToB64(glb) } })
+        .then(() => qc.invalidateQueries({ queryKey: ["mesh3d-list"] }))
+        .catch(() => {});
     if (!m.fresh) return;
     setReviewing(true);
     try {
@@ -492,7 +865,17 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
       const rv: Review = { score: r.score, faithful: r.faithful, issues: r.issues };
       setReview(rv);
       if (m.fresh === 1 && !rv.faithful && file) {
-        firstRef.current = { model: { id: m.id, bytes: m.bytes, name: m.name, textured: m.textured, info: m.info, hasPreview: true }, review: rv };
+        firstRef.current = {
+          model: {
+            id: m.id,
+            bytes: m.bytes,
+            name: m.name,
+            textured: m.textured,
+            info: m.info,
+            hasPreview: true,
+          },
+          review: rv,
+        };
         toast.message(`Revisor deu ${rv.score}/10 — gerando de novo para corrigir.`);
         void run("shape", settings, 2);
       } else if (m.fresh === 2 && firstRef.current) {
@@ -500,10 +883,13 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
         firstRef.current = null;
         if (first.review.score > rv.score) {
           toast.message("A primeira versão ficou mais fiel; ela foi mantida.");
-          setModel(first.model); setReview(first.review);
+          setModel(first.model);
+          setReview(first.review);
         }
       }
-    } finally { setReviewing(false); }
+    } finally {
+      setReviewing(false);
+    }
   }
 
   async function run(mode: "shape" | "texture", s: Settings = settings, attempt = 1) {
@@ -512,9 +898,16 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
     setView("ver");
     if (attempt === 1) setReview(null);
     try {
-      const payload: any = { mode, steps: s.steps, octree: s.octree, removeBackground: s.removeBackground };
-      if (mode === "texture") { setStage("texture"); payload.fromModelId = model!.id; }
-      else {
+      const payload: any = {
+        mode,
+        steps: s.steps,
+        octree: s.octree,
+        removeBackground: s.removeBackground,
+      };
+      if (mode === "texture") {
+        setStage("texture");
+        payload.fromModelId = model!.id;
+      } else {
         payload.name = file!.name.replace(/\.[^.]+$/, "").slice(0, 100) || "modelo";
         let prep = prepRef.current;
         if (!prep) {
@@ -527,34 +920,80 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
             prepRef.current = prep;
             setPrepNotes(p.notes);
           } catch {
-            payload.imageBase64 = b64; payload.mime = mime;
+            payload.imageBase64 = b64;
+            payload.mime = mime;
             setPrepNotes(["Análise da foto indisponível; usando a foto original"]);
           }
         }
-        if (prep) { payload.imagePath = prep.imagePath; payload.enginePath = prep.enginePath; payload.label = prep.label; }
+        if (prep) {
+          payload.imagePath = prep.imagePath;
+          payload.enginePath = prep.enginePath;
+          payload.label = prep.label;
+        }
         payload.seed = attempt > 1 ? Math.floor(Math.random() * 1_000_000) : 0;
         setStage("shape");
       }
-      const r = await gen({ data: payload });
+      const MAX_TRIES = 4;
+      let r: any = null;
+      cancelRef.current = false;
+      for (let tryNo = 1; tryNo <= MAX_TRIES; tryNo++) {
+        r = await gen({ data: payload });
+        if (r.ok || !r.retryable || tryNo === MAX_TRIES || cancelRef.current) break;
+        const waitS = Math.min(240, 45 * tryNo);
+        for (let left = waitS; left > 0; left--) {
+          if (cancelRef.current) break;
+          setQueueInfo({
+            attempt: tryNo + 1,
+            max: MAX_TRIES,
+            waitLeft: left,
+            reason: /quota|runs limit/i.test(r.error)
+              ? "cota de GPU gratuita ocupada"
+              : "motor gratuito ocupado",
+          });
+          await new Promise((res) => setTimeout(res, 1000));
+        }
+        setQueueInfo(null);
+        if (cancelRef.current) break;
+      }
+      setQueueInfo(null);
+      if (cancelRef.current) throw new Error("Cancelado.");
       if (!r.ok) throw new Error(r.error);
       const res = await fetch(r.url);
       if (!res.ok) throw new Error(`download ${res.status}`);
-      setModel({ id: r.id, bytes: new Uint8Array(await res.arrayBuffer()), name: r.fileName, textured: r.textured, info: `${r.model} · ${r.faces?.toLocaleString("pt-BR") ?? "?"} faces · ${r.seconds}s${attempt > 1 ? ` · tentativa ${attempt}` : ""}`, fresh: mode === "shape" ? attempt : 0 });
+      setModel({
+        id: r.id,
+        bytes: new Uint8Array(await res.arrayBuffer()),
+        name: r.fileName,
+        textured: r.textured,
+        info: `${r.model} · ${r.faces?.toLocaleString("pt-BR") ?? "?"} faces · ${r.seconds}s${attempt > 1 ? ` · tentativa ${attempt}` : ""}`,
+        fresh: mode === "shape" ? attempt : 0,
+      });
       qc.invalidateQueries({ queryKey: ["mesh3d-list"] });
-      toast.success(r.textured ? "Modelo 3D com textura gerado e salvo." : "Modelo 3D gerado e salvo (sem textura — toque em Aplicar textura).");
+      toast.success(
+        r.textured
+          ? "Modelo 3D com textura gerado e salvo."
+          : "Modelo 3D gerado e salvo (sem textura — toque em Aplicar textura).",
+      );
     } catch (e: any) {
       const m = String(e?.message ?? e);
       const wait = m.match(/Try again in ([\d:]+)/)?.[1];
-      toast.error(/quota|runs limit/i.test(m) ? `A cota gratuita de GPU do dia acabou${wait ? ` (libera em ${wait})` : ""}. Tente mais tarde.` : `Falhou: ${m.slice(0, 200)}`);
+      toast.error(
+        /quota|runs limit/i.test(m)
+          ? `A cota gratuita de GPU do dia acabou${wait ? ` (libera em ${wait})` : ""}. Tente mais tarde.`
+          : `Falhou: ${m.slice(0, 200)}`,
+      );
     } finally {
       setStage("idle");
     }
   }
 
   async function send() {
-    const text = input.trim(); if (!text || thinking) return;
+    const text = input.trim();
+    if (!text || thinking) return;
     const msgs = [...chat, { role: "user" as const, content: text }];
-    setChat(msgs); setInput(""); setThinking(true);
+    setChat(msgs);
+    setInput("");
+    setThinking(true);
     try {
       const state = `${file ? "foto enviada" : "sem foto"}; ${model ? (model.textured ? "modelo com textura aberto" : "modelo sem textura aberto") : "sem modelo"}`;
       const r = await ask({ data: { messages: msgs.slice(-20), settings, state } });
@@ -562,14 +1001,36 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
       const next = { ...settings, ...r.settings };
       const changed = Object.keys(r.settings).length > 0;
       setSettings(next);
-      setChat([...msgs, { role: "assistant", content: r.text + (changed ? `\n\n✓ Ajustes: detalhe ${next.steps}, resolução ${next.octree}, remover fundo ${next.removeBackground ? "sim" : "não"}` : "") }]);
+      setChat([
+        ...msgs,
+        {
+          role: "assistant",
+          content:
+            r.text +
+            (changed
+              ? `\n\n✓ Ajustes: detalhe ${next.steps}, resolução ${next.octree}, remover fundo ${next.removeBackground ? "sim" : "não"}`
+              : ""),
+        },
+      ]);
       if (r.action) run(r.action, next);
     } catch (e: any) {
-      setChat([...msgs, { role: "assistant", content: `Não consegui responder agora (${String(e?.message ?? e).slice(0, 120)}).` }]);
-    } finally { setThinking(false); }
+      setChat([
+        ...msgs,
+        {
+          role: "assistant",
+          content: `Não consegui responder agora (${String(e?.message ?? e).slice(0, 120)}).`,
+        },
+      ]);
+    } finally {
+      setThinking(false);
+    }
   }
 
-  const base = (model?.name.replace(/\.[^.]+$/, "") || file?.name.replace(/\.[^.]+$/, "") || "modelo").replace(/[^\w-]+/g, "_") + (model?.textured ? "_texturizado" : "");
+  const base =
+    (model?.name.replace(/\.[^.]+$/, "") || file?.name.replace(/\.[^.]+$/, "") || "modelo").replace(
+      /[^\w-]+/g,
+      "_",
+    ) + (model?.textured ? "_texturizado" : "");
 
   async function download(fmt: Fmt) {
     if (!objRef.current) return;
@@ -580,10 +1041,18 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
       else {
         const entries: Record<string, Uint8Array> = {};
         for (const f of files) entries[f.name] = await blobToU8(f.data);
-        downloadBlob(new Blob([zipSync(entries, { level: 0 }) as Uint8Array<ArrayBuffer>], { type: "application/zip" }), `${base}_${fmt}.zip`);
+        downloadBlob(
+          new Blob([(await zipInWorker(entries)) as Uint8Array<ArrayBuffer>], {
+            type: "application/zip",
+          }),
+          `${base}_${fmt}.zip`,
+        );
       }
-    } catch (e: any) { toast.error(`Exportação falhou: ${e?.message ?? e}`); }
-    finally { setBusyFmt(null); }
+    } catch (e: any) {
+      toast.error(`Exportação falhou: ${e?.message ?? e}`);
+    } finally {
+      setBusyFmt(null);
+    }
   }
 
   async function downloadZip() {
@@ -593,122 +1062,372 @@ function Generator({ model, setModel, view, setView }: { model: Model | null; se
       const entries: Record<string, Uint8Array> = { [`original/${model.name}`]: model.bytes };
       for (const f of FORMATS) {
         setZipStep(f.label);
-        try { for (const out of await exportAs(objRef.current, f.id, base)) entries[`${f.id}/${out.name}`] = await blobToU8(out.data); }
-        catch (e: any) { console.warn("[3d-zip] fail", f.id, e?.message); }
+        await new Promise((r) => setTimeout(r, 16));
+        try {
+          for (const out of await exportAs(objRef.current, f.id, base))
+            entries[`${f.id}/${out.name}`] = await blobToU8(out.data);
+        } catch (e: any) {
+          console.warn("[3d-zip] fail", f.id, e?.message);
+        }
       }
       setZipStep("compactando");
       await new Promise((r) => setTimeout(r, 30));
-      downloadBlob(new Blob([zipSync(entries, { level: 0 }) as Uint8Array<ArrayBuffer>], { type: "application/zip" }), `${base}_todos_formatos.zip`);
-    } catch (e: any) { toast.error(`ZIP falhou: ${e?.message ?? e}`); }
-    finally { setBusyFmt(null); setZipStep(null); }
+      downloadBlob(
+        new Blob([(await zipInWorker(entries)) as Uint8Array<ArrayBuffer>], {
+          type: "application/zip",
+        }),
+        `${base}_todos_formatos.zip`,
+      );
+    } catch (e: any) {
+      toast.error(`ZIP falhou: ${e?.message ?? e}`);
+    } finally {
+      setBusyFmt(null);
+      setZipStep(null);
+    }
   }
 
   return (
     <div className={view === "modelos" ? "hidden" : "space-y-4"}>
-      <div className={view === "criar" ? "space-y-3" : "hidden"}>
-        <div className="space-y-3 rounded-xl border border-border bg-card p-4">
-          <label className="flex aspect-square cursor-pointer flex-col items-center justify-center overflow-hidden rounded-lg border-2 border-dashed border-border bg-muted/30 text-sm text-muted-foreground hover:border-primary">
-            {preview ? <img src={preview} alt="Foto enviada" className="h-full w-full object-contain" /> : (<><Upload className="mb-2 h-6 w-6" />Toque para enviar a foto</>)}
-            <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => pick(e.target.files?.[0])} aria-label="Enviar foto" />
+      <div
+        className={
+          view === "criar" ? "grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" : "hidden"
+        }
+      >
+        <div className="space-y-3 nx-glass p-4">
+          <ol
+            className="flex items-center gap-2 text-[11px] text-muted-foreground"
+            aria-label="Etapas"
+          >
+            {[
+              ["Foto", !!file],
+              ["Gerar 3D", !!model],
+              ["Baixar", !!model],
+            ].map(([label, done], i) => (
+              <li key={String(label)} className="flex items-center gap-1.5">
+                <span
+                  className={`grid size-5 place-items-center rounded-full border text-[10px] ${done ? "border-primary bg-primary text-primary-foreground" : "border-border"}`}
+                >
+                  {i + 1}
+                </span>
+                {label}
+                {i < 2 ? <span className="mx-1 h-px w-4 bg-border" /> : null}
+              </li>
+            ))}
+          </ol>
+          <label className="flex aspect-[4/3] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-lg border-2 border-dashed border-border bg-muted/30 text-sm text-muted-foreground hover:border-primary">
+            {preview ? (
+              <img src={preview} alt="Foto enviada" className="h-full w-full object-contain" />
+            ) : (
+              <>
+                <Upload className="mb-2 h-6 w-6" />
+                Toque para enviar a foto
+              </>
+            )}
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              onChange={(e) => pick(e.target.files?.[0])}
+              aria-label="Enviar foto"
+            />
           </label>
-          <Button className="w-full" disabled={!file || stage !== "idle"} onClick={() => run("shape")}>
-            {stage === "shape" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Box className="h-4 w-4" />} Gerar modelo 3D
+          <Button
+            className="w-full"
+            disabled={!file || stage !== "idle"}
+            onClick={() => run("shape")}
+          >
+            {stage === "shape" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Box className="h-4 w-4" />
+            )}{" "}
+            Gerar modelo 3D
           </Button>
-          {stage !== "idle" && <p className="text-xs text-muted-foreground">{STAGE_TEXT[stage]} · {elapsed}s</p>}
+          {stage !== "idle" && (
+            <p className="text-xs text-muted-foreground">
+              {STAGE_TEXT[stage]} · {elapsed}s
+            </p>
+          )}
+          {queueInfo && (
+            <div className="flex items-center gap-2 rounded-lg border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 p-2 text-xs">
+              <Clock className="h-4 w-4 shrink-0 text-[var(--color-warning)]" />
+              <span className="flex-1">
+                Fila: {queueInfo.reason}. Tentativa {queueInfo.attempt}/{queueInfo.max} em{" "}
+                {queueInfo.waitLeft}s.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  cancelRef.current = true;
+                }}
+                className="rounded border border-border px-2 py-0.5"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
           <details className="text-xs">
-            <summary className="flex cursor-pointer items-center gap-1 text-muted-foreground"><SlidersHorizontal className="h-3 w-3" /> Qualidade</summary>
+            <summary className="flex cursor-pointer items-center gap-1 text-muted-foreground">
+              <SlidersHorizontal className="h-3 w-3" /> Qualidade
+            </summary>
             <div className="mt-2 space-y-2">
-              <label className="flex items-center justify-between gap-2">Detalhe (passos)
-                <input type="number" min={10} max={50} value={settings.steps} onChange={(e) => setSettings({ ...settings, steps: Math.min(50, Math.max(10, Number(e.target.value) || 30)) })} className="w-16 rounded border border-border bg-background px-1" /></label>
-              <label className="flex items-center justify-between gap-2">Resolução da malha
-                <select value={settings.octree} onChange={(e) => setSettings({ ...settings, octree: Number(e.target.value) })} className="rounded border border-border bg-background px-1">
-                  <option value={196}>Rápida (196)</option><option value={256}>Média (256)</option><option value={384}>Completa (384)</option></select></label>
-              <label className="flex items-center justify-between gap-2">Ignorar o fundo da foto (feito pelo motor)
-                <input type="checkbox" checked={settings.removeBackground} onChange={(e) => setSettings({ ...settings, removeBackground: e.target.checked })} /></label>
+              <label className="flex items-center justify-between gap-2">
+                Detalhe (passos)
+                <input
+                  type="number"
+                  min={10}
+                  max={50}
+                  value={settings.steps}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      steps: Math.min(50, Math.max(10, Number(e.target.value) || 30)),
+                    })
+                  }
+                  className="w-16 rounded border border-border bg-background px-1"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2">
+                Resolução da malha
+                <select
+                  value={settings.octree}
+                  onChange={(e) => setSettings({ ...settings, octree: Number(e.target.value) })}
+                  className="rounded border border-border bg-background px-1"
+                >
+                  <option value={196}>Rápida (196)</option>
+                  <option value={256}>Média (256)</option>
+                  <option value={384}>Completa (384)</option>
+                </select>
+              </label>
+              <label className="flex items-center justify-between gap-2">
+                Ignorar o fundo da foto (feito pelo motor)
+                <input
+                  type="checkbox"
+                  checked={settings.removeBackground}
+                  onChange={(e) => setSettings({ ...settings, removeBackground: e.target.checked })}
+                />
+              </label>
             </div>
           </details>
           <label className="block cursor-pointer text-center text-xs text-primary underline">
             Ou abrir um modelo .glb/.obj para converter
-            <input type="file" accept=".glb,.obj" className="hidden" aria-label="Abrir modelo" onChange={async (e) => {
-              const f = e.target.files?.[0]; if (!f) return;
-              setModel({ bytes: new Uint8Array(await f.arrayBuffer()), name: f.name, textured: /\.glb$/i.test(f.name), info: f.name });
-            }} />
+            <input
+              type="file"
+              accept=".glb,.obj"
+              className="hidden"
+              aria-label="Abrir modelo"
+              onChange={async (e) => {
+                const f = e.target.files?.[0];
+                if (!f) return;
+                setModel({
+                  bytes: new Uint8Array(await f.arrayBuffer()),
+                  name: f.name,
+                  textured: /\.glb$/i.test(f.name),
+                  info: f.name,
+                });
+              }}
+            />
           </label>
         </div>
 
-        <div className="flex h-[360px] flex-col rounded-xl border border-border bg-card p-3">
-          <p className="mb-2 flex items-center gap-2 text-sm font-medium"><Bot className="h-4 w-4 text-primary" /> Assistente 3D</p>
+        <div className="flex h-[360px] flex-col nx-glass p-3 lg:h-auto lg:min-h-[420px]">
+          <p className="mb-2 flex items-center gap-2 text-sm font-medium">
+            <Bot className="h-4 w-4 text-primary" /> Assistente 3D
+          </p>
           <div className="flex-1 space-y-2 overflow-y-auto text-sm">
-            {!chat.length && <p className="text-xs text-muted-foreground">Peça ajustes: "o modelo veio incompleto", "mais detalhe", "gera de novo", "aplica a textura".</p>}
+            {!chat.length && (
+              <p className="text-xs text-muted-foreground">
+                Peça ajustes: "o modelo veio incompleto", "mais detalhe", "gera de novo", "aplica a
+                textura".
+              </p>
+            )}
             {chat.map((m, i) => (
-              <p key={i} className={m.role === "user" ? "ml-6 whitespace-pre-wrap rounded-lg bg-primary px-2 py-1 text-primary-foreground" : "mr-4 whitespace-pre-wrap"}>{m.content}</p>
+              <p
+                key={i}
+                className={
+                  m.role === "user"
+                    ? "ml-6 whitespace-pre-wrap rounded-lg bg-primary px-2 py-1 text-primary-foreground"
+                    : "mr-4 whitespace-pre-wrap"
+                }
+              >
+                {m.content}
+              </p>
             ))}
             {thinking && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
           </div>
-          <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
-            <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="Fale com a assistente…" aria-label="Mensagem para a assistente" className="flex-1 rounded-md border border-border bg-background px-2 text-sm" />
-            <Button type="submit" size="icon" disabled={thinking || !input.trim()} aria-label="Enviar"><Send className="h-4 w-4" /></Button>
+          <form
+            className="mt-2 flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              send();
+            }}
+          >
+            <input
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Fale com a assistente…"
+              aria-label="Mensagem para a assistente"
+              className="flex-1 rounded-md border border-border bg-background px-2 text-sm"
+            />
+            <Button
+              type="submit"
+              size="icon"
+              disabled={thinking || !input.trim()}
+              aria-label="Enviar"
+            >
+              <Send className="h-4 w-4" />
+            </Button>
           </form>
         </div>
       </div>
 
-      <div className={view === "ver" ? "space-y-3 rounded-xl border border-border bg-card p-3" : "hidden"}>
-        <div className="relative h-[62vh] min-h-[360px] w-full overflow-hidden rounded-lg bg-muted/30">
+      <div className={view === "ver" ? "space-y-3 nx-glass p-3" : "hidden"}>
+        <div className="relative h-[62vh] min-h-[360px] w-full overflow-hidden rounded-lg bg-[radial-gradient(ellipse_at_center,oklch(0.22_0.01_250),oklch(0.12_0.004_250))] lg:h-[70vh]">
           <div ref={mount} className="absolute inset-0" />
           {stage !== "idle" && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background/80 text-sm">
-              {preview && <img src={preview} alt="Foto enviada" className="h-40 w-40 rounded-md object-contain" />}
+              {preview && (
+                <img
+                  src={preview}
+                  alt="Foto enviada"
+                  className="h-40 w-40 rounded-md object-contain"
+                />
+              )}
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
-              <p>{STAGE_TEXT[stage]} · {elapsed}s</p>
+              <p>
+                {queueInfo
+                  ? `Na fila: tentativa ${queueInfo.attempt}/${queueInfo.max} em ${queueInfo.waitLeft}s`
+                  : `${STAGE_TEXT[stage]} · ${elapsed}s`}
+              </p>
+              {queueInfo ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelRef.current = true;
+                  }}
+                  className="rounded border border-border px-3 py-1 text-xs"
+                >
+                  Cancelar
+                </button>
+              ) : null}
               <ol className="flex gap-3 text-xs text-muted-foreground">
-                <li className={stage === "prepare" ? "font-semibold text-primary" : ""}>1. Analisando a foto</li>
-                <li className={stage === "shape" || stage === "texture" ? "font-semibold text-primary" : ""}>2. Gerando 3D</li>
+                <li className={stage === "prepare" ? "font-semibold text-primary" : ""}>
+                  1. Analisando a foto
+                </li>
+                <li
+                  className={
+                    stage === "shape" || stage === "texture" ? "font-semibold text-primary" : ""
+                  }
+                >
+                  2. Gerando 3D
+                </li>
                 <li>3. Revisão</li>
               </ol>
             </div>
           )}
           {opening && stage === "idle" && (
             <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-background/80 text-sm">
-              <Loader2 className="h-6 w-6 animate-spin text-primary" /><p>{opening}</p>
+              <Loader2 className="h-6 w-6 animate-spin text-primary" />
+              <p>{opening}</p>
             </div>
           )}
-          {!model && stage === "idle" && <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">Nenhum modelo aberto. Crie um na aba Criar ou abra um em Modelos.</div>}
+          {!model && stage === "idle" && (
+            <div className="flex h-full items-center justify-center p-6 text-center text-sm text-muted-foreground">
+              Nenhum modelo aberto. Crie um na aba Criar ou abra um em Modelos.
+            </div>
+          )}
         </div>
         {model && (
           <>
-            <p className="text-xs text-muted-foreground">{model.textured ? "Com textura" : "Sem textura"} · {model.info}{lightInfo ? ` · ${lightInfo}` : ""}</p>
-            {prepNotes.length > 0 && model.fresh !== undefined && <p className="text-xs text-muted-foreground">{prepNotes.join(" · ")}</p>}
+            <p className="text-xs text-muted-foreground">
+              {model.textured ? "Com textura" : "Sem textura"} · {model.info}
+              {lightInfo ? ` · ${lightInfo}` : ""}
+            </p>
+            {prepNotes.length > 0 && model.fresh !== undefined && (
+              <p className="text-xs text-muted-foreground">{prepNotes.join(" · ")}</p>
+            )}
             {(reviewing || review) && (
-              <div className={`rounded-lg border p-2 text-xs ${review && !review.faithful ? "border-destructive/50 bg-destructive/10" : "border-primary/40 bg-primary/10"}`}>
-                {reviewing ? <span className="flex items-center gap-2"><Loader2 className="h-3 w-3 animate-spin" /> Revisor comparando o modelo com a foto…</span> : review && (
-                  <>
-                    <p className="font-medium">Revisão: {review.score}/10 {review.faithful ? "· fiel à foto" : "· com diferenças"}</p>
-                    {review.issues.length > 0 && <p className="text-muted-foreground">{review.issues.join(" · ")}</p>}
-                  </>
+              <div
+                className={`rounded-lg border p-2 text-xs ${review && !review.faithful ? "border-destructive/50 bg-destructive/10" : "border-primary/40 bg-primary/10"}`}
+              >
+                {reviewing ? (
+                  <span className="flex items-center gap-2">
+                    <Loader2 className="h-3 w-3 animate-spin" /> Revisor comparando o modelo com a
+                    foto…
+                  </span>
+                ) : (
+                  review && (
+                    <>
+                      <p className="font-medium">
+                        Revisão: {review.score}/10{" "}
+                        {review.faithful ? "· fiel à foto" : "· com diferenças"}
+                      </p>
+                      {review.issues.length > 0 && (
+                        <p className="text-muted-foreground">{review.issues.join(" · ")}</p>
+                      )}
+                    </>
+                  )
                 )}
               </div>
             )}
             {!model.textured && model.id && (
               <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/40 bg-primary/10 p-3">
-                {preview && <img src={preview} alt="Foto usada" className="h-12 w-12 rounded object-cover" />}
-                <p className="flex-1 text-sm">Aplicar a textura usando a mesma foto deste modelo.</p>
+                {preview && (
+                  <img src={preview} alt="Foto usada" className="h-12 w-12 rounded object-cover" />
+                )}
+                <p className="flex-1 text-sm">
+                  Aplicar a textura usando a mesma foto deste modelo.
+                </p>
                 <Button disabled={stage !== "idle"} onClick={() => run("texture")}>
-                  {stage === "texture" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paintbrush className="h-4 w-4" />} Aplicar textura
+                  {stage === "texture" ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Paintbrush className="h-4 w-4" />
+                  )}{" "}
+                  Aplicar textura
                 </Button>
               </div>
             )}
             <div className="flex flex-wrap gap-2">
               <Button size="sm" onClick={downloadZip} disabled={!!busyFmt}>
-                {busyFmt === "zip" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Package className="h-4 w-4" />} {zipStep ? `ZIP: ${zipStep}…` : "ZIP com todos"}
+                {busyFmt === "zip" ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Package className="h-4 w-4" />
+                )}{" "}
+                {zipStep ? `ZIP: ${zipStep}…` : "ZIP com todos"}
               </Button>
               {FORMATS.map((f) => (
-                <Button key={f.id} size="sm" variant="outline" onClick={() => download(f.id)} disabled={!!busyFmt}>
-                  {busyFmt === f.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} {f.label}
+                <Button
+                  key={f.id}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => download(f.id)}
+                  disabled={!!busyFmt}
+                >
+                  {busyFmt === f.id ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Download className="h-4 w-4" />
+                  )}{" "}
+                  {f.label}
                 </Button>
               ))}
-              <Button size="sm" variant="ghost" onClick={() => { setModel(null); objRef.current = null; }}><RotateCcw className="h-4 w-4" /> Limpar</Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setModel(null);
+                  objRef.current = null;
+                }}
+              >
+                <RotateCcw className="h-4 w-4" /> Limpar
+              </Button>
             </div>
-            <p className="text-xs text-muted-foreground">STL é o formato da impressora 3D. FBX não tem conversor gratuito no navegador: abra o GLB no Blender e exporte em FBX.</p>
+            <p className="text-xs text-muted-foreground">
+              STL é o formato da impressora 3D. FBX não tem conversor gratuito no navegador: abra o
+              GLB no Blender e exporte em FBX.
+            </p>
           </>
         )}
       </div>

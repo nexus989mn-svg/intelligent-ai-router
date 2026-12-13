@@ -46,7 +46,15 @@ const TABS: { id: Tab; label: string; icon: any }[] = [
   { id: "tutorial", label: "Tutorial", icon: BookOpen },
 ];
 
-function Card({ title, icon: Icon, children }: { title: string; icon?: any; children: React.ReactNode }) {
+function Card({
+  title,
+  icon: Icon,
+  children,
+}: {
+  title: string;
+  icon?: any;
+  children: React.ReactNode;
+}) {
   return (
     <section className="rounded-lg border border-border bg-card p-4">
       <h3 className="flex items-center gap-2 text-sm font-medium">
@@ -176,8 +184,16 @@ export function VoicePanel() {
       if (!blob) throw new Error("Grave ou envie a amostra da voz (15-60s)");
       if (provider !== "free" && !bridge.data?.[provider])
         throw new Error(`Configure a chave de API do ${provider} primeiro`);
-      const b64 = await blobToBase64(blob);
-      const fileName = file?.name ?? `gravacao-${Date.now()}.webm`;
+      // Converte qualquer formato (WhatsApp .opus, .m4a, .mp3, gravação .webm) em WAV limpo:
+      // os clonadores gratuitos falhavam com arquivos enviados em outros formatos.
+      const { audioToCleanWav } = await import("@/lib/audio/to-wav");
+      const wav = await audioToCleanWav(blob, 30);
+      if (wav.seconds < 6)
+        throw new Error(
+          `Amostra com só ${wav.seconds.toFixed(1)}s de fala. Envie pelo menos 6s (ideal 10–30s).`,
+        );
+      const b64 = await blobToBase64(wav.blob);
+      const base = (file?.name ?? `gravacao-${Date.now()}`).replace(/\.[^.]+$/, "");
       return createVoice({
         data: {
           name,
@@ -185,10 +201,10 @@ export function VoicePanel() {
           language,
           provider,
           engine: provider === "free" ? "xtts" : provider,
-          seconds: recorded ? seconds : undefined,
-          fileName,
+          seconds: Math.round(wav.seconds),
+          fileName: `${base}.wav`,
           fileBase64: b64,
-          contentType: blob.type || "audio/wav",
+          contentType: "audio/wav",
         },
       });
     },
@@ -228,7 +244,6 @@ export function VoicePanel() {
     },
     onError: (e: any) => toast.error(e?.message ?? "Erro"),
   });
-
 
   const removeVoice = useMutation({
     mutationFn: (id: string) => deleteVoice({ data: { id } }),
@@ -346,10 +361,13 @@ export function VoicePanel() {
               disabled={speak.isPending || !text.trim() || (tab === "clone" && !voiceId)}
               className="mt-3 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
             >
-              {speak.isPending ? <Loader2 className="size-[14px] animate-spin" /> : <Volume2 className="size-[14px]" />}
+              {speak.isPending ? (
+                <Loader2 className="size-[14px] animate-spin" />
+              ) : (
+                <Volume2 className="size-[14px]" />
+              )}
               {speak.isPending ? "Gerando..." : "Gerar áudio"}
             </button>
-
           </Card>
 
           {result && (
@@ -385,11 +403,23 @@ export function VoicePanel() {
                   <div className="rounded-md border border-primary/30 bg-primary/5 p-2.5 text-[11px] text-muted-foreground">
                     <p className="font-medium text-foreground">Requisitos da amostra de voz</p>
                     <ul className="mt-1 list-disc pl-4">
-                      <li>Envie ou grave <strong>a própria voz que será clonada</strong> — nome e descrição não bastam.</li>
-                      <li>Duração: mínimo 6s, ideal <strong>15 a 60s</strong> de fala contínua.</li>
-                      <li>Somente <strong>um falante</strong>, sem música, ruído, eco ou trilha ao fundo.</li>
+                      <li>
+                        Envie ou grave <strong>a própria voz que será clonada</strong> — nome e
+                        descrição não bastam.
+                      </li>
+                      <li>
+                        Duração: mínimo 6s, ideal <strong>15 a 60s</strong> de fala contínua.
+                      </li>
+                      <li>
+                        Somente <strong>um falante</strong>, sem música, ruído, eco ou trilha ao
+                        fundo.
+                      </li>
                       <li>Fale no mesmo idioma que será usado depois, em ritmo natural.</li>
-                      <li>Formatos: WAV, MP3, M4A ou OGG (até ~8MB).</li>
+                      <li>
+                        Qualquer formato: WAV, MP3, M4A, OGG ou áudio do WhatsApp — a Nexus converte
+                        sozinha.
+                      </li>
+                      <li>Voz masculina ou feminina: a clonagem copia o timbre da amostra.</li>
                     </ul>
                   </div>
 
@@ -411,8 +441,10 @@ export function VoicePanel() {
                   </label>
                   {provider === "free" && (
                     <p className="text-[11px] text-muted-foreground">
-                      A clonagem gratuita usa os modelos <strong>XTTS v2</strong> e{" "}
-                      <strong>Chatterbox</strong> da fila de voz — nenhuma chave paga é necessária.
+                      A clonagem gratuita usa <strong>XTTS v2</strong> e <strong>Chatterbox</strong>{" "}
+                      da fila de voz e, se eles estiverem indisponíveis, os Spaces gratuitos do
+                      Hugging Face (Chatterbox Multilingual e F5-TTS). Nunca troca por uma voz
+                      genérica sem avisar.
                     </p>
                   )}
 
@@ -444,7 +476,11 @@ export function VoicePanel() {
                           : "border-border text-foreground"
                       }`}
                     >
-                      {recording ? <Square className="size-[13px]" /> : <Mic className="size-[13px]" />}
+                      {recording ? (
+                        <Square className="size-[13px]" />
+                      ) : (
+                        <Mic className="size-[13px]" />
+                      )}
                       {recording ? `Parar (${seconds}s)` : "Gravar pelo microfone"}
                     </button>
                     <span className="text-muted-foreground">ou</span>
@@ -452,10 +488,24 @@ export function VoicePanel() {
                       ref={fileRef}
                       type="file"
                       accept="audio/*"
-                      onChange={(e) => {
+                      onChange={async (e) => {
                         const f = e.target.files?.[0];
                         setSampleUrlLocal(f ? URL.createObjectURL(f) : null);
                         setRecorded(null);
+                        setSeconds(0);
+                        if (f) {
+                          try {
+                            const { audioToCleanWav } = await import("@/lib/audio/to-wav");
+                            const wav = await audioToCleanWav(f, 30);
+                            setSeconds(Math.round(wav.seconds));
+                            if (wav.seconds < 6)
+                              toast.error("Amostra curta demais: envie pelo menos 6s de fala");
+                            else if (wav.originalSeconds > 30)
+                              toast.message("Vou usar os primeiros 30s de fala do arquivo");
+                          } catch (err: any) {
+                            toast.error(err?.message ?? "Não consegui ler esse áudio");
+                          }
+                        }
                       }}
                       className="text-xs"
                     />
@@ -517,7 +567,9 @@ export function VoicePanel() {
                         className="flex items-center gap-2 rounded-md border border-border p-2"
                       >
                         <span className="truncate">{v.name}</span>
-                        <span className="text-[10px] uppercase text-muted-foreground">{v.kind}</span>
+                        <span className="text-[10px] uppercase text-muted-foreground">
+                          {v.kind}
+                        </span>
                         <button
                           onClick={() =>
                             importVoice.mutate({
@@ -541,7 +593,6 @@ export function VoicePanel() {
               </Card>
             </>
           )}
-
         </>
       )}
 
@@ -561,7 +612,9 @@ export function VoicePanel() {
                     <Trash2 className="size-[13px]" />
                   </button>
                 </div>
-                {v.description && <p className="mt-1 text-[11px] text-muted-foreground">{v.description}</p>}
+                {v.description && (
+                  <p className="mt-1 text-[11px] text-muted-foreground">{v.description}</p>
+                )}
                 <audio src={v.sample_url} controls className="mt-2 w-full" />
                 <p className="mt-1 text-[11px] text-muted-foreground">ID: {v.id}</p>
                 {v.api_token && (
@@ -582,13 +635,12 @@ export function VoicePanel() {
                       {v.api_token}
                     </code>
                     <pre className="mt-2 overflow-x-auto text-[10px] leading-relaxed text-muted-foreground">
-{`POST ${typeof window !== "undefined" ? window.location.origin : ""}/api/public/v1/audio/speech
+                      {`POST ${typeof window !== "undefined" ? window.location.origin : ""}/api/public/v1/audio/speech
 Authorization: Bearer ${v.api_token}
 { "input": "Olá do n8n!" }`}
                     </pre>
                   </div>
                 )}
-
               </li>
             ))}
             {!voices.data?.length && (
@@ -609,7 +661,11 @@ Authorization: Bearer ${v.api_token}
               disabled={refresh.isPending}
               className="ml-auto inline-flex items-center gap-1 rounded-md border border-border px-2 py-1"
             >
-              {refresh.isPending ? <Loader2 className="size-[12px] animate-spin" /> : <RefreshCw className="size-[12px]" />}
+              {refresh.isPending ? (
+                <Loader2 className="size-[12px] animate-spin" />
+              ) : (
+                <RefreshCw className="size-[12px]" />
+              )}
               Atualizar fila
             </button>
           </div>
@@ -619,13 +675,17 @@ Authorization: Bearer ${v.api_token}
                 <div className="flex items-center gap-2">
                   <span className="text-muted-foreground">#{i.position}</span>
                   <span className="font-medium">{i.label}</span>
-                  <span className="rounded bg-accent/20 px-1.5 py-0.5 text-[10px] uppercase">{i.kind}</span>
+                  <span className="rounded bg-accent/20 px-1.5 py-0.5 text-[10px] uppercase">
+                    {i.kind}
+                  </span>
                   {i.active && (
                     <span className="inline-flex items-center gap-1 rounded bg-primary/20 px-1.5 py-0.5 text-[10px] text-primary">
                       <Loader2 className="size-[10px] animate-spin" /> ativo
                     </span>
                   )}
-                  <span className={`ml-auto ${i.available ? "text-primary" : "text-muted-foreground"}`}>
+                  <span
+                    className={`ml-auto ${i.available ? "text-primary" : "text-muted-foreground"}`}
+                  >
                     {i.available ? "disponível" : `cooldown (${i.reason ?? "-"})`}
                   </span>
                 </div>
@@ -659,13 +719,16 @@ Authorization: Bearer ${v.api_token}
                   <span className="ml-auto text-muted-foreground">{j.latency_ms ?? 0}ms</span>
                 </div>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  {j.provider_slug ?? "-"} · {j.model ?? "-"} · {new Date(j.created_at).toLocaleString()}
+                  {j.provider_slug ?? "-"} · {j.model ?? "-"} ·{" "}
+                  {new Date(j.created_at).toLocaleString()}
                 </p>
                 {j.output_url && <audio src={j.output_url} controls className="mt-2 w-full" />}
                 {j.error && <p className="mt-1 text-[11px] text-destructive">{j.error}</p>}
               </li>
             ))}
-            {!jobs.data?.length && <li className="text-xs text-muted-foreground">Nenhum job ainda.</li>}
+            {!jobs.data?.length && (
+              <li className="text-xs text-muted-foreground">Nenhum job ainda.</li>
+            )}
           </ul>
         </Card>
       )}
@@ -675,13 +738,15 @@ Authorization: Bearer ${v.api_token}
           <div className="flex flex-col gap-3 text-xs">
             <div className="rounded-md border border-border p-2.5">
               <p className="text-[11px] uppercase text-muted-foreground">Endpoint</p>
-              <p className="mt-1 break-all font-mono text-[11px]">{base}/api/public/v1/audio/speech</p>
+              <p className="mt-1 break-all font-mono text-[11px]">
+                {base}/api/public/v1/audio/speech
+              </p>
               <div className="mt-1.5">
                 <Copy value={`${base}/api/public/v1/audio/speech`} />
               </div>
             </div>
             <pre className="overflow-x-auto rounded-md border border-border bg-background p-3 font-mono text-[11px]">
-{`# TTS normal
+              {`# TTS normal
 POST /api/public/v1/audio/speech
 Authorization: Bearer <NEXUS_GATEWAY_TOKEN>
 { "input": "Olá, aqui é a Nexus", "voice": "Kore", "language": "pt" }
@@ -694,8 +759,8 @@ POST /api/public/v1/audio/speech
 { "kind": "tts", "url": "https://.../audio.mp3", "nexus": { "queue": "voice-queue", ... } }`}
             </pre>
             <p className="text-muted-foreground">
-              A resposta traz a URL do áudio — no n8n use um nó <strong>HTTP Request</strong> (GET) na
-              URL retornada para baixar o binário e anexar em e-mail, Telegram, WhatsApp etc.
+              A resposta traz a URL do áudio — no n8n use um nó <strong>HTTP Request</strong> (GET)
+              na URL retornada para baixar o binário e anexar em e-mail, Telegram, WhatsApp etc.
             </p>
           </div>
         </Card>
@@ -705,22 +770,22 @@ POST /api/public/v1/audio/speech
         <Card title="Como clonar uma voz (gratuito)" icon={BookOpen}>
           <ol className="flex flex-col gap-2 text-xs text-muted-foreground">
             <li>
-              <strong className="text-foreground">1. Grave a amostra.</strong> 6 a 30 segundos de fala
-              limpa, sem música nem ruído, em WAV ou MP3 mono.
+              <strong className="text-foreground">1. Grave a amostra.</strong> 6 a 30 segundos de
+              fala limpa, sem música nem ruído, em WAV ou MP3 mono.
             </li>
             <li>
               <strong className="text-foreground">2. Cadastre a voz.</strong> Aba “Clonar voz” →
               informe nome, idioma e envie o arquivo. A amostra fica guardada com link privado.
             </li>
             <li>
-              <strong className="text-foreground">3. Fale com ela.</strong> Ainda na aba “Clonar voz”,
-              escolha a voz cadastrada, escreva o texto e gere. O motor XTTS v2 / Chatterbox faz a
-              clonagem zero-shot (equivalente gratuito ao clone do ElevenLabs).
+              <strong className="text-foreground">3. Fale com ela.</strong> Ainda na aba “Clonar
+              voz”, escolha a voz cadastrada, escreva o texto e gere. O motor XTTS v2 / Chatterbox
+              faz a clonagem zero-shot (equivalente gratuito ao clone do ElevenLabs).
             </li>
             <li>
-              <strong className="text-foreground">4. Rotação automática.</strong> Se um modelo esgotar
-              o limite diário, ele entra em cooldown, vai para o final da fila e o próximo assume —
-              voltando sozinho quando o crédito renova.
+              <strong className="text-foreground">4. Rotação automática.</strong> Se um modelo
+              esgotar o limite diário, ele entra em cooldown, vai para o final da fila e o próximo
+              assume — voltando sozinho quando o crédito renova.
             </li>
             <li>
               <strong className="text-foreground">5. Use no n8n.</strong> Aba “API / n8n”: envie

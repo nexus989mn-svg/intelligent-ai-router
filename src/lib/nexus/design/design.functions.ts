@@ -3,11 +3,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 async function ensureAdmin(context: any) {
-  const { data, error } = await context.supabase.rpc("has_role", {
-    _user_id: context.userId,
-    _role: "admin",
-  });
-  if (error || !data) throw new Error("Forbidden");
+  const { requireAdmin } = await import("@/lib/nexus/security.server");
+  await requireAdmin(context);
 }
 
 export const designListJobs = createServerFn({ method: "GET" })
@@ -40,7 +37,10 @@ export const designGetJob = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
     const { data: job, error } = await context.supabase
-      .from("design_jobs").select("*").eq("id", data.id).maybeSingle();
+      .from("design_jobs")
+      .select("*")
+      .eq("id", data.id)
+      .maybeSingle();
     if (error) throw new Error(error.message);
     const { data: assets } = await context.supabase
       .from("design_assets")
@@ -52,24 +52,32 @@ export const designGetJob = createServerFn({ method: "GET" })
 
 export const designCreateJob = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: {
-    brief: string; kind?: string; niche?: string; companyId?: string | null;
-    clientRef?: string; spec?: Record<string, unknown>; priority?: number; intercept?: boolean;
-  }) => {
-    const brief = String(d?.brief ?? "").trim();
-    if (!brief) throw new Error("Descreva o pedido do cliente");
-    if (brief.length > 4000) throw new Error("Pedido muito longo");
-    return {
-      brief,
-      kind: d.kind ?? "catalog",
-      niche: d.niche ?? null,
-      companyId: d.companyId ?? null,
-      clientRef: d.clientRef ?? null,
-      spec: d.spec ?? {},
-      priority: Math.min(9, Math.max(1, Number(d.priority ?? 5))),
-      intercept: Boolean(d.intercept),
-    };
-  })
+  .inputValidator(
+    (d: {
+      brief: string;
+      kind?: string;
+      niche?: string;
+      companyId?: string | null;
+      clientRef?: string;
+      spec?: Record<string, unknown>;
+      priority?: number;
+      intercept?: boolean;
+    }) => {
+      const brief = String(d?.brief ?? "").trim();
+      if (!brief) throw new Error("Descreva o pedido do cliente");
+      if (brief.length > 4000) throw new Error("Pedido muito longo");
+      return {
+        brief,
+        kind: d.kind ?? "catalog",
+        niche: d.niche ?? null,
+        companyId: d.companyId ?? null,
+        clientRef: d.clientRef ?? null,
+        spec: d.spec ?? {},
+        priority: Math.min(9, Math.max(1, Number(d.priority ?? 5))),
+        intercept: Boolean(d.intercept),
+      };
+    },
+  )
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
     const { data: job, error } = await context.supabase
@@ -185,8 +193,12 @@ export const designCompanies = createServerFn({ method: "GET" })
 export const designGenerateTest = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { niche: string; kind: string }) => ({
-    niche: String(d?.niche ?? "").trim().slice(0, 100),
-    kind: String(d?.kind ?? "logo").trim().slice(0, 40),
+    niche: String(d?.niche ?? "")
+      .trim()
+      .slice(0, 100),
+    kind: String(d?.kind ?? "logo")
+      .trim()
+      .slice(0, 40),
   }))
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);

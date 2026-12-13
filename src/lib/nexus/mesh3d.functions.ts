@@ -5,17 +5,29 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 
 async function ensureAdmin(context: any) {
-  const { data, error } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
-  if (error || !data) throw new Error("Forbidden");
+  const { requireAdmin } = await import("@/lib/nexus/security.server");
+  await requireAdmin(context);
 }
 
 // Fila de provedores 3D: junta todas as chaves Hugging Face cadastradas em Provedores (e env), sem pagos.
 async function hfTokens(admin: any): Promise<{ label: string; tok: string | null }[]> {
   const out: { label: string; tok: string | null }[] = [];
   const seen = new Set<string>();
-  const add = (label: string, t?: string | null) => { const v = t?.trim(); if (v && !seen.has(v)) { seen.add(v); out.push({ label, tok: v }); } };
-  add("env", process.env.HUGGINGFACE_API_KEY || process.env.HF_TOKEN || process.env.HUGGINGFACE_TOKEN);
-  const { data } = await admin.from("providers").select("slug,secret_name,enabled").or("slug.ilike.%hug%,name.ilike.%hug%,base_url.ilike.%huggingface%");
+  const add = (label: string, t?: string | null) => {
+    const v = t?.trim();
+    if (v && !seen.has(v)) {
+      seen.add(v);
+      out.push({ label, tok: v });
+    }
+  };
+  add(
+    "env",
+    process.env.HUGGINGFACE_API_KEY || process.env.HF_TOKEN || process.env.HUGGINGFACE_TOKEN,
+  );
+  const { data } = await admin
+    .from("providers")
+    .select("slug,secret_name,enabled")
+    .or("slug.ilike.%hug%,name.ilike.%hug%,base_url.ilike.%huggingface%");
   for (const r of data ?? []) {
     // Chaves desativadas também entram: o failover descarta sozinho as que falharem.
     const s = String(r.secret_name ?? "").trim();
@@ -35,15 +47,28 @@ function b64ToBytes(b64: string) {
 const GenInput = z.object({
   mode: z.enum(["shape", "texture"]),
   imageBase64: z.string().min(100).max(14_000_000).optional(),
-  mime: z.string().regex(/^image\/(png|jpeg|jpg|webp)$/).optional(),
+  mime: z
+    .string()
+    .regex(/^image\/(png|jpeg|jpg|webp)$/)
+    .optional(),
   fromModelId: z.string().uuid().optional(),
   name: z.string().max(120).optional(),
   steps: z.number().int().min(10).max(50).default(30),
-  octree: z.number().int().refine((v) => [196, 256, 384].includes(v)).default(256),
+  octree: z
+    .number()
+    .int()
+    .refine((v) => [196, 256, 384].includes(v))
+    .default(256),
   removeBackground: z.boolean().default(true),
   // Saída do preparo (mesh3dPrepare): foto original salva + foto limpa para o motor.
-  imagePath: z.string().regex(/^photos\/[\w.-]+$/).optional(),
-  enginePath: z.string().regex(/^photos\/[\w.-]+$/).optional(),
+  imagePath: z
+    .string()
+    .regex(/^photos\/[\w.-]+$/)
+    .optional(),
+  enginePath: z
+    .string()
+    .regex(/^photos\/[\w.-]+$/)
+    .optional(),
   label: z.string().max(80).optional(),
   seed: z.number().int().min(0).max(1_000_000).default(0),
 });
@@ -58,19 +83,28 @@ async function download(admin: any, path: string) {
 // O usuário continua vendo a própria foto; a versão limpa só alimenta o motor 3D.
 export const mesh3dPrepare = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
-    imageBase64: z.string().min(100).max(14_000_000),
-    mime: z.string().regex(/^image\/(png|jpeg|jpg|webp)$/),
-  }).parse(d))
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        imageBase64: z.string().min(100).max(14_000_000),
+        mime: z.string().regex(/^image\/(png|jpeg|jpg|webp)$/),
+      })
+      .parse(d),
+  )
   .handler(async ({ data, context }) => {
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { analyzePhoto, cleanPhoto, verifyClean } = await import("./mesh3d/prepare.server");
     const { logActivity } = await import("./activity-log.server");
-    const original = { bytes: b64ToBytes(data.imageBase64), mime: data.mime === "image/jpg" ? "image/jpeg" : data.mime };
+    const original = {
+      bytes: b64ToBytes(data.imageBase64),
+      mime: data.mime === "image/jpg" ? "image/jpeg" : data.mime,
+    };
     const ext = (original.mime.split("/")[1] ?? "png").replace("jpeg", "jpg");
     const imagePath = `photos/${crypto.randomUUID()}.${ext}`;
-    const up = await supabaseAdmin.storage.from("mesh3d").upload(imagePath, original.bytes, { contentType: original.mime });
+    const up = await supabaseAdmin.storage
+      .from("mesh3d")
+      .upload(imagePath, original.bytes, { contentType: original.mime });
     if (up.error) throw new Error(`save_photo: ${up.error.message}`);
     const notes: string[] = [];
     let label = "objeto";
@@ -80,25 +114,58 @@ export const mesh3dPrepare = createServerFn({ method: "POST" })
       const t0 = Date.now();
       const a = await analyzePhoto(supabaseAdmin, original);
       label = a.label;
-      await logActivity(supabaseAdmin, { queue: "midia", caller: "painel-3d", provider: "gemini", model: "analise-foto", success: true, latencyMs: Date.now() - t0, status: "prepare" });
+      await logActivity(supabaseAdmin, {
+        queue: "midia",
+        caller: "painel-3d",
+        provider: "gemini",
+        model: "analise-foto",
+        success: true,
+        latencyMs: Date.now() - t0,
+        status: "prepare",
+      });
       notes.push(`Objeto identificado: ${a.label}`);
       if (a.needs_cleanup) {
         const t1 = Date.now();
         try {
           const tokens = await hfTokens(supabaseAdmin);
           const clean = await cleanPhoto(original, a, tokens);
-          await logActivity(supabaseAdmin, { queue: "midia", caller: "painel-3d", provider: `huggingface:${clean.key}`, model: "flux-kontext", success: true, latencyMs: Date.now() - t1, status: "prepare" });
+          await logActivity(supabaseAdmin, {
+            queue: "midia",
+            caller: "painel-3d",
+            provider: `huggingface:${clean.key}`,
+            model: "flux-kontext",
+            success: true,
+            latencyMs: Date.now() - t1,
+            status: "prepare",
+          });
           const v = await verifyClean(supabaseAdmin, original, clean, a);
           if (v.ok) {
             const cext = (clean.mime.split("/")[1] ?? "png").replace("jpeg", "jpg");
             enginePath = `photos/${crypto.randomUUID()}-clean.${cext}`;
-            const cu = await supabaseAdmin.storage.from("mesh3d").upload(enginePath, clean.bytes, { contentType: clean.mime });
-            if (cu.error) { enginePath = imagePath; throw new Error(cu.error.message); }
+            const cu = await supabaseAdmin.storage
+              .from("mesh3d")
+              .upload(enginePath, clean.bytes, { contentType: clean.mime });
+            if (cu.error) {
+              enginePath = imagePath;
+              throw new Error(cu.error.message);
+            }
             cleaned = true;
             notes.push(`Foto preparada para o 3D (conferência ${v.score}/10)`);
-          } else notes.push(`Preparo recusado pela conferência (${v.score}/10: ${v.issues.join(", ")}); usando a foto original`);
+          } else
+            notes.push(
+              `Preparo recusado pela conferência (${v.score}/10: ${v.issues.join(", ")}); usando a foto original`,
+            );
         } catch (e: any) {
-          await logActivity(supabaseAdmin, { queue: "midia", caller: "painel-3d", provider: "huggingface", model: "flux-kontext", success: false, latencyMs: Date.now() - t1, error: String(e?.message ?? e), status: "prepare" });
+          await logActivity(supabaseAdmin, {
+            queue: "midia",
+            caller: "painel-3d",
+            provider: "huggingface",
+            model: "flux-kontext",
+            success: false,
+            latencyMs: Date.now() - t1,
+            error: String(e?.message ?? e),
+            status: "prepare",
+          });
           notes.push("Preparo da foto indisponível agora; usando a foto original");
         }
       }
@@ -114,7 +181,8 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { GradioSession, MESH3D_SPACES, pickFiles, runTrellis2 } = await import("./mesh3d/gradio.server");
+    const { GradioSession, MESH3D_SPACES, pickFiles, runTrellis2 } =
+      await import("./mesh3d/gradio.server");
     const { logActivity } = await import("./activity-log.server");
     const tokens = await hfTokens(supabaseAdmin);
     let bytes: Uint8Array;
@@ -124,10 +192,19 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
     let engine: { bytes: Uint8Array; mime: string } | null = null;
     if (data.imagePath) {
       const o = await download(supabaseAdmin, data.imagePath);
-      bytes = o.bytes; mime = o.mime; imagePath = data.imagePath;
-      engine = data.enginePath && data.enginePath !== data.imagePath ? await download(supabaseAdmin, data.enginePath) : null;
+      bytes = o.bytes;
+      mime = o.mime;
+      imagePath = data.imagePath;
+      engine =
+        data.enginePath && data.enginePath !== data.imagePath
+          ? await download(supabaseAdmin, data.enginePath)
+          : null;
     } else if (data.fromModelId) {
-      const { data: row } = await supabaseAdmin.from("mesh3d_models").select("image_path,name,settings").eq("id", data.fromModelId).single();
+      const { data: row } = await supabaseAdmin
+        .from("mesh3d_models")
+        .select("image_path,name,settings")
+        .eq("id", data.fromModelId)
+        .single();
       if (!row?.image_path) throw new Error("photo_not_found");
       const dl = await supabaseAdmin.storage.from("mesh3d").download(row.image_path);
       if (dl.error || !dl.data) throw new Error("photo_not_found");
@@ -150,7 +227,9 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
     const inExt = (inMime.split("/")[1] ?? "png").replace("jpeg", "jpg");
     if (!imagePath) {
       imagePath = `photos/${crypto.randomUUID()}.${ext}`;
-      const up = await supabaseAdmin.storage.from("mesh3d").upload(imagePath, bytes, { contentType: mime });
+      const up = await supabaseAdmin.storage
+        .from("mesh3d")
+        .upload(imagePath, bytes, { contentType: mime });
       if (up.error) throw new Error(`save_photo: ${up.error.message}`);
     }
     // Fila 3D gratuita: todos os motores Hunyuan3D × todas as chaves HF cadastradas em Provedores,
@@ -161,83 +240,270 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
     const hunyuan = [
       { base: MESH3D_SPACES.hunyuan21, v21: true, model: "hunyuan3d-2.1", trellis: false },
       { base: MESH3D_SPACES.hunyuan20, v21: false, model: "hunyuan3d-2.0", trellis: false },
-      { base: MESH3D_SPACES.hunyuan2mini, v21: false, model: "hunyuan3d-2mini-turbo", trellis: false },
+      {
+        base: MESH3D_SPACES.hunyuan2mini,
+        v21: false,
+        model: "hunyuan3d-2mini-turbo",
+        trellis: false,
+      },
     ];
     const errors: string[] = [];
     const slot = Math.floor(Date.now() / 60000);
-    const rot = <T,>(a: T[], n: number) => { const k = n % Math.max(1, a.length); return [...a.slice(k), ...a.slice(0, k)]; };
+    const rot = <T>(a: T[], n: number) => {
+      const k = n % Math.max(1, a.length);
+      return [...a.slice(k), ...a.slice(0, k)];
+    };
     // Textura: 2.1 é o motor mais fiel; mantém-no primeiro e usa os outros como reserva.
     const keyRing = rot(tokens, slot);
-    const engRing = data.mode === "texture" ? [trellis, hunyuan[0]!] : [trellis, ...rot(hunyuan, slot)];
-    const attempts = engRing.flatMap((e) => keyRing.map((t) => ({ ...e, tok: t.tok, label: t.label })));
+    const engRing =
+      data.mode === "texture" ? [trellis, hunyuan[0]!] : [trellis, ...rot(hunyuan, slot)];
+    const attempts = engRing.flatMap((e) =>
+      keyRing.map((t) => ({ ...e, tok: t.tok, label: t.label })),
+    );
+    // Orçamento por chamada: evita que um pedido fique preso vários minutos e o servidor derrube a
+    // conexão. O painel refaz a chamada sozinho (fila com espera) quando o erro é de cota/fila.
+    const deadline =
+      Date.now() +
+      Math.min(270_000, Math.max(60_000, Number(process.env.MESH3D_CALL_BUDGET_MS || 240_000)));
+    const deadEngines = new Set<string>();
+    const isQuota = (m: string) =>
+      /quota|gpu|exceeded|too many|429|runs limit|queue_join_5|busy|timeout|abort/i.test(m);
     for (const p of attempts) {
+      if (Date.now() > deadline) {
+        errors.push("tempo da chamada esgotado — a fila tenta de novo");
+        break;
+      }
+      if (deadEngines.has(p.model)) continue;
       const started = Date.now();
       const model = p.model;
       try {
         const g = new GradioSession(p.base, p.tok);
         await g.init();
-        const img = { ...(await g.upload(inBytes, inMime, `input.${inExt}`)), meta: { _type: "gradio.FileData" } };
+        const img = {
+          ...(await g.upload(inBytes, inMime, `input.${inExt}`)),
+          meta: { _type: "gradio.FileData" },
+        };
         let chosen: { path: string } | undefined;
         let stats: any = null;
         let textured = data.mode === "texture";
         if (p.trellis) {
           const res = data.octree >= 384 ? "1536" : data.octree >= 256 ? "1024" : "512";
-          const files = await runTrellis2(g, img, { seed: data.seed, resolution: res, steps: Math.min(50, Math.max(8, Math.round(data.steps / 3))), faces: 200_000, texture: 2048 });
+          const files = await runTrellis2(g, img, {
+            seed: data.seed,
+            resolution: res,
+            steps: Math.min(50, Math.max(8, Math.round(data.steps / 3))),
+            faces: 200_000,
+            texture: 2048,
+          });
           chosen = files.find((f) => /\.glb$/i.test(f.path)) ?? files[0];
           textured = true;
         } else {
-          const common = [img, null, null, null, null, data.steps, 5, 1234 + data.seed, data.octree, engineRemoveBg, 8000, true];
+          const common = [
+            img,
+            null,
+            null,
+            null,
+            null,
+            data.steps,
+            5,
+            1234 + data.seed,
+            data.octree,
+            engineRemoveBg,
+            8000,
+            true,
+          ];
           const args = [p.v21 ? null : "", ...common];
-          const out = await g.run(data.mode === "texture" ? "generation_all" : "shape_generation", args);
+          const out = await g.run(
+            data.mode === "texture" ? "generation_all" : "shape_generation",
+            args,
+          );
           const files = pickFiles(out);
           // generation_all devolve [malha, malha texturizada]; a textura é sempre o segundo arquivo.
-          chosen = data.mode === "texture" ? (files[1] ?? files.find((f) => /textur/i.test(f.path))) : files[0];
+          chosen =
+            data.mode === "texture"
+              ? (files[1] ?? files.find((f) => /textur/i.test(f.path)))
+              : files[0];
           if (data.mode === "texture" && !chosen) throw new Error("texture_not_returned");
-          stats = out.find((o: any) => o && typeof o === "object" && "number_of_faces" in o) ?? null;
+          stats =
+            out.find((o: any) => o && typeof o === "object" && "number_of_faces" in o) ?? null;
         }
         if (!chosen) throw new Error("no_model_file");
-        await logActivity(supabaseAdmin, { queue: "midia", caller: "painel-3d", provider: `huggingface:${p.label}`, model, success: true, latencyMs: Date.now() - started, status: data.mode });
+        await logActivity(supabaseAdmin, {
+          queue: "midia",
+          caller: "painel-3d",
+          provider: `huggingface:${p.label}`,
+          model,
+          success: true,
+          latencyMs: Date.now() - started,
+          status: data.mode,
+        });
         const fileName = chosen.path.split("/").pop() ?? "model.glb";
-        const fr = await fetch(g.fileUrl(chosen.path), { headers: p.tok ? { Authorization: `Bearer ${p.tok}` } : {} });
+        const fr = await fetch(g.fileUrl(chosen.path), {
+          headers: p.tok ? { Authorization: `Bearer ${p.tok}` } : {},
+        });
         if (!fr.ok) throw new Error(`download_${fr.status}`);
         const modelBytes = new Uint8Array(await fr.arrayBuffer());
         const modelPath = `models/${crypto.randomUUID()}/${fileName}`;
-        const su = await supabaseAdmin.storage.from("mesh3d").upload(modelPath, modelBytes, { contentType: "application/octet-stream" });
+        const su = await supabaseAdmin.storage
+          .from("mesh3d")
+          .upload(modelPath, modelBytes, { contentType: "application/octet-stream" });
         if (su.error) throw new Error(`save_model: ${su.error.message}`);
-        const { data: row, error: ie } = await supabaseAdmin.from("mesh3d_models").insert({
-          user_id: context.userId, name: data.mode === "texture" ? `${baseName} (textura)` : baseName,
-          textured, engine: model, faces: stats?.number_of_faces ?? null,
-          settings: { steps: data.steps, octree: data.octree, removeBackground: data.removeBackground, seed: data.seed, label: data.label ?? null, engine_path: data.enginePath && data.enginePath !== imagePath ? data.enginePath : null },
-          model_path: modelPath, file_name: fileName, image_path: imagePath, parent_id: data.fromModelId ?? null,
-        }).select("id").single();
+        const { data: row, error: ie } = await supabaseAdmin
+          .from("mesh3d_models")
+          .insert({
+            user_id: context.userId,
+            name: data.mode === "texture" ? `${baseName} (textura)` : baseName,
+            textured,
+            engine: model,
+            faces: stats?.number_of_faces ?? null,
+            settings: {
+              steps: data.steps,
+              octree: data.octree,
+              removeBackground: data.removeBackground,
+              seed: data.seed,
+              label: data.label ?? null,
+              engine_path:
+                data.enginePath && data.enginePath !== imagePath ? data.enginePath : null,
+            },
+            model_path: modelPath,
+            file_name: fileName,
+            image_path: imagePath,
+            parent_id: data.fromModelId ?? null,
+          })
+          .select("id")
+          .single();
         if (ie) throw new Error(`save_row: ${ie.message}`);
         const sig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(modelPath, 3600);
         const isig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(imagePath, 3600);
         return {
-          ok: true as const, id: row.id, model, fileName, textured, url: sig.data?.signedUrl ?? "", imageUrl: isig.data?.signedUrl ?? "",
+          ok: true as const,
+          id: row.id,
+          model,
+          fileName,
+          textured,
+          url: sig.data?.signedUrl ?? "",
+          imageUrl: isig.data?.signedUrl ?? "",
           faces: stats?.number_of_faces ?? null,
           seconds: Math.round((Date.now() - started) / 1000),
         };
       } catch (e: any) {
         const msg = String(e?.message ?? e);
         errors.push(`${model}: ${msg}`);
-        await logActivity(supabaseAdmin, { queue: "midia", caller: "painel-3d", provider: `huggingface:${p.label}`, model, success: false, latencyMs: Date.now() - started, error: msg, status: data.mode });
+        // Erro que não é de cota (Space fora do ar, API mudou): outra chave não resolve.
+        if (!isQuota(msg)) deadEngines.add(model);
+        await logActivity(supabaseAdmin, {
+          queue: "midia",
+          caller: "painel-3d",
+          provider: `huggingface:${p.label}`,
+          model,
+          success: false,
+          latencyMs: Date.now() - started,
+          error: msg,
+          status: data.mode,
+        });
       }
     }
-    return { ok: false as const, error: errors.join(" | ") };
+
+    // Motor extra opcional (desligado por padrão): Meshy ou Tripo com créditos grátis mensais.
+    if (data.mode === "shape") {
+      const { extraEngineConfig, runExtraEngine } = await import("./mesh3d/extra-engines.server");
+      const cfg = extraEngineConfig();
+      if (cfg.active) {
+        const started = Date.now();
+        try {
+          const isig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(imagePath, 3600);
+          const out = await runExtraEngine(
+            cfg.active,
+            isig.data?.signedUrl ?? "",
+            Math.max(60_000, deadline + 120_000 - Date.now()),
+          );
+          const fileName = `${cfg.active}.glb`;
+          const modelPath = `models/${crypto.randomUUID()}/${fileName}`;
+          const su = await supabaseAdmin.storage
+            .from("mesh3d")
+            .upload(modelPath, out.bytes, { contentType: "application/octet-stream" });
+          if (su.error) throw new Error(`save_model: ${su.error.message}`);
+          const { data: row, error: ie } = await supabaseAdmin
+            .from("mesh3d_models")
+            .insert({
+              user_id: context.userId,
+              name: baseName,
+              textured: true,
+              engine: cfg.active,
+              faces: null,
+              settings: {
+                steps: data.steps,
+                octree: data.octree,
+                removeBackground: data.removeBackground,
+                seed: data.seed,
+                label: data.label ?? null,
+                extra_engine: cfg.active,
+              },
+              model_path: modelPath,
+              file_name: fileName,
+              image_path: imagePath,
+              parent_id: null,
+            })
+            .select("id")
+            .single();
+          if (ie) throw new Error(`save_row: ${ie.message}`);
+          await logActivity(supabaseAdmin, {
+            queue: "midia",
+            caller: "painel-3d",
+            provider: cfg.active,
+            model: cfg.active,
+            success: true,
+            latencyMs: Date.now() - started,
+            status: data.mode,
+          });
+          const sig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(modelPath, 3600);
+          return {
+            ok: true as const,
+            id: row.id,
+            model: cfg.active,
+            fileName,
+            textured: true,
+            url: sig.data?.signedUrl ?? "",
+            imageUrl: isig.data?.signedUrl ?? "",
+            faces: null,
+            seconds: Math.round((Date.now() - started) / 1000),
+          };
+        } catch (e: any) {
+          errors.push(`${cfg.active}: ${String(e?.message ?? e)}`);
+        }
+      }
+    }
+
+    const joined = errors.join(" | ");
+    const retryable = errors.some((m) => isQuota(m) || /tempo da chamada/.test(m));
+    const wait = joined.match(/Try again in ([\d:]+)/)?.[1] ?? null;
+    return { ok: false as const, error: joined, retryable, waitHint: wait };
   });
 
 export const mesh3dList = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     await ensureAdmin(context);
-    const { data, error } = await context.supabase.from("mesh3d_models").select("*").order("created_at", { ascending: false }).limit(100);
+    const { data, error } = await context.supabase
+      .from("mesh3d_models")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100);
     if (error) throw new Error(error.message);
     const rows = data ?? [];
-    const paths = rows.flatMap((r: any) => [r.model_path, r.image_path, r.settings?.preview_path].filter(Boolean));
-    const { data: signed } = paths.length ? await context.supabase.storage.from("mesh3d").createSignedUrls(paths, 3600) : { data: [] as any[] };
+    const paths = rows.flatMap((r: any) =>
+      [r.model_path, r.image_path, r.settings?.preview_path].filter(Boolean),
+    );
+    const { data: signed } = paths.length
+      ? await context.supabase.storage.from("mesh3d").createSignedUrls(paths, 3600)
+      : { data: [] as any[] };
     const map = new Map((signed ?? []).map((x: any) => [x.path, x.signedUrl]));
-    return rows.map((r: any) => ({ ...r, url: map.get(r.model_path) ?? "", imageUrl: r.image_path ? map.get(r.image_path) ?? "" : "", previewUrl: r.settings?.preview_path ? map.get(r.settings.preview_path) ?? "" : "" }));
+    return rows.map((r: any) => ({
+      ...r,
+      url: map.get(r.model_path) ?? "",
+      imageUrl: r.image_path ? (map.get(r.image_path) ?? "") : "",
+      previewUrl: r.settings?.preview_path ? (map.get(r.settings.preview_path) ?? "") : "",
+    }));
   });
 
 export const mesh3dDelete = createServerFn({ method: "POST" })
@@ -245,7 +511,11 @@ export const mesh3dDelete = createServerFn({ method: "POST" })
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ data, context }) => {
     await ensureAdmin(context);
-    const { data: row } = await context.supabase.from("mesh3d_models").select("model_path,settings").eq("id", data.id).single();
+    const { data: row } = await context.supabase
+      .from("mesh3d_models")
+      .select("model_path,settings")
+      .eq("id", data.id)
+      .single();
     const rm = [row?.model_path, (row?.settings as any)?.preview_path].filter(Boolean) as string[];
     if (rm.length) await context.supabase.storage.from("mesh3d").remove(rm);
     const { error } = await context.supabase.from("mesh3d_models").delete().eq("id", data.id);
@@ -256,11 +526,22 @@ export const mesh3dDelete = createServerFn({ method: "POST" })
 // Assistente 3D: usa a fila principal gratuita do Nexus (runGateway) para orientar e ajustar parâmetros.
 export const mesh3dAssistant = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({
-    messages: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(4000) })).min(1).max(30),
-    settings: z.object({ steps: z.number(), octree: z.number(), removeBackground: z.boolean() }),
-    state: z.string().max(400),
-  }).parse(d))
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        messages: z
+          .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(4000) }))
+          .min(1)
+          .max(30),
+        settings: z.object({
+          steps: z.number(),
+          octree: z.number(),
+          removeBackground: z.boolean(),
+        }),
+        state: z.string().max(400),
+      })
+      .parse(d),
+  )
   .handler(async ({ data, context }) => {
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -270,17 +551,31 @@ Responda SEMPRE no idioma do usuário, curto e prático. Ajustes possíveis: ste
 Dicas para modelo incompleto: foto de frente, objeto inteiro visível, fundo limpo, subir octree para 384 e steps para 40-50, ou desligar removeBackground se partes somem.
 Configuração atual: ${JSON.stringify(data.settings)}. Estado: ${data.state}.
 Termine a resposta com uma linha JSON exatamente assim quando quiser aplicar algo: {"settings":{"steps":40,"octree":384,"removeBackground":true},"action":"shape"} — action pode ser "shape", "texture" ou null. Só inclua campos que mudam.`;
-    const r = await runGateway(supabaseAdmin, { messages: [{ role: "system", content: system }, ...data.messages] as any, temperature: 0.3 });
+    const r = await runGateway(supabaseAdmin, {
+      messages: [{ role: "system", content: system }, ...data.messages] as any,
+      temperature: 0.3,
+    });
     if (!r.ok) return { ok: false as const, error: r.error };
     let text = r.text ?? "";
     let patch: any = null;
     const m = text.match(/\{[^{}]*"(?:settings|action)"[\s\S]*\}\s*$/);
-    if (m) { try { patch = JSON.parse(m[0]); text = text.slice(0, m.index).trim(); } catch { /* ignora */ } }
+    if (m) {
+      try {
+        patch = JSON.parse(m[0]);
+        text = text.slice(0, m.index).trim();
+      } catch {
+        /* ignora */
+      }
+    }
     const st = patch?.settings ?? {};
     const settings = {
-      ...(typeof st.steps === "number" ? { steps: Math.min(50, Math.max(10, Math.round(st.steps))) } : {}),
+      ...(typeof st.steps === "number"
+        ? { steps: Math.min(50, Math.max(10, Math.round(st.steps))) }
+        : {}),
       ...([196, 256, 384].includes(st.octree) ? { octree: st.octree } : {}),
-      ...(typeof st.removeBackground === "boolean" ? { removeBackground: st.removeBackground } : {}),
+      ...(typeof st.removeBackground === "boolean"
+        ? { removeBackground: st.removeBackground }
+        : {}),
     };
     const action = patch?.action === "shape" || patch?.action === "texture" ? patch.action : null;
     return { ok: true as const, text: text || "Ajustes aplicados.", settings, action };
@@ -288,18 +583,25 @@ Termine a resposta com uma linha JSON exatamente assim quando quiser aplicar alg
 
 async function mergeSettings(admin: any, id: string, patch: Record<string, unknown>) {
   const { data: row } = await admin.from("mesh3d_models").select("settings").eq("id", id).single();
-  await admin.from("mesh3d_models").update({ settings: { ...((row?.settings as any) ?? {}), ...patch } }).eq("id", id);
+  await admin
+    .from("mesh3d_models")
+    .update({ settings: { ...((row?.settings as any) ?? {}), ...patch } })
+    .eq("id", id);
 }
 
 // Prévia 3D leve (≈15 mil faces, textura 512) gerada no aparelho para a aba Modelos girar em 3D.
 export const mesh3dSavePreview = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), glbBase64: z.string().min(100).max(8_000_000) }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ id: z.string().uuid(), glbBase64: z.string().min(100).max(8_000_000) }).parse(d),
+  )
   .handler(async ({ data, context }) => {
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const path = `previews/${data.id}.glb`;
-    const up = await supabaseAdmin.storage.from("mesh3d").upload(path, b64ToBytes(data.glbBase64), { contentType: "model/gltf-binary", upsert: true });
+    const up = await supabaseAdmin.storage
+      .from("mesh3d")
+      .upload(path, b64ToBytes(data.glbBase64), { contentType: "model/gltf-binary", upsert: true });
     if (up.error) throw new Error(up.error.message);
     await mergeSettings(supabaseAdmin, data.id, { preview_path: path });
     const sig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(path, 3600);
@@ -309,19 +611,45 @@ export const mesh3dSavePreview = createServerFn({ method: "POST" })
 // Agente revisor: compara 4 vistas renderizadas do modelo com a foto original (Gemini grátis).
 export const mesh3dReview = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), viewsBase64: z.string().min(100).max(6_000_000) }).parse(d))
+  .inputValidator((d: unknown) =>
+    z.object({ id: z.string().uuid(), viewsBase64: z.string().min(100).max(6_000_000) }).parse(d),
+  )
   .handler(async ({ data, context }) => {
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { reviewModel } = await import("./mesh3d/prepare.server");
-    const { data: row } = await supabaseAdmin.from("mesh3d_models").select("image_path,settings,name").eq("id", data.id).single();
+    const { data: row } = await supabaseAdmin
+      .from("mesh3d_models")
+      .select("image_path,settings,name")
+      .eq("id", data.id)
+      .single();
     if (!row?.image_path) return { ok: false as const, error: "photo_not_found" };
     try {
       const photo = await download(supabaseAdmin, row.image_path);
-      const r = await reviewModel(supabaseAdmin, photo, { bytes: b64ToBytes(data.viewsBase64), mime: "image/jpeg" }, String((row.settings as any)?.label ?? row.name));
+      const r = await reviewModel(
+        supabaseAdmin,
+        photo,
+        { bytes: b64ToBytes(data.viewsBase64), mime: "image/jpeg" },
+        String((row.settings as any)?.label ?? row.name),
+      );
       await mergeSettings(supabaseAdmin, data.id, { review: r });
       return { ok: true as const, ...r };
     } catch (e: any) {
       return { ok: false as const, error: String(e?.message ?? e) };
     }
+  });
+
+/** Quais motores 3D estão disponíveis (gratuitos + opcionais com créditos grátis). */
+export const mesh3dEngines = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { extraEngineConfig } = await import("./mesh3d/extra-engines.server");
+    const tokens = await hfTokens(supabaseAdmin);
+    return {
+      free: ["TRELLIS.2", "Hunyuan3D 2.1", "Hunyuan3D 2.0", "Hunyuan3D 2 mini"],
+      hfKeys: tokens.filter((t) => t.tok).length,
+      extra: extraEngineConfig(),
+    };
   });

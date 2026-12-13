@@ -29,7 +29,14 @@ export interface DesignRunResult {
   clientRef: string | null;
   companyId: string | null;
   conversationId: string | null;
-  assets: { page: number; label: string; url: string | null; mime?: string | null; model?: string; provider?: string }[];
+  assets: {
+    page: number;
+    label: string;
+    url: string | null;
+    mime?: string | null;
+    model?: string;
+    provider?: string;
+  }[];
   artDirection: Record<string, any> | null;
   references: { source: string; url: string; title: string; image_url?: string }[];
   checklist: string[];
@@ -50,10 +57,19 @@ async function notify(url: string | null, payload: DesignRunResult) {
       });
       if (response.ok) return { delivered: true, status: response.status };
       if (response.status !== 429 && response.status < 500) {
-        return { delivered: false, status: response.status, error: `callback HTTP ${response.status}` };
+        return {
+          delivered: false,
+          status: response.status,
+          error: `callback HTTP ${response.status}`,
+        };
       }
       if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 1_000 * 2 ** attempt));
-      else return { delivered: false, status: response.status, error: `callback HTTP ${response.status}` };
+      else
+        return {
+          delivered: false,
+          status: response.status,
+          error: `callback HTTP ${response.status}`,
+        };
     } catch (error) {
       if (attempt < 2) {
         await new Promise((resolve) => setTimeout(resolve, 1_000 * 2 ** attempt));
@@ -66,7 +82,13 @@ async function notify(url: string | null, payload: DesignRunResult) {
 }
 
 /** Registra uma etapa na linha do tempo ao vivo do pedido. */
-async function step(admin: any, jobId: string, stage: string, message: string, extra: Record<string, any> = {}) {
+async function step(
+  admin: any,
+  jobId: string,
+  stage: string,
+  message: string,
+  extra: Record<string, any> = {},
+) {
   const { data } = await admin.from("design_jobs").select("progress").eq("id", jobId).maybeSingle();
   const progress = Array.isArray(data?.progress) ? data.progress : [];
   progress.push({ at: new Date().toISOString(), stage, message });
@@ -85,10 +107,14 @@ function buildPrompt(spec: DesignSpec, direction: ArtDirection, page: { prompt: 
       : `Create only the photographic or illustrative background for a ${spec.kind} in the ${spec.niche} market`,
     `color palette ${direction.palette.join(" ")}`,
     `layout ${direction.layout}`,
-    (direction.recipe ?? []).length ? `art direction decisions: ${direction.recipe.join("; ")}` : "",
+    (direction.recipe ?? []).length
+      ? `art direction decisions: ${direction.recipe.join("; ")}`
+      : "",
     `professional ${direction.styleWords.join(" ")} art direction, original scene informed by references but never copied from a template`,
     requestedSymbols ? `specific visual symbols and craft details: ${requestedSymbols}` : "",
-    direction.referenceSummary ? `reference-derived visual decisions: ${direction.referenceSummary}` : "",
+    direction.referenceSummary
+      ? `reference-derived visual decisions: ${direction.referenceSummary}`
+      : "",
     "ABSOLUTELY NO TEXT, letters, words, numbers, typography, logos, watermarks, signatures, template badges, interface elements, UI, buttons, browser frames, stock-photo overlays, Canva-style clipart, Pinterest marks, or AI-generator marks. Produce only a raw photographic or artistic background",
     spec.kind === "catalog" || spec.kind === "menu"
       ? "Use art-directed material, color, light and styling from the references; exact catalog information is set in a separate editorial grid, never on top of this image"
@@ -110,26 +136,64 @@ async function produce(
 ) {
   const size = SIZE[spec.format];
   const kind = spec.kind === "video" ? "video" : "image";
-  const prompt = promptOverride?.trim() || buildPrompt(spec, direction, page);
-  let media: { url?: string | null; mime?: string | null; model?: string; provider?: string } | null = null;
+  // Skill de prompt: curto, em inglês e sem texto (o compositor escreve o texto literal).
+  const prompt =
+    promptOverride?.trim() ||
+    (process.env["DESIGN_LEGACY_PROMPT"] === "1"
+      ? buildPrompt(spec, direction, page)
+      : await (
+          await import("./prompt-writer.server")
+        )
+          .writeImagePrompt(admin, spec, direction, page)
+          .catch(() => buildPrompt(spec, direction, page)));
+  let media: {
+    url?: string | null;
+    mime?: string | null;
+    model?: string;
+    provider?: string;
+  } | null = null;
   let approved = false;
   const noPhoto = /sem (?:foto|imagem|fotografia)/i.test(spec.notes ?? "");
 
   if (kind === "image" && usesPriceTable(spec)) {
     const { composeDesignAsset } = await import("./composer.server");
-    media = await composeDesignAsset(admin, { spec, direction, page, width: size.width, height: size.height });
-    await step(admin, job.id, "producing", `${page.label}: tabela diagramada em células, com itens e preços literais; sem gerador de imagem`);
+    media = await composeDesignAsset(admin, {
+      spec,
+      direction,
+      page,
+      width: size.width,
+      height: size.height,
+    });
+    await step(
+      admin,
+      job.id,
+      "producing",
+      `${page.label}: tabela diagramada em células, com itens e preços literais; sem gerador de imagem`,
+    );
   }
 
-  if (kind === "image" && !media && !promptOverride && !noPhoto) {
+  // Arte com texto desenhado pela IA gratuita erra letras e preços: fica desligada por padrão.
+  // Para religar: variável DESIGN_TEXT_BY_AI=1.
+  const textByAi = process.env["DESIGN_TEXT_BY_AI"] === "1";
+  if (kind === "image" && !media && !promptOverride && !noPhoto && textByAi) {
     // 1º caminho: direção da IA principal Nexus + gerador não pago da fila de mídia
     // recebendo as referências reais como imagens; inspeção e correção limitadas.
     const { createFinalArt } = await import("./final-art.server");
     const art = await createFinalArt(admin, {
-      spec, direction, page, width: size.width, height: size.height, references,
+      spec,
+      direction,
+      page,
+      width: size.width,
+      height: size.height,
+      references,
       onStep: (stage, message) => step(admin, job.id, stage, message),
     });
-    await step(admin, job.id, "final_art", `${page.label}: ${art.attempts.length} tentativa(s) · melhor ${art.score}/10 · referências usadas: ${art.referencesUsed.length}${art.terminal ? ` · engine indisponível: ${art.terminal.slice(0, 120)}` : ""}`);
+    await step(
+      admin,
+      job.id,
+      "final_art",
+      `${page.label}: ${art.attempts.length} tentativa(s) · melhor ${art.score}/10 · referências usadas: ${art.referencesUsed.length}${art.terminal ? ` · engine indisponível: ${art.terminal.slice(0, 120)}` : ""}`,
+    );
     if (art.url) {
       media = { url: art.url, mime: "image/png", model: art.model, provider: art.provider };
       approved = art.approved;
@@ -165,15 +229,40 @@ async function produce(
         onlyProviders: engine.only,
       });
       if (!generated.ok || !generated.url) {
-        await step(admin, job.id, "producing", `${page.label}: ${engine.name} sem imagem (${(generated.error ?? "").slice(0, 120)})`);
+        await step(
+          admin,
+          job.id,
+          "producing",
+          `${page.label}: ${engine.name} sem imagem (${(generated.error ?? "").slice(0, 120)})`,
+        );
         continue;
       }
-      const review = await reviewGeneratedVisual(admin, { imageUrl: generated.url, spec, direction });
-      await step(admin, job.id, "reviewing", `${page.label}: ${generated.provider}/${generated.model} · revisão ${review.skipped ? "indisponível" : `${review.score}/10 (${review.reviewer})`}`);
+      const review = await reviewGeneratedVisual(admin, {
+        imageUrl: generated.url,
+        spec,
+        direction,
+      });
+      await step(
+        admin,
+        job.id,
+        "reviewing",
+        `${page.label}: ${generated.provider}/${generated.model} · revisão ${review.skipped ? "indisponível" : `${review.score}/10 (${review.reviewer})`}`,
+      );
       // Keep generated pixels even when the quality report recommends a correction.
-      if (!best || review.score >= best.score) best = { url: generated.url, model: generated.model, provider: generated.provider, score: review.score };
+      if (!best || review.score >= best.score)
+        best = {
+          url: generated.url,
+          model: generated.model,
+          provider: generated.provider,
+          score: review.score,
+        };
       if (review.approved) {
-        best = { url: generated.url, model: generated.model, provider: generated.provider, score: review.score };
+        best = {
+          url: generated.url,
+          model: generated.model,
+          provider: generated.provider,
+          score: review.score,
+        };
         break;
       }
       correction = `${review.problems.join("; ")}. ${review.correction}`.slice(0, 700);
@@ -181,18 +270,48 @@ async function produce(
     const base = best;
     try {
       media = await composeDesignAsset(admin, {
-        spec, direction, page, width: size.width, height: size.height,
-        baseImageUrl: base?.url, sourceModel: base?.model, sourceProvider: base?.provider,
+        spec,
+        direction,
+        page,
+        width: size.width,
+        height: size.height,
+        baseImageUrl: base?.url,
+        sourceModel: base?.model,
+        sourceProvider: base?.provider,
       });
     } catch (error) {
       if (!base) throw error;
       // A base não pôde ser incorporada: entrega a composição vetorial própria.
-      await step(admin, job.id, "producing", `${page.label}: base recusada na composição, usando criação vetorial própria`);
-      media = await composeDesignAsset(admin, { spec, direction, page, width: size.width, height: size.height });
+      await step(
+        admin,
+        job.id,
+        "producing",
+        `${page.label}: base recusada na composição, usando criação vetorial própria`,
+      );
+      media = await composeDesignAsset(admin, {
+        spec,
+        direction,
+        page,
+        width: size.width,
+        height: size.height,
+      });
     }
-    if (!base) await step(admin, job.id, "producing", noImageRequested ? `${page.label}: pedido sem foto respeitado, diagramação vetorial` : `${page.label}: geradores indisponíveis, criação vetorial própria sem tokens`);
+    if (!base)
+      await step(
+        admin,
+        job.id,
+        "producing",
+        noImageRequested
+          ? `${page.label}: pedido sem foto respeitado, diagramação vetorial`
+          : `${page.label}: geradores indisponíveis, criação vetorial própria sem tokens`,
+      );
     if ((spec.kind === "catalog" || spec.kind === "menu") && media?.url) {
-      await step(admin, job.id, "quality_note", `${page.label}: conteúdo e limites verificados; entrega sem aprovação humana obrigatória, qualidade visual não certificada`);
+      await step(
+        admin,
+        job.id,
+        "quality_note",
+        `${page.label}: conteúdo e limites verificados; entrega sem aprovação humana obrigatória, qualidade visual não certificada`,
+      );
     }
   }
 
@@ -208,7 +327,10 @@ async function produce(
     });
   }
 
-  if (!media?.url) throw new Error("A geração não produziu uma imagem ou vídeo válido; nenhuma alternativa com marca d'água foi utilizada");
+  if (!media?.url)
+    throw new Error(
+      "A geração não produziu uma imagem ou vídeo válido; nenhuma alternativa com marca d'água foi utilizada",
+    );
 
   const { error: assetError } = await admin.from("design_assets").insert({
     job_id: job.id,
@@ -244,13 +366,20 @@ export async function runDesignJob(
   if (!job) throw new Error("Pedido não encontrado");
   if (job.status === "review") {
     const { data: existing } = await admin.from("design_assets").select("url").eq("job_id", jobId);
-    if (existing?.some((asset: any) => asset.url)) throw new Error("A arte já foi criada. Revise as peças e use Aprovar peças; executar novamente apagaria a criação atual.");
+    if (existing?.some((asset: any) => asset.url))
+      throw new Error(
+        "A arte já foi criada. Revise as peças e use Aprovar peças; executar novamente apagaria a criação atual.",
+      );
   }
   const runStarted = Date.now();
 
   await admin
     .from("design_jobs")
-    .update({ status: "running", started_at: new Date().toISOString(), attempts: (job.attempts ?? 0) + 1 })
+    .update({
+      status: "running",
+      started_at: new Date().toISOString(),
+      attempts: (job.attempts ?? 0) + 1,
+    })
     .eq("id", jobId);
 
   const spec = specOf(job);
@@ -292,7 +421,9 @@ export async function runDesignJob(
       await step(admin, jobId, "researching", "Pesquisando referências reais nas fontes de design");
       const harvest = await gatherReferences(spec, jobId);
       visualReferences = harvest.refs;
-      const verifiedReferences = harvest.refs.filter((reference) => reference.verified === true).length;
+      const verifiedReferences = harvest.refs.filter(
+        (reference) => reference.verified === true,
+      ).length;
       await step(
         admin,
         jobId,
@@ -300,7 +431,12 @@ export async function runDesignJob(
         `${verifiedReferences} referência(s) visuais verificadas no navegador · estilos: ${harvest.styleWords.join(", ")}`,
       );
 
-      await step(admin, jobId, "art_direction", "Montando direção de arte a partir das referências");
+      await step(
+        admin,
+        jobId,
+        "art_direction",
+        "Montando direção de arte a partir das referências",
+      );
       const nexusAnalysis = await analyzeDesignWithNexus(admin, spec, harvest);
       await step(
         admin,
@@ -317,7 +453,12 @@ export async function runDesignJob(
         nexusAnalysis,
       );
       direction.checklist = checklist(spec);
-      result.references = harvest.refs.map((r) => ({ source: r.source, url: r.url, title: r.title, image_url: r.imageUrl }));
+      result.references = harvest.refs.map((r) => ({
+        source: r.source,
+        url: r.url,
+        title: r.title,
+        image_url: r.imageUrl,
+      }));
 
       await admin
         .from("design_jobs")
@@ -341,9 +482,22 @@ export async function runDesignJob(
     const pageErrors: string[] = [];
     let unapproved = 0;
     for (const page of direction.pages) {
-      await step(admin, jobId, "producing", `Criando ${page.label} (${page.page}/${direction.pages.length})`);
+      await step(
+        admin,
+        jobId,
+        "producing",
+        `Criando ${page.label} (${page.page}/${direction.pages.length})`,
+      );
       try {
-        const { media, approved } = await produce(admin, job, spec, direction, page, undefined, visualReferences);
+        const { media, approved } = await produce(
+          admin,
+          job,
+          spec,
+          direction,
+          page,
+          undefined,
+          visualReferences,
+        );
         if (!approved) unapproved++;
         result.assets.push({
           page: page.page,
@@ -353,7 +507,12 @@ export async function runDesignJob(
           model: media.model,
           provider: media.provider,
         });
-        await step(admin, jobId, "produced", `${page.label} pronta${media.model ? ` · ${media.model}` : ""}`);
+        await step(
+          admin,
+          jobId,
+          "produced",
+          `${page.label} pronta${media.model ? ` · ${media.model}` : ""}`,
+        );
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         pageErrors.push(`${page.label}: ${message}`);
@@ -365,7 +524,9 @@ export async function runDesignJob(
     const ok = result.assets.filter((a) => a.url).length;
     result.status = designDeliveryStatus(result.assets, direction.pages.length);
     if (unapproved > 0) {
-      result.qualityWarnings = [`${unapproved} peça(s) sem certificação visual automática; imagens entregues sem exigir aprovação humana.`];
+      result.qualityWarnings = [
+        `${unapproved} peça(s) sem certificação visual automática; imagens entregues sem exigir aprovação humana.`,
+      ];
       await step(admin, jobId, "quality_note", result.qualityWarnings[0]);
     }
     if (pageErrors.length) result.error = pageErrors.join(" | ");
@@ -387,7 +548,12 @@ export async function runDesignJob(
     result.status = completedAssets.length > 0 ? "partial" : "failed";
     await admin
       .from("design_jobs")
-      .update({ status: result.status, stage: result.status, error: result.error, finished_at: new Date().toISOString() })
+      .update({
+        status: result.status,
+        stage: result.status,
+        error: result.error,
+        finished_at: new Date().toISOString(),
+      })
       .eq("id", jobId);
   }
 
@@ -404,24 +570,35 @@ export async function runDesignJob(
       error: result.error ?? null,
     });
   }
-  result.callback = job.callback_url ? await notify(job.callback_url, {
-    ...result,
-    image_url: result.assets.find((asset) => asset.url)?.url ?? null,
-    job_id: result.jobId,
-    client_ref: result.clientRef,
-    company_id: result.companyId,
-    conversation_id: result.conversationId,
-  } as DesignRunResult) : { delivered: false, error: "sem callback: resultado entregue na resposta da chamada" };
-  const { data: stored } = await admin.from("design_jobs").select("progress").eq("id", jobId).maybeSingle();
+  result.callback = job.callback_url
+    ? await notify(job.callback_url, {
+        ...result,
+        image_url: result.assets.find((asset) => asset.url)?.url ?? null,
+        job_id: result.jobId,
+        client_ref: result.clientRef,
+        company_id: result.companyId,
+        conversation_id: result.conversationId,
+      } as DesignRunResult)
+    : { delivered: false, error: "sem callback: resultado entregue na resposta da chamada" };
+  const { data: stored } = await admin
+    .from("design_jobs")
+    .select("progress")
+    .eq("id", jobId)
+    .maybeSingle();
   const callbackProgress = Array.isArray(stored?.progress) ? stored.progress : [];
   callbackProgress.push({
     at: new Date().toISOString(),
     stage: "callback",
     message: result.callback.delivered
       ? "Entrega enviada ao n8n"
-      : job.callback_url ? `Entrega disponível pela API; callback não confirmado: ${result.callback.error}` : "Resultado devolvido na própria resposta da chamada",
+      : job.callback_url
+        ? `Entrega disponível pela API; callback não confirmado: ${result.callback.error}`
+        : "Resultado devolvido na própria resposta da chamada",
   });
-  await admin.from("design_jobs").update({ progress: callbackProgress.slice(-40) as any }).eq("id", jobId);
+  await admin
+    .from("design_jobs")
+    .update({ progress: callbackProgress.slice(-40) as any })
+    .eq("id", jobId);
   return result;
 }
 
@@ -444,8 +621,18 @@ export async function regenerateDesignPage(
   await step(admin, jobId, "producing", `Recriando ${target.label}`);
   await admin.from("design_assets").delete().eq("job_id", jobId).eq("page", page);
   const { media } = await produce(admin, job, spec, direction, target, promptOverride);
-  await step(admin, jobId, job.status ?? "running", `${target.label} ${media.url ? "recriada" : "falhou"}`);
-  return { page, url: media.url ?? null, model: media.model ?? null, provider: media.provider ?? null };
+  await step(
+    admin,
+    jobId,
+    job.status ?? "running",
+    `${target.label} ${media.url ? "recriada" : "falhou"}`,
+  );
+  return {
+    page,
+    url: media.url ?? null,
+    model: media.model ?? null,
+    provider: media.provider ?? null,
+  };
 }
 
 /** Processa a fila respeitando prioridade, ordem de chegada e concorrência. */
@@ -453,7 +640,12 @@ export async function processDesignQueue(admin: any, max = MAX_CONCURRENT) {
   // Libera vagas presas por execuções interrompidas (ex.: aba fechada, timeout do servidor).
   await admin
     .from("design_jobs")
-    .update({ status: "failed", stage: "failed", error: "Execução interrompida; reenvie o pedido", finished_at: new Date().toISOString() })
+    .update({
+      status: "failed",
+      stage: "failed",
+      error: "Execução interrompida; reenvie o pedido",
+      finished_at: new Date().toISOString(),
+    })
     .eq("status", "running")
     .lt("started_at", new Date(Date.now() - 15 * 60_000).toISOString());
   const { count } = await admin
@@ -485,7 +677,9 @@ export async function processDesignQueue(admin: any, max = MAX_CONCURRENT) {
   }
   const settled = await Promise.allSettled(claimed.map((id) => runDesignJob(admin, id)));
   const results = settled
-    .filter((entry): entry is PromiseFulfilledResult<DesignRunResult> => entry.status === "fulfilled")
+    .filter(
+      (entry): entry is PromiseFulfilledResult<DesignRunResult> => entry.status === "fulfilled",
+    )
     .map((entry) => entry.value);
   return { started: results.length, results };
 }

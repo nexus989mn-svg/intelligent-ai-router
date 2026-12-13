@@ -1,5 +1,6 @@
 // Public stats for the home screen — no auth required, no secrets exposed.
 import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 
 export const publicGetStatus = createServerFn({ method: "GET" }).handler(async () => {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -10,9 +11,15 @@ export const publicGetStatus = createServerFn({ method: "GET" }).handler(async (
 
   const active = (providers ?? []).filter((p) => p.enabled && p.status === "active");
   const { count: totalRequests } = await supabaseAdmin
-    .from("request_logs").select("*", { count: "exact", head: true });
+    .from("request_logs")
+    .select("*", { count: "exact", head: true });
   const { data: lastOk } = await supabaseAdmin
-    .from("request_logs").select("ts, provider_slug").eq("success", true).order("ts", { ascending: false }).limit(1).maybeSingle();
+    .from("request_logs")
+    .select("ts, provider_slug")
+    .eq("success", true)
+    .order("ts", { ascending: false })
+    .limit(1)
+    .maybeSingle();
 
   return {
     online: active.length > 0,
@@ -24,14 +31,18 @@ export const publicGetStatus = createServerFn({ method: "GET" }).handler(async (
   };
 });
 
+// Teste rápido: somente o admin logado (antes era aberto e consumia a cota dos provedores).
 export const publicRunTest = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
   .inputValidator((d: { prompt: string }) => {
     const p = (d?.prompt ?? "").toString().trim();
     if (!p) throw new Error("Prompt vazio");
     if (p.length > 1000) throw new Error("Prompt muito longo");
     return { prompt: p };
   })
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    const { requireAdmin } = await import("./security.server");
+    await requireAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { runGateway } = await import("./gateway");
     const res = await runGateway(supabaseAdmin, {

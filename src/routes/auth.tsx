@@ -2,101 +2,197 @@ import { createFileRoute, useNavigate, Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Logo } from "@/components/nexus/Logo";
+import { NexoMascot } from "@/components/nexus/NexoMascot";
+import { NexusCosmos } from "@/components/nexus/NexusCosmos";
 import { toast } from "sonner";
+import { ShieldCheck } from "lucide-react";
 
 export const Route = createFileRoute("/auth")({
-  head: () => ({ meta: [
-    { title: "Entrar — Nexus IA" },
-    { name: "description", content: "Acesse sua central Nexus IA." },
-    { property: "og:title", content: "Entrar — Nexus IA" },
-    { property: "og:description", content: "Entre para gerenciar suas filas e criações Nexus IA." },
-    { property: "og:type", content: "website" },
-    { name: "twitter:card", content: "summary" },
-  ] }),
+  head: () => ({
+    meta: [
+      { title: "Entrar — Nexus IA" },
+      { name: "description", content: "Acesso restrito ao painel da Nexus IA." },
+      { name: "robots", content: "noindex" },
+    ],
+  }),
   component: AuthPage,
 });
 
 function AuthPage() {
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [step, setStep] = useState<"password" | "mfa">("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data }) => {
-      if (data.user) navigate({ to: "/" });
-    });
+    (async () => {
+      const { data } = await supabase.auth.getUser();
+      if (!data.user) return;
+      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") setStep("mfa");
+      else navigate({ to: "/" });
+    })();
   }, [navigate]);
 
-  async function submit(e: React.FormEvent) {
+  async function submitPassword(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     try {
-      if (mode === "login") {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
-        toast.success("Bem-vindo");
-        navigate({ to: "/" });
-      } else {
-        const { error } = await supabase.auth.signUp({
-          email, password,
-          options: { emailRedirectTo: window.location.origin },
-        });
-        if (error) throw error;
-        toast.success("Conta criada");
-        navigate({ to: "/" });
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") {
+        setStep("mfa");
+        return;
       }
+      toast.success("Bem-vindo");
+      navigate({ to: "/" });
     } catch (err: any) {
-      toast.error(err.message ?? "Falha de autenticação");
+      toast.error(
+        err?.message === "Invalid login credentials"
+          ? "E-mail ou senha incorretos"
+          : (err?.message ?? "Falha de autenticação"),
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function submitCode(e: React.FormEvent) {
+    e.preventDefault();
+    setLoading(true);
+    try {
+      const { data: factors, error: fErr } = await supabase.auth.mfa.listFactors();
+      if (fErr) throw fErr;
+      const factor = factors?.totp?.find((f) => f.status === "verified");
+      if (!factor) throw new Error("Nenhum autenticador ativo");
+      const { error } = await supabase.auth.mfa.challengeAndVerify({
+        factorId: factor.id,
+        code: code.trim(),
+      });
+      if (error) throw error;
+      toast.success("Verificado");
+      navigate({ to: "/" });
+    } catch (err: any) {
+      toast.error(
+        err?.message?.includes("Invalid")
+          ? "Código inválido ou expirado"
+          : (err?.message ?? "Falha na verificação"),
+      );
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-10 pt-8">
-      <Link to="/" className="self-start">
-        <Logo />
-      </Link>
-      <div className="mt-12 nx-card p-6 nx-glow">
-        <h1 className="font-display text-2xl font-semibold">
-          {mode === "login" ? "Entrar" : "Criar conta"}
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Acesse o painel da Nexus IA.
-        </p>
-        <form onSubmit={submit} className="mt-6 space-y-3">
-          <div>
-            <label className="text-xs text-muted-foreground">Email</label>
-            <input
-              type="email" required value={email} onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full rounded-md bg-input/60 px-3 py-2 text-sm outline-none focus:bg-input"
-              autoComplete="email"
-            />
-          </div>
-          <div>
-            <label className="text-xs text-muted-foreground">Senha</label>
-            <input
-              type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full rounded-md bg-input/60 px-3 py-2 text-sm outline-none focus:bg-input"
-              autoComplete={mode === "login" ? "current-password" : "new-password"}
-            />
-          </div>
-          <button
-            disabled={loading}
-            className="mt-2 w-full rounded-md bg-primary py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-          >
-            {loading ? "…" : mode === "login" ? "Entrar" : "Criar conta"}
-          </button>
-        </form>
-        <button
-          onClick={() => setMode((m) => (m === "login" ? "signup" : "login"))}
-          className="mt-4 w-full text-xs text-muted-foreground hover:text-foreground"
-        >
-          {mode === "login" ? "Não tem conta? Criar uma" : "Já tem conta? Entrar"}
-        </button>
+    <>
+      <div className="fixed inset-0 z-0">
+        <NexusCosmos className="absolute inset-0 h-full w-full" cy={0.2} intensity={0.6} />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_20%,oklch(0.11_0.004_250/0.9)_90%)]" />
       </div>
-    </div>
+      <div className="relative z-10 mx-auto flex min-h-dvh w-full max-w-md flex-col px-5 pb-10 pt-8">
+        <Link to="/" className="self-start">
+          <Logo />
+        </Link>
+        <div className="mt-8 flex justify-center">
+          <NexoMascot size={110} state={loading ? "thinking" : "idle"} />
+        </div>
+        <div className="mt-4 nx-glass nx-hud p-6">
+          {step === "password" ? (
+            <>
+              <h1 className="font-display text-2xl font-semibold">Entrar</h1>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Acesso restrito ao administrador da Nexus IA.
+              </p>
+              <form onSubmit={submitPassword} className="mt-6 space-y-3">
+                <div>
+                  <label htmlFor="email" className="text-xs text-muted-foreground">
+                    E-mail
+                  </label>
+                  <input
+                    id="email"
+                    type="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="mt-1 w-full rounded-md bg-input/70 px-3 py-2.5 text-base outline-none focus:bg-input focus-visible:ring-1 focus-visible:ring-primary sm:text-sm"
+                    autoComplete="email"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="password" className="text-xs text-muted-foreground">
+                    Senha
+                  </label>
+                  <input
+                    id="password"
+                    type="password"
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="mt-1 w-full rounded-md bg-input/70 px-3 py-2.5 text-base outline-none focus:bg-input focus-visible:ring-1 focus-visible:ring-primary sm:text-sm"
+                    autoComplete="current-password"
+                  />
+                </div>
+                <button
+                  disabled={loading}
+                  className="mt-2 w-full rounded-md bg-primary py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                >
+                  {loading ? "Entrando…" : "Entrar"}
+                </button>
+              </form>
+              <p className="mt-4 text-center text-[11px] text-muted-foreground">
+                Novas contas só por convite do administrador.
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className="flex items-center gap-2 font-display text-2xl font-semibold">
+                <ShieldCheck className="size-6 text-primary" />
+                Verificação
+              </h1>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Digite o código de 6 dígitos do seu app autenticador.
+              </p>
+              <form onSubmit={submitCode} className="mt-6 space-y-3">
+                <label htmlFor="code" className="sr-only">
+                  Código
+                </label>
+                <input
+                  id="code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  required
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+                  className="w-full rounded-md bg-input/70 px-3 py-3 text-center font-mono text-2xl tracking-[0.5em] outline-none focus:bg-input focus-visible:ring-1 focus-visible:ring-primary"
+                />
+                <button
+                  disabled={loading || code.length !== 6}
+                  className="w-full rounded-md bg-primary py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                >
+                  {loading ? "Verificando…" : "Confirmar"}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await supabase.auth.signOut();
+                    setStep("password");
+                    setCode("");
+                  }}
+                  className="w-full text-xs text-muted-foreground hover:text-foreground"
+                >
+                  Usar outra conta
+                </button>
+              </form>
+            </>
+          )}
+        </div>
+      </div>
+    </>
   );
 }

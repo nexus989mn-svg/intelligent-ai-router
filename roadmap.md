@@ -45,7 +45,7 @@
 - [ ] Validar callback n8n ao vivo com uma URL de produção fornecida por um cliente.
 
 ## Gerador 3D
-- [ ] ZIP com todos os formatos (trava ao compactar)
+- [x] ZIP com todos os formatos (compactação fora da thread principal)
 - [ ] Modelo incompleto: mais qualidade (resolução/passos)
 - [ ] Salvar modelos gerados + aba "Modelos gerados"
 - [ ] Assistente IA (chat) para orientar/ajustar a geração (gratuito, gateway Nexus)
@@ -54,7 +54,7 @@
 ## Gerador 3D (nov/2026)
 - [ ] Recortar o objeto da foto (fundo removido) antes de gerar, para copiar fiel
 - [ ] Textura usando o recorte
-- [ ] Interface estilo Meshy: Criar / Visualizador / Modelos, abrir o visualizador ao terminar
+- [x] Interface estilo Meshy: Criar / Visualizador / Modelos, fila com nova tentativa automática
 - [x] Geração 3D passando pela fila de provedores (rotação entre motores gratuitos e chaves cadastradas)
 - [x] TRELLIS.2 como motor principal: modelo já sai com textura num passo só (testado com a foto do livro, 101 s)
 - [x] Reserva Hunyuan3D entrega ao menos a malha
@@ -63,3 +63,17 @@
 - [ ] Preservar tools/tool_choice e histórico de ferramentas nas duas filas.
 - [ ] Normalizar tool_calls, finish_reason e usage em JSON e streaming.
 - [ ] Testar required/pegar_hora e verificar provedores disponíveis sem alterar autenticação.
+
+## Nexus v2 (dez/2026)
+- [x] Segurança: teste rápido e chat só admin, cadastro fechado por convite, 2FA, limite de chamadas, registro de alterações, logout por inatividade.
+- [x] Streaming real no /v1/chat/completions e API no formato do Claude (/v1/messages).
+- [x] Provedores "sem crédito" voltam à rotação depois do intervalo.
+- [x] Visual cinematográfico (vórtice de dados, cascata de código), mascote Nexo e painel responsivo no computador.
+- [x] Chat central com conversas salvas, anexos, imagem/voz/vídeo e skills.
+- [x] Aba Skills com as skills do usuário e skills originais.
+- [x] Designer: imagem sem texto com prompt curto em inglês + texto pelo compositor.
+- [x] Clone de voz: conversão para WAV, sem troca silenciosa por voz genérica, Spaces gratuitos de reserva.
+- [x] Navegação gratuita (busca + leitura de páginas) no chat, com fontes citadas.
+- [x] Criador de agentes por nicho (pesquisa, skills, autoteste) e aba Agentes.
+- [x] Busca de skills públicas (SKILL.md) e skills escritas pela Nexus, com revisão.
+- [ ] Validar ao vivo: navegação a partir do servidor publicado, clone pelos Spaces do Hugging Face, Meshy/Tripo com chave real, streaming em cada provedor.

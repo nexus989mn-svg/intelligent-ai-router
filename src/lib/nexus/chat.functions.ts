@@ -1,32 +1,38 @@
-// Nexus IA — server fn de chat (usuário autenticado) reutilizando o gateway.
-// Aditivo: não altera gateway, providers, logs ou rotas existentes.
+// Nexus IA — chat central (somente admin). Conversas salvas, anexos, skills e ferramentas.
+// Mantém a função nexusChat original (compatível) e acrescenta as novas.
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { runGateway } from "./gateway";
+import { z } from "zod";
 import type { ChatMessage } from "./adapters";
 
+async function ensureAdmin(context: any) {
+  const { requireAdmin } = await import("./security.server");
+  await requireAdmin(context);
+}
+
+// ---------------- compatível com a versão anterior ----------------
 export const nexusChat = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: { messages: ChatMessage[]; temperature?: number }) => {
-    if (!d || !Array.isArray(d.messages) || d.messages.length === 0) {
+    if (!d || !Array.isArray(d.messages) || d.messages.length === 0)
       throw new Error("messages required");
-    }
     return d;
   })
-  .handler(async ({ data }) => {
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { runGateway } = await import("./gateway");
     const result = await runGateway(supabaseAdmin, {
       messages: data.messages,
       temperature: data.temperature,
     });
-    if (!result.ok) {
+    if (!result.ok)
       return {
         ok: false as const,
         error: result.error,
         attempts: result.attempts,
         tried: result.tried,
       };
-    }
     return {
       ok: true as const,
       text: result.text,
@@ -35,5 +41,512 @@ export const nexusChat = createServerFn({ method: "POST" })
       model: result.model,
       latencyMs: result.latency_ms,
       attempts: result.attempts,
+    };
+  });
+
+// ---------------- conversas ----------------
+export const chatListConversations = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { data, error } = await (context.supabase as any)
+      .from("nexus_conversations")
+      .select("id, title, pinned, updated_at, agent_slug")
+      .order("pinned", { ascending: false })
+      .order("updated_at", { ascending: false })
+      .limit(100);
+    if (error) return { rows: [], error: error.message };
+    return { rows: data ?? [], error: null };
+  });
+
+export const chatGetConversation = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { data: rows, error } = await (context.supabase as any)
+      .from("nexus_messages")
+      .select("id, role, content, attachments, meta, created_at")
+      .eq("conversation_id", data.id)
+      .order("id", { ascending: true })
+      .limit(400);
+    if (error) throw new Error(error.message);
+    return rows ?? [];
+  });
+
+export const chatDeleteConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { error } = await (context.supabase as any)
+      .from("nexus_conversations")
+      .delete()
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const chatRenameConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        id: z.string().uuid(),
+        title: z.string().min(1).max(120),
+        pinned: z.boolean().optional(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const patch: any = { title: data.title };
+    if (typeof data.pinned === "boolean") patch.pinned = data.pinned;
+    const { error } = await (context.supabase as any)
+      .from("nexus_conversations")
+      .update(patch)
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+// ---------------- enviar mensagem ----------------
+const Attachment = z.object({
+  kind: z.enum(["image", "text"]),
+  name: z.string().max(200),
+  /** imagem: data URL (até ~4 MB); texto: conteúdo do arquivo */
+  data: z.string().max(5_600_000),
+});
+
+const SendInput = z.object({
+  conversationId: z.string().uuid().nullable().optional(),
+  message: z.string().max(20_000),
+  attachments: z.array(Attachment).max(4).default([]),
+  tool: z.enum(["chat", "image", "voice", "video", "web", "agent"]).default("chat"),
+  /** conversar com um agente criado pela Nexus */
+  agentSlug: z.string().max(60).nullable().optional(),
+  /** navegação automática quando o pedido pede informação atual */
+  autoWeb: z.boolean().default(true),
+  skills: z.array(z.string().max(80)).max(3).default([]),
+  autoSkills: z.boolean().default(true),
+});
+
+function titleFrom(text: string) {
+  const t = text.replace(/\s+/g, " ").trim();
+  return t.length > 60 ? `${t.slice(0, 57)}…` : t || "Nova conversa";
+}
+
+/** Detecta pedidos diretos de mídia em linguagem natural (sem gastar IA). */
+export function detectToolIntent(text: string): "image" | "voice" | "video" | null {
+  const t = text.toLowerCase();
+  if (/^\/(imagem|img|image)\b/.test(t)) return "image";
+  if (/^\/(voz|audio|áudio|tts)\b/.test(t)) return "voice";
+  if (/^\/(video|vídeo)\b/.test(t)) return "video";
+  if (
+    /\b(gera|gere|gerar|cria|crie|criar|faz|faça|fazer|desenha|desenhe)\b.{0,24}\b(imagem|foto|ilustra[çc][ãa]o|arte)\b/.test(
+      t,
+    )
+  )
+    return "image";
+  if (/\b(gera|gere|gerar|cria|crie|criar|faz|faça)\b.{0,24}\b(v[íi]deo)\b/.test(t)) return "video";
+  if (
+    /\b(l[êe]|leia|fala|fale|narra|narre)\b.{0,20}\b(em voz alta|em [áa]udio|esse texto|isso)\b/.test(
+      t,
+    )
+  )
+    return "voice";
+  return null;
+}
+
+export const chatSend = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => {
+    const v = SendInput.parse(d);
+    if (!v.message.trim() && !v.attachments.length) throw new Error("Mensagem vazia");
+    return v;
+  })
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
+
+    // conversa
+    let conversationId = data.conversationId ?? null;
+    if (!conversationId) {
+      const { data: conv, error } = await db
+        .from("nexus_conversations")
+        .insert({
+          user_id: context.userId,
+          title: titleFrom(data.message || data.attachments[0]?.name || ""),
+          agent_slug: data.agentSlug ?? null,
+        })
+        .select("id")
+        .single();
+      if (error) throw new Error(error.message);
+      conversationId = conv.id as string;
+    } else {
+      const { data: own } = await db
+        .from("nexus_conversations")
+        .select("user_id")
+        .eq("id", conversationId)
+        .maybeSingle();
+      if (!own || own.user_id !== context.userId) throw new Error("Conversa não encontrada");
+    }
+
+    const savedAttachments = data.attachments.map((a) => ({
+      kind: a.kind,
+      name: a.name,
+      // imagens pequenas ficam no histórico; textos guardam só o começo
+      preview:
+        a.kind === "image" ? (a.data.length < 900_000 ? a.data : null) : a.data.slice(0, 400),
+    }));
+    await db.from("nexus_messages").insert({
+      conversation_id: conversationId,
+      role: "user",
+      content: data.message,
+      attachments: savedAttachments.length ? savedAttachments : null,
+      meta: { tool: data.tool },
+    });
+
+    const { detectAgentRequest } = await import("./agents/agents");
+    const agentRequest =
+      !data.agentSlug &&
+      (data.tool === "agent"
+        ? data.message
+        : data.tool === "chat"
+          ? detectAgentRequest(data.message)
+          : null);
+    const tool = agentRequest
+      ? "agent"
+      : data.tool !== "chat"
+        ? data.tool
+        : (detectToolIntent(data.message) ?? "chat");
+    const started = Date.now();
+
+    // ---------- criar agente ----------
+    if (tool === "agent") {
+      const { draftAgent } = await import("./agents/builder.server");
+      let content: string;
+      let meta: any;
+      try {
+        const d = await draftAgent(db, String(agentRequest || data.message));
+        content = [
+          `Montei o agente **${d.agent.name}** — ${d.agent.role}.`,
+          d.review.score ? `No autoteste ele tirou **${d.review.score}/10**.` : "",
+          d.proposals.length
+            ? `Ele precisa de ${d.proposals.length} skill(s) nova(s): revise e aprove no cartão.`
+            : "",
+          "Confira os detalhes e toque em **Salvar agente** para ativá-lo.",
+        ]
+          .filter(Boolean)
+          .join(" ");
+        meta = { tool: "agent", ok: true, draft: d, latencyMs: Date.now() - started };
+      } catch (e: any) {
+        content = `Não consegui montar o agente agora: ${String(e?.message ?? e).slice(0, 200)}`;
+        meta = { tool: "agent", ok: false };
+      }
+      const { data: msg } = await db
+        .from("nexus_messages")
+        .insert({ conversation_id: conversationId, role: "assistant", content, meta })
+        .select("id, role, content, attachments, meta, created_at")
+        .single();
+      await db
+        .from("nexus_conversations")
+        .update({ updated_at: new Date().toISOString() })
+        .eq("id", conversationId);
+      return { conversationId, message: msg };
+    }
+
+    // ---------- ferramentas de mídia ----------
+    if (tool === "image" || tool === "voice" || tool === "video") {
+      const { runMedia } = await import("./media/router");
+      const prompt = data.message.replace(/^\/\S+\s*/, "").trim();
+      const r = await runMedia(db, {
+        kind: tool === "voice" ? "tts" : tool,
+        prompt: tool === "voice" ? undefined : prompt,
+        text: prompt,
+        language: "pt",
+        source: "nexus-chat",
+        createdBy: context.userId,
+      });
+      const content = r.ok
+        ? tool === "image"
+          ? "Pronto! Aqui está a imagem."
+          : tool === "video"
+            ? "Pronto! Aqui está o vídeo."
+            : "Pronto! Aqui está o áudio."
+        : `Não consegui gerar agora: ${r.error ?? "falha na fila"}`;
+      const meta = {
+        tool,
+        ok: r.ok,
+        provider: r.provider,
+        model: r.model,
+        latencyMs: Date.now() - started,
+        attempts: r.attempts,
+      };
+      const attachments =
+        r.ok && r.url
+          ? [{ kind: tool === "voice" ? "audio" : tool, name: tool, url: r.url, mime: r.mime }]
+          : null;
+      const { data: msg } = await db
+        .from("nexus_messages")
+        .insert({ conversation_id: conversationId, role: "assistant", content, attachments, meta })
+        .select("id, role, content, attachments, meta, created_at")
+        .single();
+      await db
+        .from("nexus_conversations")
+        .update({ updated_at: new Date().toISOString() })
+        .eq("id", conversationId);
+      return { conversationId, message: msg };
+    }
+
+    // ---------- conversa com skills ----------
+    const { data: history } = await db
+      .from("nexus_messages")
+      .select("role, content, meta")
+      .eq("conversation_id", conversationId)
+      .order("id", { ascending: false })
+      .limit(21);
+    const past = (history ?? [])
+      .reverse()
+      .slice(0, -1) // a última é a mensagem atual (montada abaixo com anexos)
+      .filter((m: any) => (m.role === "user" || m.role === "assistant") && m.content)
+      .map((m: any) => ({ role: m.role, content: String(m.content).slice(0, 6000) }));
+
+    const textAttachments = data.attachments.filter((a) => a.kind === "text");
+    const imageAttachments = data.attachments.filter((a) => a.kind === "image");
+    const userText = [
+      data.message,
+      ...textAttachments.map((a) => `\n\n[Arquivo anexado: ${a.name}]\n${a.data.slice(0, 30_000)}`),
+    ].join("");
+
+    const { selectSkills, markSkillsUsed, loadSkills } = await import("./skills.server");
+    const { buildSkillSystemPrompt } = await import("./skills");
+
+    // agente ativo nesta conversa?
+    let agentSpec: any = null;
+    const agentSlug =
+      data.agentSlug ??
+      (
+        await db
+          .from("nexus_conversations")
+          .select("agent_slug")
+          .eq("id", conversationId)
+          .maybeSingle()
+      ).data?.agent_slug ??
+      null;
+    if (agentSlug) {
+      const { data: row } = await db
+        .from("nexus_agents")
+        .select("spec, enabled, uses")
+        .eq("slug", agentSlug)
+        .maybeSingle();
+      if (row?.enabled) {
+        agentSpec = row.spec;
+        await db
+          .from("nexus_agents")
+          .update({ uses: (row.uses ?? 0) + 1 })
+          .eq("slug", agentSlug);
+      }
+    }
+
+    let skills: Awaited<ReturnType<typeof selectSkills>> = [];
+    let system: string;
+    if (agentSpec) {
+      const { buildAgentSystemPrompt } = await import("./agents/agents");
+      const all = await loadSkills(db);
+      skills = all.filter((sk) => sk.enabled && (agentSpec.skills ?? []).includes(sk.slug));
+      system = buildAgentSystemPrompt(agentSpec, skills);
+    } else {
+      skills =
+        data.autoSkills || data.skills.length
+          ? await selectSkills(db, userText, "chat", data.skills)
+          : [];
+      system = buildSkillSystemPrompt(skills);
+    }
+
+    // ---------- navegação ----------
+    let sources: { title: string; url: string }[] = [];
+    const { needsWeb, extractUrls, buildWebContext } = await import("./web/web");
+    const webAllowed = !agentSpec || (agentSpec.tools ?? []).includes("web");
+    const wantWeb = tool === "web" || (data.autoWeb && webAllowed && needsWeb(data.message));
+    if (wantWeb && data.message.trim()) {
+      try {
+        const { researchWeb } = await import("./web/browse.server");
+        const urls = extractUrls(data.message);
+        const r = await researchWeb(data.message.slice(0, 300), { pages: 3, urls });
+        if (r.pages.length) {
+          sources = r.pages.map((p) => ({ title: p.title, url: p.url }));
+          system += `\n\nResultados da internet (${new Date().toLocaleDateString("pt-BR")}). Use-os quando forem relevantes, cite as fontes como [1], [2] no texto e não invente o que não está nelas${r.onlySnippets ? " (só resumos da busca; as páginas não abriram)" : ""}:\n\n${buildWebContext(r.pages)}`;
+        } else {
+          system +=
+            "\n\nA pesquisa na internet não retornou resultados agora; avise o usuário se a resposta depender de informação atual.";
+        }
+      } catch {
+        system +=
+          "\n\nA pesquisa na internet falhou agora; avise o usuário se a resposta depender de informação atual.";
+      }
+    }
+
+    const current: ChatMessage = imageAttachments.length
+      ? ({
+          role: "user",
+          content: [
+            { type: "text", text: userText || "Analise a imagem." },
+            ...imageAttachments.map((a) => ({ type: "image_url", image_url: { url: a.data } })),
+          ],
+        } as any)
+      : { role: "user", content: userText };
+
+    const { runGateway } = await import("./gateway");
+    let result = await runGateway(db, {
+      messages: [{ role: "system", content: system }, ...past, current],
+      temperature: 0.6,
+      max_tokens: 4096,
+    });
+    // Imagem recusada por todos (provedores só de texto): tenta de novo descrevendo o anexo.
+    if (!result.ok && imageAttachments.length) {
+      result = await runGateway(db, {
+        messages: [
+          { role: "system", content: system },
+          ...past,
+          {
+            role: "user",
+            content: `${userText}\n\n(Obs.: ${imageAttachments.length} imagem(ns) anexada(s), mas nenhum provedor com visão respondeu agora.)`,
+          },
+        ],
+        temperature: 0.6,
+        max_tokens: 4096,
+      });
+    }
+
+    const content = result.ok
+      ? result.text || "(resposta vazia)"
+      : `Todos os provedores falharam agora (${result.tried.join(", ") || "nenhum ativo"}). Tente de novo em instantes.`;
+    const meta = result.ok
+      ? {
+          tool: "chat",
+          ok: true,
+          provider: result.provider_slug,
+          providerName: result.provider_name,
+          model: result.model,
+          latencyMs: result.latency_ms,
+          attempts: result.attempts,
+          skills: skills.map((s) => ({ slug: s.slug, name: s.name })),
+          sources,
+          agent: agentSpec ? { slug: agentSpec.slug, name: agentSpec.name } : null,
+        }
+      : { tool: "chat", ok: false, error: result.error, tried: result.tried };
+    const { data: msg } = await db
+      .from("nexus_messages")
+      .insert({ conversation_id: conversationId, role: "assistant", content, meta })
+      .select("id, role, content, attachments, meta, created_at")
+      .single();
+    await db
+      .from("nexus_conversations")
+      .update({ updated_at: new Date().toISOString() })
+      .eq("id", conversationId);
+    if (result.ok)
+      await markSkillsUsed(
+        db,
+        skills.map((s) => s.slug),
+      );
+    return { conversationId, message: msg };
+  });
+
+// ---------------- skills (aba Skills) ----------------
+export const skillsList = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { data, error } = await (context.supabase as any)
+      .from("nexus_skills")
+      .select(
+        "id, slug, name, description, category, triggers, instructions, applies_to, enabled, origin, uses, last_used_at, updated_at",
+      )
+      .order("category")
+      .order("name");
+    if (error) return { rows: [], error: error.message };
+    return { rows: data ?? [], error: null };
+  });
+
+const SkillInput = z.object({
+  id: z.string().uuid().optional(),
+  slug: z.string().regex(/^[a-z0-9-]{2,60}$/),
+  name: z.string().min(2).max(80),
+  description: z.string().max(400).default(""),
+  category: z.string().max(40).default("geral"),
+  triggers: z.array(z.string().min(1).max(60)).max(30).default([]),
+  instructions: z.string().min(10).max(60_000),
+  applies_to: z.array(z.enum(["chat", "api", "designer"])).min(1),
+  enabled: z.boolean().default(true),
+});
+
+export const skillsSave = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => SkillInput.parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const row = { ...data, updated_at: new Date().toISOString() };
+    const q = (context.supabase as any).from("nexus_skills");
+    const { error } = data.id
+      ? await q.update(row).eq("id", data.id)
+      : await q.insert({ ...row, origin: "usuario" });
+    if (error) throw new Error(error.message);
+    const { invalidateSkillsCache } = await import("./skills.server");
+    invalidateSkillsCache();
+    return { ok: true };
+  });
+
+export const skillsToggle = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ id: z.string().uuid(), enabled: z.boolean() }).parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { error } = await (context.supabase as any)
+      .from("nexus_skills")
+      .update({ enabled: data.enabled })
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    const { invalidateSkillsCache } = await import("./skills.server");
+    invalidateSkillsCache();
+    return { ok: true };
+  });
+
+export const skillsDelete = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { error } = await (context.supabase as any)
+      .from("nexus_skills")
+      .delete()
+      .eq("id", data.id);
+    if (error) throw new Error(error.message);
+    const { invalidateSkillsCache } = await import("./skills.server");
+    invalidateSkillsCache();
+    return { ok: true };
+  });
+
+/** Testa quais skills seriam ativadas para um texto. */
+export const skillsPreview = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ text: z.string().max(4000) }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { loadSkills } = await import("./skills.server");
+    const { pickSkills, scoreSkill } = await import("./skills");
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const rows = await loadSkills(supabaseAdmin);
+    const picked = pickSkills(rows, data.text, { scope: "chat", max: 2 });
+    return {
+      picked: picked.map((s) => s.slug),
+      scores: rows
+        .map((s) => ({ slug: s.slug, name: s.name, score: scoreSkill(s, data.text) }))
+        .filter((s) => s.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 8),
     };
   });

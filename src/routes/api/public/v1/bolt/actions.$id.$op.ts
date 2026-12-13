@@ -26,8 +26,13 @@ export const Route = createFileRoute("/api/public/v1/bolt/actions/$id/$op")({
     handlers: {
       OPTIONS: async () => new Response(null, { status: 204, headers: CORS }),
       POST: async ({ request, params }) => {
+        {
+          const { rateLimit } = await import("@/lib/nexus/security.server");
+          const limited = rateLimit(request, "v1/bolt/actions.$id.$op");
+          if (limited) return limited;
+        }
         if (!authOk(request)) return json({ error: "unauthorized" }, { status: 401 });
-        const body = await request.json().catch(() => ({} as any));
+        const body = await request.json().catch(() => ({}) as any);
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         const actionId = params.id;
         const op = params.op;
@@ -39,7 +44,10 @@ export const Route = createFileRoute("/api/public/v1/bolt/actions/$id/$op")({
           if (body.error) patch.error = String(body.error).slice(0, 2000);
           if (body.started_at) patch.started_at = body.started_at;
           if (body.finished_at) patch.finished_at = body.finished_at;
-          const { error } = await supabaseAdmin.from("bolt_actions").update(patch as any).eq("id", actionId);
+          const { error } = await supabaseAdmin
+            .from("bolt_actions")
+            .update(patch as any)
+            .eq("id", actionId);
           if (error) return json({ error: error.message }, { status: 500 });
           return json({ ok: true });
         }

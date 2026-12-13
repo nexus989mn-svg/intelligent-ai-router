@@ -31,6 +31,8 @@ export interface MediaRunInput extends MediaInput {
   excludeProviders?: string[];
   /** restringe a chamada a estes provedores */
   onlyProviders?: string[];
+  /** clonagem: nunca trocar por voz genérica (o painel exige a voz enviada) */
+  strictClone?: boolean;
 }
 
 export interface MediaRunResult {
@@ -47,6 +49,8 @@ export interface MediaRunResult {
   fallbacks: number;
   tried: string[];
   error?: string;
+  /** true quando a clonagem caiu para uma voz genérica */
+  genericVoice?: boolean;
 }
 
 function extFor(mime: string, kind: MediaKind) {
@@ -64,7 +68,11 @@ function extFor(mime: string, kind: MediaKind) {
 /** Chave do Pollinations: segredo POLLINATIONS_API_KEY ou o valor cadastrado na aba Provedores. */
 export async function getPollinationsKey(admin: any): Promise<string> {
   if (process.env["POLLINATIONS_API_KEY"]) return process.env["POLLINATIONS_API_KEY"]!;
-  const { data: row } = await admin.from("providers").select("secret_name").eq("slug", "pollinations").maybeSingle();
+  const { data: row } = await admin
+    .from("providers")
+    .select("secret_name")
+    .eq("slug", "pollinations")
+    .maybeSingle();
   const value = String(row?.secret_name ?? "");
   return /^(sk|pk)_[A-Za-z0-9]+$/.test(value) ? value : process.env[value] || "";
 }
@@ -90,7 +98,11 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
   // A chave do Pollinations pode estar como segredo ou cadastrada na aba Provedores.
   let pollinationsKey = process.env["POLLINATIONS_API_KEY"] || "";
   if (!pollinationsKey) {
-    const { data: row } = await admin.from("providers").select("secret_name").eq("slug", "pollinations").maybeSingle();
+    const { data: row } = await admin
+      .from("providers")
+      .select("secret_name")
+      .eq("slug", "pollinations")
+      .maybeSingle();
     const value = String(row?.secret_name ?? "");
     pollinationsKey = /^(sk|pk)_[A-Za-z0-9]+$/.test(value) ? value : process.env[value] || "";
   }
@@ -114,7 +126,6 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
   }
   return map;
 }
-
 
 async function bumpStats(
   admin: any,
@@ -202,27 +213,93 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
   const providers = await activeProviders(admin);
   for (const slug of input.excludeProviders ?? []) providers.delete(slug);
   if (input.onlyProviders?.length) {
-    for (const slug of [...providers.keys()]) if (!input.onlyProviders.includes(slug)) providers.delete(slug);
+    for (const slug of [...providers.keys()])
+      if (!input.onlyProviders.includes(slug)) providers.delete(slug);
   }
   // Provedor aberto com chave cadastrada deixa de ser "sem chave" (sem marca d'água).
   const keyedOpen = new Set(
-    [...providers.entries()].filter(([, row]) => Boolean((row as ProviderRow & { apiKey?: string }).apiKey)).map(([slug]) => slug),
+    [...providers.entries()]
+      .filter(([, row]) => Boolean((row as ProviderRow & { apiKey?: string }).apiKey))
+      .map(([slug]) => slug),
   );
   if (providers.size === 0) return await fail("Nenhum provedor ativo com segredo configurado");
+
+  // Clonagem gratuita pelos Spaces do Hugging Face (Chatterbox/F5) — usada quando os
+  // modelos de clone da fila não estão disponíveis ou falharam.
+  const trySpacesClone = async (): Promise<MediaRunResult | null> => {
+    if (input.kind !== "voice_clone" || !input.sampleUrl || !input.text) return null;
+    const { cloneVoiceViaSpaces } = await import("./voice-clone-hf.server");
+    attempts += 1;
+    tried.push("huggingface|spaces-clone");
+    const t0 = Date.now();
+    const r = await cloneVoiceViaSpaces(admin, {
+      text: input.text,
+      sampleUrl: input.sampleUrl,
+      language: input.language,
+    });
+    await logActivity(admin, {
+      queue: "midia",
+      caller: input.source ?? null,
+      provider: "huggingface",
+      model: r.ok ? r.model : "spaces-clone",
+      success: r.ok,
+      latencyMs: Date.now() - t0,
+      error: r.ok ? null : r.error,
+    });
+    if (!r.ok) return null;
+    const path = `voice_clone/${new Date().toISOString().slice(0, 10)}/${jobId ?? Date.now()}.${extFor(r.mime, "voice_clone")}`;
+    const up = await admin.storage
+      .from(BUCKET)
+      .upload(path, r.bytes, { contentType: r.mime, upsert: true });
+    if (up.error) return null;
+    const signed = await admin.storage.from(BUCKET).createSignedUrl(path, SIGNED_TTL);
+    const url = signed.data?.signedUrl ?? undefined;
+    if (jobId)
+      await admin
+        .from("mq_jobs")
+        .update({
+          status: "succeeded",
+          model: r.model,
+          provider_slug: "huggingface",
+          attempts,
+          fallbacks: attempts - 1,
+          latency_ms: Date.now() - started,
+          output_url: url,
+          output_mime: r.mime,
+          finished_at: new Date().toISOString(),
+        })
+        .eq("id", jobId);
+    return {
+      ok: true,
+      jobId,
+      kind: input.kind,
+      queue,
+      model: r.model,
+      provider: "huggingface",
+      url,
+      mime: r.mime,
+      latencyMs: Date.now() - started,
+      attempts,
+      fallbacks: attempts - 1,
+      tried,
+    };
+  };
 
   let state = await loadMediaRotation(admin, queue);
   state = syncMediaRotation(state, queue, new Set(providers.keys())).state;
 
   const maxAttempts = Math.min(6, Math.max(1, input.maxAttempts ?? 4));
-  let candidates = nextAvailable(state, input.kind, maxAttempts).filter((entry) => providers.has(entry.provider));
+  let candidates = nextAvailable(state, input.kind, maxAttempts).filter((entry) =>
+    providers.has(entry.provider),
+  );
   if (input.forceKey) {
     const forced = state.entries[input.forceKey];
     if (forced) candidates = [forced, ...candidates.filter((c) => c.key !== input.forceKey)];
   }
   if (candidates.length === 0) {
-    const all = MEDIA_MODELS.filter(
-      (m) => m.kind === input.kind && providers.has(m.provider),
-    ).map((m) => state.entries[keyOf(m.provider, m.model)]!).filter(Boolean);
+    const all = MEDIA_MODELS.filter((m) => m.kind === input.kind && providers.has(m.provider))
+      .map((m) => state.entries[keyOf(m.provider, m.model)]!)
+      .filter(Boolean);
     candidates = all.slice(0, maxAttempts);
   }
   // Último recurso: modelos sem chave nunca esgotam — sempre no fim da fila.
@@ -239,10 +316,14 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
       .map((m) => state.entries[keyOf(m.provider, m.model)])
       .filter((e): e is NonNullable<typeof e> => Boolean(e))
       .filter((e) => !candidates.some((c) => c.key === e.key));
-    candidates = [...candidates, ...keyed].filter((entry) => !KEYLESS_PROVIDERS[entry.provider] || keyedOpen.has(entry.provider));
+    candidates = [...candidates, ...keyed].filter(
+      (entry) => !KEYLESS_PROVIDERS[entry.provider] || keyedOpen.has(entry.provider),
+    );
   }
   const minimumQuality = Math.max(0, Math.min(1, input.minQuality ?? 0));
-  candidates = candidates.filter((entry) => (catalogModel(entry.key)?.quality ?? 0) >= minimumQuality);
+  candidates = candidates.filter(
+    (entry) => (catalogModel(entry.key)?.quality ?? 0) >= minimumQuality,
+  );
   if (input.preferQuality) {
     candidates = [...candidates].sort((a, b) => {
       const quality = (catalogModel(b.key)?.quality ?? 0) - (catalogModel(a.key)?.quality ?? 0);
@@ -252,20 +333,23 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
 
   // Clonagem sem modelo disponível: em vez de falhar o fluxo do n8n, fala o
   // mesmo texto pela fila de TTS gratuita (áudio entregue, voz genérica).
+  let genericVoice = false;
   if (candidates.length === 0 && input.kind === "voice_clone") {
-    const ttsKeyless = MEDIA_MODELS.filter(
-      (m) => m.kind === "tts" && providers.has(m.provider),
-    )
+    const viaSpaces = await trySpacesClone();
+    if (viaSpaces) return viaSpaces;
+    if (input.strictClone)
+      return await fail(
+        "Nenhum clonador de voz disponível agora (fila e Spaces gratuitos). Tente em alguns minutos.",
+      );
+    genericVoice = true;
+    const ttsKeyless = MEDIA_MODELS.filter((m) => m.kind === "tts" && providers.has(m.provider))
       .map((m) => state.entries[keyOf(m.provider, m.model)])
       .filter((e): e is NonNullable<typeof e> => Boolean(e));
     candidates = ttsKeyless.slice(0, maxAttempts);
   }
 
   if (candidates.length === 0)
-    return await fail(
-      `Nenhum modelo gratuito de ${input.kind} disponível nos provedores ativos`,
-    );
-
+    return await fail(`Nenhum modelo gratuito de ${input.kind} disponível nos provedores ativos`);
 
   let lastError = "";
   for (const entry of candidates) {
@@ -301,7 +385,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
       const reason =
         res.errorCode === "rate_limit" || res.errorCode === "no_credit" || res.errorCode === "auth"
           ? res.errorCode
-          : res.errorCode === "bad_request"
+          : res.errorCode === "bad_request" && input.kind !== "voice_clone"
             ? "bad_request"
             : "other";
       lastError = `${entry.key}: ${res.errorCode} ${String(res.message ?? "").slice(0, 200)}`;
@@ -357,8 +441,16 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
       attempts,
       fallbacks: attempts - 1,
       tried,
+      ...(genericVoice ? { genericVoice: true } : {}),
     };
   }
 
-  return await fail(`Todos os modelos de ${input.kind} falharam (${tried.join(", ") || "nenhum"})${lastError ? ` · último erro: ${lastError}` : ""}`);
+  if (input.kind === "voice_clone") {
+    const viaSpaces = await trySpacesClone();
+    if (viaSpaces) return viaSpaces;
+  }
+
+  return await fail(
+    `Todos os modelos de ${input.kind} falharam (${tried.join(", ") || "nenhum"})${lastError ? ` · último erro: ${lastError}` : ""}`,
+  );
 }

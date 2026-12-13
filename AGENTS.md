@@ -39,3 +39,16 @@ Executor dates are parsed once by src/lib/executor/date.ts (pt-BR, local timezon
 - Server-side WebAssembly (resvg SVG to PNG) is imported as `pkg/x.wasm?module` and kept external in the Vite SSR build (vite.config.ts) so Nitro's unwasm bundles it, because Workers cannot compile wasm from fetched bytes.
 
 OpenAI function-tool requests retain the original tools, tool_choice and ordered message objects through both Nexus queues; structured tool responses bypass code-continuation validation, and capability rejection never disables text providers. Gemini tool turns use its OpenAI compatibility surface so function-call signatures survive round trips.
+
+## Nexus v2 (dez/2026)
+- Security: every admin server function goes through `requireAdmin` (src/lib/nexus/security.server.ts) — admin role + 2FA (aal2) once the admin enrolled TOTP, and POST calls are written to admin_audit_log; signup is closed by the `nexus_block_uninvited_signup` trigger (invites live in nexus_allowed_emails), because the panel is single-owner.
+- Public API routes call `rateLimit` before auth; limit is NEXUS_RATE_LIMIT_PER_MIN (default 600/min per key+IP).
+- `stream: true` without tools uses real upstream SSE (`runGatewayStream`); failover only happens before the first byte. Tool calling keeps the validated buffered path.
+- `/api/public/v1/messages` is the Claude-format (Anthropic Messages) endpoint over the same queue; `claude-*` model names mean nexus-auto.
+- Skills (table nexus_skills) only ADD instructions. In the API they apply only when the caller sends `nexus_skills: "auto"` or header `x-nexus-skills: auto`, so existing apps are unchanged.
+- Designer: the free image model generates a text-free image from a short English prompt (src/lib/nexus/design/skills.ts playbooks + prompt-writer); all client text is typeset by the composer. AI-drawn text is off unless DESIGN_TEXT_BY_AI=1.
+- Voice clone: panel samples are converted to clean mono WAV in the browser; panel clones never silently fall back to a generic voice (strictClone); free Hugging Face Spaces (Chatterbox Multilingual, F5-TTS) are tried when the clone queue fails.
+- Providers marked no_credit are retried after NEXUS_NO_CREDIT_RETRY_MIN (default 60) instead of being excluded forever.
+- 3D: each generate call has a time budget (MESH3D_CALL_BUDGET_MS) and returns `retryable`; the panel queues automatic retries. Meshy/Tripo are optional fallbacks, off unless MESH3D_EXTRA_ENGINE + key are set.
+- Web browsing (src/lib/nexus/web): free search chain Tavily/Brave/Jina (only if their free keys exist) → DuckDuckGo HTML → Wikipedia; pages read directly, then via r.jina.ai for JS sites. `isPublicUrl` must guard every fetched URL. Chat browses automatically when `needsWeb` matches or the "Pesquisar" tool is used, and answers cite [n] sources.
+- Agents (table nexus_agents, src/lib/nexus/agents): Nexus drafts niche agents (research → JSON spec → skills linked/searched/written → 3 simulated tests → rule fixes). Drafts are only saved when the admin taps "Salvar agente"; skills found or written for an agent stay disabled unless approved. Agents are used only inside the Nexus chat — they are not exposed in the public API.

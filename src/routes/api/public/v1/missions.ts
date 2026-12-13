@@ -35,11 +35,17 @@ export const Route = createFileRoute("/api/public/v1/missions")({
         const id = url.searchParams.get("id");
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
         if (id) {
-          const { data: m } = await supabaseAdmin.from("nexus_missions").select("*").eq("id", id).maybeSingle();
+          const { data: m } = await supabaseAdmin
+            .from("nexus_missions")
+            .select("*")
+            .eq("id", id)
+            .maybeSingle();
           if (!m) return json({ error: "not_found" }, 404);
           const { data: steps } = await supabaseAdmin
-            .from("nexus_mission_steps").select("*")
-            .eq("mission_id", id).order("step_order", { ascending: true });
+            .from("nexus_mission_steps")
+            .select("*")
+            .eq("mission_id", id)
+            .order("step_order", { ascending: true });
           return json({ mission: m, steps: steps ?? [] });
         }
         const { data } = await supabaseAdmin
@@ -51,8 +57,13 @@ export const Route = createFileRoute("/api/public/v1/missions")({
       },
 
       POST: async ({ request }) => {
+        {
+          const { rateLimit } = await import("@/lib/nexus/security.server");
+          const limited = rateLimit(request, "v1/missions");
+          if (limited) return limited;
+        }
         if (!authOk(request)) return json({ error: "Unauthorized" }, 401);
-        const body = await request.json().catch(() => null) as any;
+        const body = (await request.json().catch(() => null)) as any;
         const objective = (body?.objective ?? "").toString().trim();
         if (!objective) return json({ error: "objective required" }, 400);
         if (objective.length > 2000) return json({ error: "objective too long" }, 400);

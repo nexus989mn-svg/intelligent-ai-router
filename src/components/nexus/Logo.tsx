@@ -1,4 +1,4 @@
-import logo from "@/assets/nexus-icon.png";
+import { NexoMascot } from "./NexoMascot";
 
 interface LogoProps {
   size?: number;
@@ -8,14 +8,7 @@ interface LogoProps {
 export function Logo({ size = 32, showText = true }: LogoProps) {
   return (
     <div className="flex items-center gap-2">
-      <img
-        src={logo}
-        alt="Nexus IA"
-        width={size}
-        height={size}
-        loading="lazy"
-        style={{ width: size, height: size }}
-      />
+      <NexoMascot size={size} compact title="Nexus IA" />
       {showText ? (
         <span className="font-display text-lg font-semibold tracking-tight">
           Nexus<span className="text-primary"> IA</span>

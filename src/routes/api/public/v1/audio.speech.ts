@@ -16,6 +16,11 @@ export const Route = createFileRoute("/api/public/v1/audio/speech")({
     handlers: {
       OPTIONS: async () => new Response(null, { status: 204, headers: CORS }),
       POST: async ({ request }) => {
+        {
+          const { rateLimit } = await import("@/lib/nexus/security.server");
+          const limited = rateLimit(request, "v1/audio.speech");
+          if (limited) return limited;
+        }
         const raw = await request.text();
         let body: any = {};
         try {
@@ -26,7 +31,9 @@ export const Route = createFileRoute("/api/public/v1/audio/speech")({
 
         // Token próprio por voz: Authorization: Bearer <api_token da voz>.
         // Quando bate, a voz clonada é usada automaticamente.
-        const bearer = (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+        const bearer = (request.headers.get("authorization") || "")
+          .replace(/^Bearer\s+/i, "")
+          .trim();
         let headers = request.headers;
         if (bearer && bearer !== process.env.NEXUS_GATEWAY_TOKEN) {
           const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -56,7 +63,6 @@ export const Route = createFileRoute("/api/public/v1/audio/speech")({
         });
         return handleMediaRequest(clone, wantsClone ? "voice_clone" : "tts");
       },
-
     },
   },
 });

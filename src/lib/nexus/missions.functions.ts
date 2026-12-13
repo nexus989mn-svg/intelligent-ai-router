@@ -7,11 +7,8 @@ import { aggregate } from "./engines/learning-engine";
 import type { LearningRecord } from "./engines/types";
 
 async function ensureAdmin(context: any) {
-  const { data, error } = await context.supabase.rpc("has_role", {
-    _user_id: context.userId,
-    _role: "admin",
-  });
-  if (error || !data) throw new Error("Forbidden");
+  const { requireAdmin } = await import("@/lib/nexus/security.server");
+  await requireAdmin(context);
 }
 
 export const missionsList = createServerFn({ method: "GET" })
@@ -33,11 +30,16 @@ export const missionsGet = createServerFn({ method: "GET" })
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
     const { data: m, error } = await context.supabase
-      .from("nexus_missions").select("*").eq("id", data.id).maybeSingle();
+      .from("nexus_missions")
+      .select("*")
+      .eq("id", data.id)
+      .maybeSingle();
     if (error) throw new Error(error.message);
     const { data: steps } = await context.supabase
-      .from("nexus_mission_steps").select("*")
-      .eq("mission_id", data.id).order("step_order", { ascending: true });
+      .from("nexus_mission_steps")
+      .select("*")
+      .eq("mission_id", data.id)
+      .order("step_order", { ascending: true });
     return { mission: m, steps: steps ?? [] };
   });
 

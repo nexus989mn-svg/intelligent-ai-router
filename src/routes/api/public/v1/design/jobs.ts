@@ -25,7 +25,14 @@ function authOk(req: Request) {
 }
 
 function companyInput(body: any) {
-  return body.company_id ?? body.companyId ?? body.company_slug ?? body.companySlug ?? body.tenant_id ?? body.tenantId;
+  return (
+    body.company_id ??
+    body.companyId ??
+    body.company_slug ??
+    body.companySlug ??
+    body.tenant_id ??
+    body.tenantId
+  );
 }
 
 const KINDS = ["catalog", "menu", "logo", "brand_identity", "social_post", "flyer", "video"];
@@ -36,6 +43,11 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
       OPTIONS: () => new Response(null, { status: 204, headers: CORS }),
 
       POST: async ({ request }) => {
+        {
+          const { rateLimit } = await import("@/lib/nexus/security.server");
+          const limited = rateLimit(request, "v1/design/jobs");
+          if (limited) return limited;
+        }
         if (!authOk(request)) return json({ error: { message: "Unauthorized" } }, { status: 401 });
         const body = (await request.json().catch(() => null)) as any;
         if (!body) return json({ error: { message: "JSON inválido" } }, { status: 400 });
@@ -49,7 +61,10 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
             const callback = new URL(String(body.callback_url));
             if (callback.protocol !== "https:") throw new Error("protocol");
           } catch {
-            return json({ error: { message: "callback_url deve ser uma URL HTTPS válida" } }, { status: 400 });
+            return json(
+              { error: { message: "callback_url deve ser uma URL HTTPS válida" } },
+              { status: 400 },
+            );
           }
         }
 
@@ -57,15 +72,31 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
         const { parseBrief, validateDesignContent } = await import("@/lib/nexus/design/brief");
         const spec = parseBrief(brief, body);
         if (body.kind && !KINDS.includes(String(body.kind)))
-          return json({ error: { message: `kind inválido (use ${KINDS.join(", ")})` } }, { status: 400 });
+          return json(
+            { error: { message: `kind inválido (use ${KINDS.join(", ")})` } },
+            { status: 400 },
+          );
         const invalid = validateDesignContent(spec);
-        if (invalid) return json({ status: "failed", language: spec.language, error: invalid, image_url: null, assets: [] }, { status: 422 });
+        if (invalid)
+          return json(
+            {
+              status: "failed",
+              language: spec.language,
+              error: invalid,
+              image_url: null,
+              assets: [],
+            },
+            { status: 422 },
+          );
 
         let companyId: string | null = null;
         const company = companyInput(body);
         if (company) {
           const value = String(company).trim();
-          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+          const isUuid =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+              value,
+            );
           let query = supabaseAdmin.from("executor_companies").select("id, enabled, name, slug");
           query = isUuid ? query.eq("id", value) : query.or(`slug.eq.${value},name.eq.${value}`);
           let { data: matches } = await query.limit(2);
@@ -74,19 +105,37 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
             // Igual ao Executor: a primeira chamada de uma empresa nova a registra,
             // para várias empresas usarem o Designer sem cadastro prévio.
             const id = isUuid ? value : crypto.randomUUID();
-            const slug = isUuid ? `company-${value.slice(0, 8)}` : value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `company-${id.slice(0, 8)}`;
-            const created = await supabaseAdmin.from("executor_companies")
+            const slug = isUuid
+              ? `company-${value.slice(0, 8)}`
+              : value
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "-")
+                  .replace(/^-+|-+$/g, "") || `company-${id.slice(0, 8)}`;
+            const created = await supabaseAdmin
+              .from("executor_companies")
               .insert({ id, name: value, slug, enabled: true, max_concurrent_browsers: 3 })
-              .select("id, enabled, name, slug").single();
+              .select("id, enabled, name, slug")
+              .single();
             if (created.data) found = [created.data];
             else {
-              const again = await supabaseAdmin.from("executor_companies").select("id, enabled, name, slug").or(`id.eq.${id},slug.eq.${slug}`).limit(1);
-              if (!again.data?.length) return json({ error: { message: `company_register_failed: ${created.error?.message ?? ""}` } }, { status: 500 });
+              const again = await supabaseAdmin
+                .from("executor_companies")
+                .select("id, enabled, name, slug")
+                .or(`id.eq.${id},slug.eq.${slug}`)
+                .limit(1);
+              if (!again.data?.length)
+                return json(
+                  {
+                    error: { message: `company_register_failed: ${created.error?.message ?? ""}` },
+                  },
+                  { status: 500 },
+                );
               found = again.data;
             }
           }
           matches = found;
-          if (matches.length > 1) return json({ error: { message: "company_ambiguous" } }, { status: 409 });
+          if (matches.length > 1)
+            return json({ error: { message: "company_ambiguous" } }, { status: 409 });
           const comp = matches[0];
           if (comp.enabled === false)
             return json({ error: { message: "company_disabled" } }, { status: 409 });
@@ -125,23 +174,31 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
               .eq("id", job.id)
               .eq("status", "queued");
           });
-          return json({
-            job_id: job.id,
-            status: "queued",
-            language: spec.language,
-            kind: job.kind,
-            client_ref: job.client_ref,
-            company_id: job.company_id,
-            received: spec,
-            result_url: `${new URL(request.url).origin}/api/public/v1/design/jobs?id=${job.id}`,
-          }, { status: 201 });
+          return json(
+            {
+              job_id: job.id,
+              status: "queued",
+              language: spec.language,
+              kind: job.kind,
+              client_ref: job.client_ref,
+              company_id: job.company_id,
+              received: spec,
+              result_url: `${new URL(request.url).origin}/api/public/v1/design/jobs?id=${job.id}`,
+            },
+            { status: 201 },
+          );
         }
 
-        const deadline = Date.now() + Math.min(600, Math.max(30, Number(body.timeout_seconds ?? 540))) * 1000;
+        const deadline =
+          Date.now() + Math.min(600, Math.max(30, Number(body.timeout_seconds ?? 540))) * 1000;
         const TERMINAL = ["completed", "partial", "failed", "review", "cancelled"];
         let current: any = null;
         while (Date.now() < deadline) {
-          const { data } = await supabaseAdmin.from("design_jobs").select("*").eq("id", job.id).maybeSingle();
+          const { data } = await supabaseAdmin
+            .from("design_jobs")
+            .select("*")
+            .eq("id", job.id)
+            .maybeSingle();
           current = data;
           if (!current || TERMINAL.includes(current.status)) break;
           // Respeita a fila: processa por prioridade; se ainda não for a vez, aguarda.
@@ -158,25 +215,30 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
         const deliveryStatus = publicDesignStatus(current ?? {}, assets ?? []);
         const { statusMessage, normalizeLanguage } = await import("@/lib/nexus/language");
         const lang = normalizeLanguage(spec.language) ?? "pt-BR";
-        return json({
-          job_id: job.id,
-          language: lang,
-          message: statusMessage(deliveryStatus === "completed" ? "done" : deliveryStatus, lang),
-          status: deliveryStatus,
-          finished: Boolean(done),
-          kind: job.kind,
-          client_ref: job.client_ref,
-          company_id: job.company_id,
-          conversation_id: current?.conversation_id ?? null,
-          image_url: assets?.find((asset) => asset.url)?.url ?? null,
-          assets: assets ?? [],
-          art_direction: current?.art_direction ?? null,
-          references: current?.refs ?? [],
-          progress: current?.progress ?? [],
-          quality_warnings: (current?.progress ?? []).filter((entry: any) => entry.stage === "quality_note").map((entry: any) => entry.message),
-          error: current?.error ?? null,
-          result_url: `${new URL(request.url).origin}/api/public/v1/design/jobs?id=${job.id}`,
-        }, { status: done ? 200 : 202 });
+        return json(
+          {
+            job_id: job.id,
+            language: lang,
+            message: statusMessage(deliveryStatus === "completed" ? "done" : deliveryStatus, lang),
+            status: deliveryStatus,
+            finished: Boolean(done),
+            kind: job.kind,
+            client_ref: job.client_ref,
+            company_id: job.company_id,
+            conversation_id: current?.conversation_id ?? null,
+            image_url: assets?.find((asset) => asset.url)?.url ?? null,
+            assets: assets ?? [],
+            art_direction: current?.art_direction ?? null,
+            references: current?.refs ?? [],
+            progress: current?.progress ?? [],
+            quality_warnings: (current?.progress ?? [])
+              .filter((entry: any) => entry.stage === "quality_note")
+              .map((entry: any) => entry.message),
+            error: current?.error ?? null,
+            result_url: `${new URL(request.url).origin}/api/public/v1/design/jobs?id=${job.id}`,
+          },
+          { status: done ? 200 : 202 },
+        );
       },
 
       GET: async ({ request }) => {
@@ -188,7 +250,11 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
         if (id) {
-          const { data: job } = await supabaseAdmin.from("design_jobs").select("*").eq("id", id).maybeSingle();
+          const { data: job } = await supabaseAdmin
+            .from("design_jobs")
+            .select("*")
+            .eq("id", id)
+            .maybeSingle();
           if (!job) return json({ error: { message: "not_found" } }, { status: 404 });
           const { data: assets } = await supabaseAdmin
             .from("design_assets")
