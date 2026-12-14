@@ -55,6 +55,8 @@ export interface MediaRunResult {
   error?: string;
   /** true quando a clonagem caiu para uma voz genérica */
   genericVoice?: boolean;
+  /** o que os agentes da clonagem fizeram (idioma da amostra, partes refeitas) */
+  notes?: string[];
 }
 
 function extFor(mime: string, kind: MediaKind) {
@@ -288,6 +290,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
       provider: "huggingface",
       url,
       mime: r.mime,
+      notes: r.notes,
       latencyMs: Date.now() - started,
       attempts,
       fallbacks: attempts - 1,

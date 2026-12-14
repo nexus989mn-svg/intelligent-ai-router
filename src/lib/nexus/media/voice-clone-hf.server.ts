@@ -4,6 +4,13 @@
 // de ordem nos Spaces não quebram a chamada.
 import { GradioSession } from "../mesh3d/gradio.server";
 import { hfQuotaMessage, isHfQuotaError } from "../hf-quota";
+import {
+  LANG_NAMES_PT,
+  REVIEW_MIN_SCORE,
+  groqKey,
+  textSimilarity,
+  transcribe,
+} from "./voice-agents.server";
 
 export const VOICE_CLONE_SPACES = [
   {
@@ -308,7 +315,8 @@ export async function cloneVoiceViaSpaces(
     cfg?: number;
   },
 ): Promise<
-  { ok: true; bytes: Uint8Array; mime: string; model: string } | { ok: false; error: string }
+  | { ok: true; bytes: Uint8Array; mime: string; model: string; notes: string[] }
+  | { ok: false; error: string }
 > {
   const sample = await fetch(input.sampleUrl);
   if (!sample.ok) return { ok: false, error: `amostra inacessível (${sample.status})` };
@@ -321,8 +329,28 @@ export async function cloneVoiceViaSpaces(
   if (!chunks.length) return { ok: false, error: "texto vazio" };
   const seed = seedFor(input.sampleUrl.split("?")[0]);
   const exaggeration = clamp(input.exaggeration ?? CLONE_DEFAULTS.exaggeration, 0.25, 2);
-  const cfg = clamp(input.cfg ?? CLONE_DEFAULTS.cfg, 0, 1);
+  let cfg = clamp(input.cfg ?? CLONE_DEFAULTS.cfg, 0, 1);
   const errors: string[] = [];
+  const notes: string[] = [];
+
+  // Agente de idioma (Groq, grátis): amostra em outro idioma passa o sotaque para a fala,
+  // então o cfg vai a 0 — fica um pouco menos parecido, mas sem sotaque.
+  const groq = await groqKey(admin);
+  if (groq) {
+    try {
+      const heard = await transcribe(groq, sampleBytes, sampleMime);
+      if (heard.language && heard.language !== language && cfg > 0) {
+        cfg = 0;
+        notes.push(
+          `Amostra em ${LANG_NAMES_PT[heard.language] ?? heard.language}: ajustei para tirar o sotaque.`,
+        );
+      }
+    } catch {
+      /* agente opcional */
+    }
+  } else {
+    notes.push("Sem chave do Groq: agentes de idioma e revisão desligados.");
+  }
 
   const spaces = VOICE_CLONE_SPACES.filter(
     (sp) => !("languages" in sp) || (sp.languages as readonly string[]).includes(language),
@@ -343,14 +371,14 @@ export async function cloneVoiceViaSpaces(
         const file = { ...up, meta: { _type: "gradio.FileData" } };
         const parts: Uint8Array[] = [];
         let mime = "audio/wav";
-        for (const chunk of chunks) {
+        const genChunk = async (chunk: string, chunkSeed: number, exag: number) => {
           const args = buildArgs(ep.params, {
             text: chunk,
             audio: file,
             language,
-            exaggeration,
+            exaggeration: exag,
             cfg,
-            seed,
+            seed: chunkSeed,
           });
           const out = await g.run(ep.name, args, 240_000);
           const first = out.find(
@@ -365,14 +393,46 @@ export async function cloneVoiceViaSpaces(
           if (!audio.ok) throw new Error(`download_${audio.status}`);
           const bytes = new Uint8Array(await audio.arrayBuffer());
           if (bytes.length < 2000) throw new Error("áudio vazio");
-          mime = audio.headers.get("content-type") || mime;
-          parts.push(bytes);
+          return { bytes, mime: audio.headers.get("content-type") || "audio/wav" };
+        };
+        // Agente revisor (Groq, grátis): ouve cada parte e compara com o texto pedido.
+        const review = async (chunk: string, bytes: Uint8Array, m: string) => {
+          if (!groq) return null;
+          try {
+            const heard = await transcribe(groq, bytes, m, language);
+            return textSimilarity(chunk, heard.text);
+          } catch {
+            return null;
+          }
+        };
+        for (const [i, chunk] of chunks.entries()) {
+          let best = await genChunk(chunk, seed, exaggeration);
+          const score = await review(chunk, best.bytes, best.mime);
+          if (score != null && score < REVIEW_MIN_SCORE) {
+            // Refaz só esta parte, uma vez, com outra semente e menos exagero.
+            try {
+              const retry = await genChunk(chunk, seed + 7, Math.max(0.3, exaggeration - 0.1));
+              const score2 = await review(chunk, retry.bytes, retry.mime);
+              if (score2 != null && score2 > score) {
+                best = retry;
+                notes.push(
+                  `Parte ${i + 1} refeita pelo revisor (${Math.round(score * 100)}% → ${Math.round(score2 * 100)}%).`,
+                );
+              } else notes.push(`Parte ${i + 1} conferida: a primeira versão era a melhor.`);
+            } catch (e: any) {
+              if (isHfQuotaError(String(e?.message ?? e)))
+                notes.push(`Parte ${i + 1}: sem cota para refazer, mantive a primeira versão.`);
+            }
+          }
+          mime = best.mime;
+          parts.push(best.bytes);
         }
         return {
           ok: true,
           bytes: concatWav(parts),
           mime: parts.length > 1 ? "audio/wav" : mime,
           model: `hf-space/${space.id}`,
+          notes,
         };
       } catch (e: any) {
         const msg = String(e?.message ?? e).slice(0, 300);

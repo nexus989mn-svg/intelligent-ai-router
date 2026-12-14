@@ -190,7 +190,10 @@ export function VoicePanel() {
       // Converte qualquer formato (WhatsApp .opus, .m4a, .mp3, gravação .webm) em WAV limpo:
       // os clonadores gratuitos falhavam com arquivos enviados em outros formatos.
       const { audioToCleanWav } = await import("@/lib/audio/to-wav");
-      const wav = await audioToCleanWav(blob, 30);
+      // Fila gratuita (Chatterbox): o agente da amostra guarda o melhor trecho de 12 s.
+      // Provedores pagos recebem até 30 s, que é o que eles pedem.
+      const wav = await audioToCleanWav(blob, 30, provider === "free" ? { bestSeconds: 12 } : {});
+      wav.notes.forEach((n) => toast.message(n));
       if (wav.seconds < 6)
         throw new Error(
           `Amostra com só ${wav.seconds.toFixed(1)}s de fala. Envie pelo menos 6s (ideal 10–30s).`,
@@ -425,6 +428,13 @@ export function VoicePanel() {
                     {result.provider} · {result.model} · {result.latencyMs}ms
                   </p>
                   <audio src={result.url} controls className="w-full" />
+                  {Array.isArray(result.notes) && result.notes.length > 0 && (
+                    <ul className="mt-2 space-y-1 rounded-lg border border-primary/15 bg-primary/[0.04] p-2 text-[11px] text-muted-foreground">
+                      {result.notes.map((n: string) => (
+                        <li key={n}>• {n}</li>
+                      ))}
+                    </ul>
+                  )}
                   <div className="flex gap-2">
                     <a
                       href={result.url}
@@ -547,6 +557,10 @@ export function VoicePanel() {
                             setSeconds(Math.round(wav.seconds));
                             if (wav.seconds < 6)
                               toast.error("Amostra curta demais: envie pelo menos 6s de fala");
+                            else if (provider === "free" && wav.seconds > 12)
+                              toast.message(
+                                "O agente da amostra vai guardar o melhor trecho de 12s dessa fala",
+                              );
                             else if (wav.originalSeconds > 30)
                               toast.message("Vou usar os primeiros 30s de fala do arquivo");
                           } catch (err: any) {

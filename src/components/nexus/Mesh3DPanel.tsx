@@ -718,6 +718,9 @@ function Generator({
   const [prepNotes, setPrepNotes] = useState<string[]>([]);
   const prepRef = useRef<{ imagePath: string; enginePath: string; label: string } | null>(null);
   const firstRef = useRef<{ model: Model; review: Review } | null>(null);
+  // Quando a cota de GPU apertou na última hora, o revisor não gera de novo sozinho:
+  // a cota que sobrou fica para a textura.
+  const quotaTightRef = useRef(0);
   const processed = useRef(new Set<string>());
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -864,7 +867,14 @@ function Generator({
       if (!r.ok) return;
       const rv: Review = { score: r.score, faithful: r.faithful, issues: r.issues };
       setReview(rv);
-      if (m.fresh === 1 && !rv.faithful && file) {
+      const quotaTight = Date.now() - quotaTightRef.current < 60 * 60_000;
+      if (m.fresh === 1 && !rv.faithful && file && (quotaTight || rv.score >= 6)) {
+        toast.message(
+          quotaTight
+            ? `Revisor deu ${rv.score}/10. A cota de GPU está no fim, então não gerei de novo para guardar a cota da textura.`
+            : `Revisor deu ${rv.score}/10: só detalhes pequenos, mantive este para não gastar cota.`,
+        );
+      } else if (m.fresh === 1 && !rv.faithful && file) {
         firstRef.current = {
           model: {
             id: m.id,
@@ -938,6 +948,8 @@ function Generator({
       cancelRef.current = false;
       for (let tryNo = 1; tryNo <= MAX_TRIES; tryNo++) {
         r = await gen({ data: payload });
+        if (!r.ok && (r.quota || /quota|runs limit|cota/i.test(String(r.error ?? ""))))
+          quotaTightRef.current = Date.now();
         if (r.ok || !r.retryable || tryNo === MAX_TRIES || cancelRef.current) break;
         const waitS = Math.min(240, 45 * tryNo);
         for (let left = waitS; left > 0; left--) {
