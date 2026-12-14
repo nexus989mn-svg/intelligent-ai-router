@@ -96,6 +96,9 @@ export function VoicePanel() {
   const [voice, setVoice] = useState("Kore");
   const [language, setLanguage] = useState("pt");
   const [voiceId, setVoiceId] = useState("");
+  // Ajustes da clonagem (Chatterbox): mais emoção e menos rigidez = fala menos "lida".
+  const [exaggeration, setExaggeration] = useState(0.6);
+  const [cfg, setCfg] = useState(0.3);
   const [result, setResult] = useState<any>(null);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
@@ -139,7 +142,7 @@ export function VoicePanel() {
   const speak = useMutation({
     mutationFn: (clone: boolean) =>
       clone
-        ? speakVoice({ data: { voiceId, text, language } })
+        ? speakVoice({ data: { voiceId, text, language, exaggeration, cfg } })
         : generate({ data: { kind: "tts", text, voice, language } }),
     onSuccess: (r: any) => {
       setResult(r);
@@ -350,6 +353,50 @@ export function VoicePanel() {
                 </label>
               )}
             </div>
+            {(tab === "clone" || Boolean(voiceId)) && (
+              <div className="mt-3 grid gap-3 rounded-xl border border-white/[0.07] bg-black/20 p-3 sm:grid-cols-2">
+                <label className="text-xs">
+                  <span className="flex justify-between text-muted-foreground">
+                    Emoção <b className="text-foreground tabular-nums">{exaggeration.toFixed(2)}</b>
+                  </span>
+                  <input
+                    type="range"
+                    min={0.25}
+                    max={1.2}
+                    step={0.05}
+                    value={exaggeration}
+                    onChange={(e) => setExaggeration(Number(e.target.value))}
+                    className="mt-1 w-full accent-[var(--color-primary)]"
+                  />
+                  <span className="text-[10.5px] text-muted-foreground">
+                    Mais alto = fala mais viva e expressiva.
+                  </span>
+                </label>
+                <label className="text-xs">
+                  <span className="flex justify-between text-muted-foreground">
+                    Semelhança × naturalidade{" "}
+                    <b className="text-foreground tabular-nums">{cfg.toFixed(2)}</b>
+                  </span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={cfg}
+                    onChange={(e) => setCfg(Number(e.target.value))}
+                    className="mt-1 w-full accent-[var(--color-primary)]"
+                  />
+                  <span className="text-[10.5px] text-muted-foreground">
+                    Baixo = mais natural e com menos sotaque da amostra. Alto = mais preso à
+                    amostra.
+                  </span>
+                </label>
+                <p className="text-[10.5px] text-muted-foreground sm:col-span-2">
+                  Usa só os primeiros 12 s da amostra e divide textos longos em partes de até 280
+                  caracteres (cada parte gasta cota de GPU).
+                </p>
+              </div>
+            )}
             {tab === "tts" && (
               <p className="mt-2 text-[11px] text-muted-foreground">
                 Sem voz clonada a Nexus usa a fila circular de modelos gratuitos (Gemini TTS,

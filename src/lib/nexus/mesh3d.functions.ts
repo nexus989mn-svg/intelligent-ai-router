@@ -1,5 +1,6 @@
 // Nexus 3D — imagem → modelo 3D (etapa 1) → modelo com textura da foto (etapa 2).
 // Usa somente Spaces gratuitos do Hugging Face (Hunyuan3D 2.1 / 2.0) com a chave HF já cadastrada em Provedores.
+import { hfQuotaMessage, hfQuotaWaitSeconds } from "./hf-quota";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
@@ -475,9 +476,20 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
     }
 
     const joined = errors.join(" | ");
-    const retryable = errors.some((m) => isQuota(m) || /tempo da chamada/.test(m));
     const wait = joined.match(/Try again in ([\d:]+)/)?.[1] ?? null;
-    return { ok: false as const, error: joined, retryable, waitHint: wait };
+    const waitSeconds = hfQuotaWaitSeconds(joined);
+    const quotaMsg = hfQuotaMessage(joined);
+    // Cota que só volta daqui a horas: não adianta o painel ficar tentando de novo.
+    const longWait = waitSeconds != null && waitSeconds > 300;
+    const retryable = !longWait && errors.some((m) => isQuota(m) || /tempo da chamada/.test(m));
+    return {
+      ok: false as const,
+      error: quotaMsg ? `${quotaMsg} Detalhes: ${joined}` : joined,
+      retryable,
+      waitHint: wait,
+      waitSeconds,
+      quota: Boolean(quotaMsg),
+    };
   });
 
 export const mesh3dList = createServerFn({ method: "GET" })

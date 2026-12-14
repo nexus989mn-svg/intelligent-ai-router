@@ -946,7 +946,7 @@ function Generator({
             attempt: tryNo + 1,
             max: MAX_TRIES,
             waitLeft: left,
-            reason: /quota|runs limit/i.test(r.error)
+            reason: /quota|runs limit|cota/i.test(r.error)
               ? "cota de GPU gratuita ocupada"
               : "motor gratuito ocupado",
           });
@@ -957,7 +957,10 @@ function Generator({
       }
       setQueueInfo(null);
       if (cancelRef.current) throw new Error("Cancelado.");
-      if (!r.ok) throw new Error(r.error);
+      if (!r.ok) {
+        // Aviso de cota em português primeiro; os detalhes técnicos ficam nos Logs.
+        throw new Error(r.quota ? String(r.error).split(" Detalhes:")[0] : r.error);
+      }
       const res = await fetch(r.url);
       if (!res.ok) throw new Error(`download ${res.status}`);
       setModel({

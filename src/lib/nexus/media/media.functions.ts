@@ -340,13 +340,22 @@ export const mqDeleteVoice = createServerFn({ method: "POST" })
 /** Fala com uma voz clonada (usa a ponte premium quando a voz for de lá). */
 export const mqSpeakVoice = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { voiceId: string; text: string; language?: string }) => {
-    if (!d?.voiceId) throw new Error("Selecione uma voz clonada");
-    const text = (d.text ?? "").trim();
-    if (!text) throw new Error("Informe o texto");
-    if (text.length > 5000) throw new Error("Texto muito longo");
-    return { ...d, text };
-  })
+  .inputValidator(
+    (d: {
+      voiceId: string;
+      text: string;
+      language?: string;
+      exaggeration?: number;
+      cfg?: number;
+    }) => {
+      if (!d?.voiceId) throw new Error("Selecione uma voz clonada");
+      const text = (d.text ?? "").trim();
+      if (!text) throw new Error("Informe o texto");
+      if (text.length > 5000) throw new Error("Texto muito longo");
+      const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+      return { ...d, text, exaggeration: num(d.exaggeration), cfg: num(d.cfg) };
+    },
+  )
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -376,5 +385,7 @@ export const mqSpeakVoice = createServerFn({ method: "POST" })
       source: "panel",
       createdBy: context.userId,
       strictClone: true,
+      exaggeration: data.exaggeration,
+      cfg: data.cfg,
     });
   });

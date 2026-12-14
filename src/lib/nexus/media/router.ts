@@ -1,5 +1,6 @@
 // Media Queue — roteador com fila circular própria (imagem/vídeo e voz/TTS).
 // Server-only. Não altera o Gateway (fila principal) nem a Project Queue.
+import { hfQuotaMessage } from "../hf-quota";
 import type { ProviderRow } from "../adapters";
 import { KEYLESS_PROVIDERS, MEDIA_MODELS, queueOf, type MediaKind } from "./catalog";
 import { callMedia, type MediaInput } from "./providers";
@@ -33,6 +34,9 @@ export interface MediaRunInput extends MediaInput {
   onlyProviders?: string[];
   /** clonagem: nunca trocar por voz genérica (o painel exige a voz enviada) */
   strictClone?: boolean;
+  /** clonagem (Chatterbox): emoção 0.25–2 e semelhança×naturalidade (cfg) 0–1 */
+  exaggeration?: number;
+  cfg?: number;
 }
 
 export interface MediaRunResult {
@@ -226,6 +230,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
 
   // Clonagem gratuita pelos Spaces do Hugging Face (Chatterbox/F5) — usada quando os
   // modelos de clone da fila não estão disponíveis ou falharam.
+  let spacesError = "";
   const trySpacesClone = async (): Promise<MediaRunResult | null> => {
     if (input.kind !== "voice_clone" || !input.sampleUrl || !input.text) return null;
     const { cloneVoiceViaSpaces } = await import("./voice-clone-hf.server");
@@ -236,6 +241,8 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
       text: input.text,
       sampleUrl: input.sampleUrl,
       language: input.language,
+      exaggeration: input.exaggeration,
+      cfg: input.cfg,
     });
     await logActivity(admin, {
       queue: "midia",
@@ -246,7 +253,10 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
       latencyMs: Date.now() - t0,
       error: r.ok ? null : r.error,
     });
-    if (!r.ok) return null;
+    if (!r.ok) {
+      spacesError = r.error;
+      return null;
+    }
     const path = `voice_clone/${new Date().toISOString().slice(0, 10)}/${jobId ?? Date.now()}.${extFor(r.mime, "voice_clone")}`;
     const up = await admin.storage
       .from(BUCKET)
@@ -339,7 +349,10 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
     if (viaSpaces) return viaSpaces;
     if (input.strictClone)
       return await fail(
-        "Nenhum clonador de voz disponível agora (fila e Spaces gratuitos). Tente em alguns minutos.",
+        hfQuotaMessage(spacesError) ??
+          (spacesError
+            ? `Não foi possível clonar agora: ${spacesError.slice(0, 220)}`
+            : "Nenhum clonador de voz disponível agora (fila e Spaces gratuitos). Tente em alguns minutos."),
       );
     genericVoice = true;
     const ttsKeyless = MEDIA_MODELS.filter((m) => m.kind === "tts" && providers.has(m.provider))
