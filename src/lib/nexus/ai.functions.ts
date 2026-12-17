@@ -465,14 +465,23 @@ export const aiResources = createServerFn({ method: "GET" })
       extra: { paid?: boolean; note?: string; forceOk?: boolean } = {},
     ): Item => {
       const p = provs.get(provider);
-      const enabled = KEYLESS_PROVIDERS[provider] ? true : p ? p.enabled !== false : undefined;
+      // Pollinations/gTTS (sem chave) e Hugging Face (Spaces com chave ou anônimo) não dependem
+      // do botão ligado/desligado da fila de texto: a fila de mídia e o 3D usam assim mesmo.
+      const independent =
+        Boolean(KEYLESS_PROVIDERS[provider]) ||
+        provider.startsWith("huggingface") ||
+        provider === "nexus";
+      const enabled = independent
+        ? true
+        : p
+          ? p.enabled !== false && p.status !== "error"
+          : undefined;
       const status = extra.forceOk
         ? "ok"
         : R.statusOf(u, {
             paid: extra.paid || R.PAID_PROVIDERS.has(provider),
             enabled,
-            hasKey:
-              provider.startsWith("huggingface") || provider === "nexus" ? true : hasKey(provider),
+            hasKey: independent ? true : hasKey(provider),
           });
       let d = status === "travado" ? R.diagnose(u?.lastError, provider) : null;
       if (status === "bloqueado")
@@ -484,10 +493,10 @@ export const aiResources = createServerFn({ method: "GET" })
                   reason: "Sem chave cadastrada",
                   action: "Cadastre a chave do provedor no Lovable (Secrets).",
                 }
-              : {
+              : (R.diagnose(p?.last_error ?? null, provider) ?? {
                   reason: "Provedor desligado na fila",
                   action: "Ligue em Provedores se quiser usar.",
-                };
+                });
       if (status === "sem_uso")
         d = { reason: "Ainda não usado nos últimos 7 dias", action: "Use uma vez para confirmar." };
       return {
