@@ -1,8 +1,9 @@
 // Atalho para a interface web do OmniRoute. Abre em aba nova (o OmniRoute bloqueia ser
 // embutido em outra página e o login dele quebra dentro de iframe). A chave nunca vem pra cá.
+import { useEffect } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ExternalLink, Loader2, Power, Route as RouteIcon } from "lucide-react";
+import { ExternalLink, Loader2, Route as RouteIcon } from "lucide-react";
 import { aiOmniPanel, aiWakeOmniRoute } from "@/lib/nexus/ai.functions";
 import { Panel, StatusDot } from "./ui-kit";
 
@@ -12,6 +13,11 @@ export function OmniRoutePanel() {
   const q = useQuery({ queryKey: ["omni-panel"], queryFn: () => getPanel(), staleTime: 60_000 });
   const w = useMutation({ mutationFn: () => wake() });
   const d = q.data;
+  const wakeNow = w.mutate;
+  // Acorda sozinho assim que a aba abre.
+  useEffect(() => {
+    if (d?.url) wakeNow();
+  }, [d?.url, wakeNow]);
 
   const open = () => {
     if (!d?.url) return;
@@ -63,18 +69,6 @@ export function OmniRoutePanel() {
                 <ExternalLink className="size-4" />
                 Abrir painel do OmniRoute
               </button>
-              <button
-                onClick={() => w.mutate()}
-                disabled={w.isPending}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 px-4 py-3 text-xs hover:bg-white/5 disabled:opacity-50"
-              >
-                {w.isPending ? (
-                  <Loader2 className="size-3.5 animate-spin" />
-                ) : (
-                  <Power className="size-3.5" />
-                )}
-                Acordar
-              </button>
               <span className="flex items-center gap-2 text-xs text-muted-foreground">
                 <StatusDot tone={tone} pulse={w.isPending} />
                 {w.isPending
@@ -82,7 +76,7 @@ export function OmniRoutePanel() {
                   : w.data
                     ? w.data.awake
                       ? `no ar (${w.data.ms} ms)`
-                      : "acordando — se a página não abrir, espere uns segundos e tente de novo"
+                      : "acordando sozinho — se a página não abrir, espere uns segundos"
                     : "abre em uma aba nova"}
               </span>
             </div>

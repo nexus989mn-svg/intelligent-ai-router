@@ -76,6 +76,7 @@ import {
 } from "@/components/nexus/ui-kit";
 import { FUNCTIONS, FUNCTION_GROUPS, type SectionId } from "@/components/nexus/functions-nav";
 import { QuickTestCard } from "@/components/nexus/QuickTestCard";
+import { useOmniAutoWake } from "@/components/nexus/use-omni-autowake";
 // Painéis pesados carregam só quando a aba é aberta (o 3D/three.js não pesa no resto).
 const ExecutorPanel = lazy(() =>
   import("@/components/nexus/ExecutorPanel").then((m) => ({ default: m.ExecutorPanel })),
@@ -194,6 +195,7 @@ function useLiveClock() {
 }
 
 function AdminApp() {
+  useOmniAutoWake();
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [userName, setUserName] = useState<string>("Admin");
   const [section, setSection] = useState<SectionId>(() => {

@@ -83,6 +83,17 @@ export interface GatewayOptions {
   targets?: RouteTarget[];
 }
 
+// Despertador do OmniRoute no servidor: quando chega um pedido e o OmniRoute está ligado,
+// manda um sinal (sem esperar) no máximo a cada 4 minutos. Se ele dormia, acorda enquanto
+// a fila atende pelos outros provedores.
+let lastOmniWake = 0;
+function autoWakeOmni(providers: any[] | null | undefined) {
+  if (!providers?.some((p) => p?.slug === "omniroute" && p?.enabled)) return;
+  if (Date.now() - lastOmniWake < 4 * 60_000) return;
+  lastOmniWake = Date.now();
+  import("./ai/discovery.server").then((m) => m.wakeOmniRoute()).catch(() => {});
+}
+
 export async function runGateway(
   admin: any, // SupabaseClient with service role
   req: ChatRequest,
@@ -95,6 +106,7 @@ export async function runGateway(
     .order("queue_position", { ascending: true });
 
   if (error) return { ok: false, error: error.message, attempts: 0, tried: [] };
+  autoWakeOmni(allProviders);
   const providers = (allProviders ?? []).filter((p: DbProvider) => isRetryable(p));
   if (providers.length === 0)
     return { ok: false, error: "No active providers configured", attempts: 0, tried: [] };
@@ -448,6 +460,7 @@ export async function runGatewayStream(
     .eq("enabled", true)
     .order("queue_position", { ascending: true });
   if (error) return { ok: false, error: error.message, attempts: 0, tried: [] };
+  autoWakeOmni(all);
   const providers = ((all ?? []) as DbProvider[]).filter(
     (p) => isRetryable(p) && canServeRequestedModel(p, req.model),
   );

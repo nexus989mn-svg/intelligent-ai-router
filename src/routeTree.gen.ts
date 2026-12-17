@@ -17,6 +17,7 @@ import { Route as AuthenticatedNexusRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as ApiExecutorSplatRouteImport } from './routes/api/executor/$'
 import { Route as ApiPublicExecutorSplatRouteImport } from './routes/api/public/executor/$'
+import { Route as ApiPublicOmnirouteBackupRouteImport } from './routes/api/public/omniroute/backup'
 import { Route as ApiPublicSecurityRunnerRouteImport } from './routes/api/public/security/runner'
 import { Route as ApiPublicV1MessagesRouteImport } from './routes/api/public/v1/messages'
 import { Route as ApiPublicV1MissionsRouteImport } from './routes/api/public/v1/missions'
@@ -74,6 +75,12 @@ const ApiPublicExecutorSplatRoute = ApiPublicExecutorSplatRouteImport.update({
   path: '/api/public/executor/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicOmnirouteBackupRoute =
+  ApiPublicOmnirouteBackupRouteImport.update({
+    id: '/api/public/omniroute/backup',
+    path: '/api/public/omniroute/backup',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicSecurityRunnerRoute = ApiPublicSecurityRunnerRouteImport.update({
   id: '/api/public/security/runner',
   path: '/api/public/security/runner',
@@ -177,6 +184,7 @@ export interface FileRoutesByFullPath {
   '/api/executor/$': typeof ApiExecutorSplatRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
+  '/api/public/omniroute/backup': typeof ApiPublicOmnirouteBackupRoute
   '/api/public/security/runner': typeof ApiPublicSecurityRunnerRoute
   '/api/public/v1/messages': typeof ApiPublicV1MessagesRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
@@ -202,6 +210,7 @@ export interface FileRoutesByTo {
   '/api/executor/$': typeof ApiExecutorSplatRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
+  '/api/public/omniroute/backup': typeof ApiPublicOmnirouteBackupRoute
   '/api/public/security/runner': typeof ApiPublicSecurityRunnerRoute
   '/api/public/v1/messages': typeof ApiPublicV1MessagesRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
@@ -230,6 +239,7 @@ export interface FileRoutesById {
   '/api/executor/$': typeof ApiExecutorSplatRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
+  '/api/public/omniroute/backup': typeof ApiPublicOmnirouteBackupRoute
   '/api/public/security/runner': typeof ApiPublicSecurityRunnerRoute
   '/api/public/v1/messages': typeof ApiPublicV1MessagesRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
@@ -258,6 +268,7 @@ export interface FileRouteTypes {
     | '/api/executor/$'
     | '/admin/'
     | '/api/public/executor/$'
+    | '/api/public/omniroute/backup'
     | '/api/public/security/runner'
     | '/api/public/v1/messages'
     | '/api/public/v1/missions'
@@ -283,6 +294,7 @@ export interface FileRouteTypes {
     | '/api/executor/$'
     | '/admin'
     | '/api/public/executor/$'
+    | '/api/public/omniroute/backup'
     | '/api/public/security/runner'
     | '/api/public/v1/messages'
     | '/api/public/v1/missions'
@@ -310,6 +322,7 @@ export interface FileRouteTypes {
     | '/api/executor/$'
     | '/_authenticated/admin/'
     | '/api/public/executor/$'
+    | '/api/public/omniroute/backup'
     | '/api/public/security/runner'
     | '/api/public/v1/messages'
     | '/api/public/v1/missions'
@@ -335,6 +348,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   ApiExecutorSplatRoute: typeof ApiExecutorSplatRoute
   ApiPublicExecutorSplatRoute: typeof ApiPublicExecutorSplatRoute
+  ApiPublicOmnirouteBackupRoute: typeof ApiPublicOmnirouteBackupRoute
   ApiPublicSecurityRunnerRoute: typeof ApiPublicSecurityRunnerRoute
   ApiPublicV1MessagesRoute: typeof ApiPublicV1MessagesRoute
   ApiPublicV1MissionsRoute: typeof ApiPublicV1MissionsRoute
@@ -410,6 +424,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/executor/$'
       fullPath: '/api/public/executor/$'
       preLoaderRoute: typeof ApiPublicExecutorSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/omniroute/backup': {
+      id: '/api/public/omniroute/backup'
+      path: '/api/public/omniroute/backup'
+      fullPath: '/api/public/omniroute/backup'
+      preLoaderRoute: typeof ApiPublicOmnirouteBackupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/security/runner': {
@@ -567,6 +588,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   ApiExecutorSplatRoute: ApiExecutorSplatRoute,
   ApiPublicExecutorSplatRoute: ApiPublicExecutorSplatRoute,
+  ApiPublicOmnirouteBackupRoute: ApiPublicOmnirouteBackupRoute,
   ApiPublicSecurityRunnerRoute: ApiPublicSecurityRunnerRoute,
   ApiPublicV1MessagesRoute: ApiPublicV1MessagesRoute,
   ApiPublicV1MissionsRoute: ApiPublicV1MissionsRoute,
