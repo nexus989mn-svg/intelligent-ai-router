@@ -107,6 +107,12 @@ const SecurityPanel = lazy(() =>
 const AgentsPanel = lazy(() =>
   import("@/components/nexus/AgentsPanel").then((m) => ({ default: m.AgentsPanel })),
 );
+const AiCenterPanel = lazy(() =>
+  import("@/components/nexus/AiCenterPanel").then((m) => ({ default: m.AiCenterPanel })),
+);
+const SecurityLabPanel = lazy(() =>
+  import("@/components/nexus/SecurityLabPanel").then((m) => ({ default: m.SecurityLabPanel })),
+);
 const SkillsPanel = lazy(() =>
   import("@/components/nexus/SkillsPanel").then((m) => ({ default: m.SkillsPanel })),
 );
@@ -343,6 +349,8 @@ function AdminApp() {
             {section === "design_studio" && <DesignStudioPanel />}
             {section === "flows_guide" && <FlowsGuidePanel />}
             {section === "security" && <SecurityPanel />}
+            {section === "ai_center" && <AiCenterPanel />}
+            {section === "security_lab" && <SecurityLabPanel />}
             {section === "system" && <SystemSection />}
           </Suspense>
         </main>

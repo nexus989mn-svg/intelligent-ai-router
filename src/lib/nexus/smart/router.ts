@@ -1,7 +1,13 @@
 // Smart Routing — núcleo isolado: seleção do melhor modelo GRATUITO, fila própria,
 // cache de decisões, memória de performance e fallback automático.
 // Não usa runGateway nem altera providers/fila principal (apenas LEITURA de providers).
-import { hasToolContext, type Tool, type ToolChoice, type ToolCall, type Usage } from "../tool-calling";
+import {
+  hasToolContext,
+  type Tool,
+  type ToolChoice,
+  type ToolCall,
+  type Usage,
+} from "../tool-calling";
 import { callProvider, type ChatMessage, type ProviderRow } from "../adapters";
 import {
   FREE_MODELS,
@@ -296,7 +302,7 @@ export async function runSmartRouting(
   if (hasToolContext({ ...input, messages: input.messages ?? [] })) {
     // For tool turns prefer the current configured model, not stale catalog aliases.
     const seen = new Set<string>();
-    candidates = candidates.flatMap(c => {
+    candidates = candidates.flatMap((c) => {
       const model = c.row.default_model || c.model;
       const key = `${c.provider}:${model}`;
       if (seen.has(key)) return [];
@@ -327,6 +333,48 @@ export async function runSmartRouting(
       .from("sr_cache")
       .update({ hits: (cacheRow.hits ?? 0) + 1 })
       .eq("key", key);
+  }
+
+  // IA → Especialidades → Programação: o modelo escolhido pelo admin vai primeiro; os
+  // gratuitos do Smart Routing continuam como alternativa (fallback).
+  try {
+    const { specialtyTargets } = await import("../ai/routes.server");
+    const targets = await specialtyTargets(admin, kind === "docs" ? "chat" : "code");
+    if (targets.length) {
+      const { data: provs } = await admin
+        .from("providers")
+        .select("slug, name, base_url, default_model, secret_name, enabled, status")
+        .eq("enabled", true);
+      const front: Candidate[] = [];
+      for (const t of targets) {
+        const p = (provs ?? []).find((x: any) => x.slug === t.provider_slug);
+        if (!p || p.status === "no_credit" || !process.env[p.secret_name]) continue;
+        const base = candidates.find((c) => c.provider === p.slug) ?? candidates[0];
+        if (!base) continue;
+        front.push({
+          ...base,
+          provider: p.slug,
+          providerName: p.name,
+          model: t.model_id,
+          row: {
+            slug: p.slug,
+            base_url: p.base_url,
+            default_model: t.model_id,
+            secret_name: p.secret_name,
+          },
+          score: 999,
+        });
+      }
+      if (front.length)
+        candidates = [
+          ...front,
+          ...candidates.filter(
+            (c) => !front.some((f) => f.provider === c.provider && f.model === c.model),
+          ),
+        ];
+    }
+  } catch {
+    /* aditivo */
   }
 
   await admin
@@ -401,9 +449,51 @@ export async function runSmartRouting(
     if (res.ok && hasToolContext({ ...input, messages })) {
       rotation = markUsed(rotation, c.provider, c.model);
       await saveRotation(admin, rotation);
-      await admin.from("sr_jobs").update({ status: "succeeded", model: c.model, provider_slug: c.provider, attempts, fallbacks, latency_ms: latency, est_tokens: res.estTokens, result: JSON.stringify({ content: res.text, tool_calls: res.toolCalls }), finished_at: new Date().toISOString() }).eq("id", jobId);
-      await admin.from("request_logs").insert({ queue: "project-queue", caller: input.source ?? "api", provider_slug: c.provider, model: c.model, success: true, status: "ok", latency_ms: latency, est_tokens: res.estTokens });
-      return { ok: true, jobId, taskKind: kind, taskSize: size, model: c.model, provider: c.provider, providerName: c.providerName, text: res.text, toolCalls: res.toolCalls, finishReason: res.finishReason, usage: res.usage, latencyMs: latency, estTokens: res.estTokens, attempts, fallbacks, cached, tried };
+      await admin
+        .from("sr_jobs")
+        .update({
+          status: "succeeded",
+          model: c.model,
+          provider_slug: c.provider,
+          attempts,
+          fallbacks,
+          latency_ms: latency,
+          est_tokens: res.estTokens,
+          result: JSON.stringify({ content: res.text, tool_calls: res.toolCalls }),
+          finished_at: new Date().toISOString(),
+        })
+        .eq("id", jobId);
+      await admin
+        .from("request_logs")
+        .insert({
+          queue: "project-queue",
+          caller: input.source ?? "api",
+          provider_slug: c.provider,
+          model: c.model,
+          success: true,
+          status: "ok",
+          latency_ms: latency,
+          est_tokens: res.estTokens,
+        });
+      return {
+        ok: true,
+        jobId,
+        taskKind: kind,
+        taskSize: size,
+        model: c.model,
+        provider: c.provider,
+        providerName: c.providerName,
+        text: res.text,
+        toolCalls: res.toolCalls,
+        finishReason: res.finishReason,
+        usage: res.usage,
+        latencyMs: latency,
+        estTokens: res.estTokens,
+        attempts,
+        fallbacks,
+        cached,
+        tried,
+      };
     }
 
     if (res.ok && res.text?.trim()) {

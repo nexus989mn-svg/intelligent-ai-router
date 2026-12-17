@@ -2,6 +2,7 @@
 // request to the upstream provider, and normalizes the response back to OpenAI shape.
 // All adapters are server-only.
 
+import { resolveOmniRow } from "./ai/omniroute";
 import {
   hasToolContext,
   normalizeCompletion,
@@ -267,6 +268,15 @@ export function getProviderSecret(secret_name: string): string | undefined {
 }
 
 export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<AdapterResult> {
+  p = resolveOmniRow(p); // OmniRoute: endereço e modelo vêm de NEXUS_AI_BASE_URL / NEXUS_AI_DEFAULT_MODEL
+  if (p.slug === "omniroute" && !(req.model || p.default_model))
+    return {
+      ok: false,
+      status: 0,
+      errorCode: "bad_request",
+      message:
+        "OmniRoute sem modelo gratuito definido (NEXUS_AI_DEFAULT_MODEL ou IA → Especialidades)",
+    };
   const key = getProviderSecret(p.secret_name);
   if (!key) return { ok: false, status: 0, errorCode: "auth", message: `Missing ${p.secret_name}` };
   const model = req.model || p.default_model || "";
@@ -354,6 +364,7 @@ export async function openProviderStream(
   p: ProviderRow,
   req: ChatRequest,
 ): Promise<{ ok: true; response: Response; model: string } | (AdapterResult & { ok: false })> {
+  p = resolveOmniRow(p);
   const key = getProviderSecret(p.secret_name);
   if (!key) return { ok: false, status: 0, errorCode: "auth", message: `Missing ${p.secret_name}` };
   const base = p.slug === "gemini" ? `${p.base_url.replace(/\/$/, "")}/openai` : p.base_url;

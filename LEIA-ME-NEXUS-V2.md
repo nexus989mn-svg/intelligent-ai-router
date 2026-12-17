@@ -37,6 +37,34 @@
   e testa com 3 conversas antes de mostrar. Você salva e conversa com ele no chat.
 - **Skills da internet:** na aba Skills, "Buscar na internet", "Nexus escreve" ou importar por link de SKILL.md.
 
+## v3 — Modelos e especialidades, OmniRoute e Security Lab (só gratuitos)
+
+**Antes de tudo:** rode no editor SQL do Lovable o arquivo
+`supabase/migrations/20261216210000_nexus_ai_center_security_lab.sql` (só cria tabelas novas e cadastra
+o OmniRoute desligado; pode rodar mais de uma vez).
+
+- **Funções → Modelos e especialidades**
+  - *Especialidades*: escolha o modelo gratuito de cada tarefa (Conversa, Programação, Raciocínio,
+    Visão, Pesquisa, Segurança, Imagem, Vídeo, Narração, Transcrição, Clonagem de voz), com até 2
+    alternativas. Sem escolha, tudo segue a fila normal.
+  - *Modelos*: busca a lista de modelos de cada provedor ligado, mostra capacidades (✓ testado,
+    dourado = informado pelo provedor, ? = estimado) e tem testes reais (chat, código, ferramentas, visão).
+    Modelos pagos ficam escondidos e não podem ser escolhidos.
+  - *OmniRoute*: passo a passo e botões de acordar/testar e buscar modelos.
+  - *Consumo*: chamadas, falhas por motivo e estado de cada provedor.
+- **OmniRoute** (gateway self-hosted): secrets `NEXUS_AI_BASE_URL` (endereço público, não localhost),
+  `NEXUS_AI_API_KEY` e, opcional, `NEXUS_AI_DEFAULT_MODEL` (um modelo free, ex.: `auto/coding:free`).
+  É só mais um provedor da fila: desligado/dormindo, a Nexus usa o próximo. Ao abrir o chat a Nexus
+  manda um sinal para acordá-lo. Nunca usa "auto" puro (pode cair em pago).
+- **Funções → Security Lab** (só projetos seus):
+  - *Auditar projeto*: ZIP ou link do GitHub (privado precisa de `GITHUB_TOKEN`). O ZIP é aberto no
+    aparelho; procura chaves expostas, configurações perigosas e tabelas sem RLS; checa dependências na
+    base pública OSV; a IA gratuita revisa até 8 arquivos sensíveis. Relatório com gravidade, correção e
+    comparação com a auditoria anterior.
+  - *Pentest (Strix)*: precisa de Docker numa máquina sua. Rode `tools/strix-runner/runner.mjs`
+    (veja `tools/strix-runner/LEIA-ME.md`) com o secret `NEXUS_RUNNER_TOKEN`.
+- **Executor / Smart Routing** passam a respeitar a especialidade *Programação*.
+
 ## Visual novo (v2.1)
 
 - **O chat é o app.** Ao entrar você cai direto no chat (estilo ChatGPT/Claude), com histórico na lateral, "+" para anexar, criar imagem, vídeo, voz, pesquisar na web, criar agente e escolher skills. Botão de regenerar na última resposta.

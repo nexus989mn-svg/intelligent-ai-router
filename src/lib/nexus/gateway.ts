@@ -1,5 +1,6 @@
 // Gateway core: circular queue rotation across providers.
 // Server-only.
+import type { SpecialtyId } from "./ai/specialties";
 import { callProvider, type ChatRequest, type ProviderRow } from "./adapters";
 import type { Database } from "@/integrations/supabase/types";
 
@@ -75,9 +76,15 @@ export type GatewayResult =
       tried: string[];
     };
 
+export interface GatewayOptions {
+  /** especialidade da tarefa: usa o provedor/modelo escolhido em IA → Especialidades */
+  specialty?: SpecialtyId | null;
+}
+
 export async function runGateway(
   admin: any, // SupabaseClient with service role
   req: ChatRequest,
+  opts: GatewayOptions = {},
 ): Promise<GatewayResult> {
   const { data: allProviders, error } = await admin
     .from("providers")
@@ -143,11 +150,28 @@ export async function runGateway(
     ];
   }
 
+  // Especialidades (IA → Especialidades): escolhidos primeiro, o resto da fila depois.
+  let routeModels = new Map<string, string>();
+  if (opts.specialty && isAutoModel(requestedModel)) {
+    try {
+      const { specialtyTargets, orderBySpecialty } = await import("./ai/routes.server");
+      const r = orderBySpecialty(ordered, await specialtyTargets(admin, opts.specialty));
+      ordered = r.ordered;
+      routeModels = r.models;
+    } catch {
+      /* aditivo */
+    }
+  }
+
   let attempts = 0;
   const tried: string[] = [];
 
+  const omniDefault = process.env.NEXUS_AI_DEFAULT_MODEL?.trim();
   for (const p of ordered) {
     if (!isRetryable(p)) continue; // sem crédito recente: pula, mas continua na rotação
+    // OmniRoute só entra com modelo gratuito definido (rota de especialidade ou padrão).
+    if (p.slug === "omniroute" && !routeModels.get(p.slug) && !omniDefault && !p.default_model)
+      continue;
     attempts++;
     tried.push(p.slug);
     const t0 = Date.now();
@@ -157,7 +181,8 @@ export async function runGateway(
       default_model: p.default_model,
       secret_name: p.secret_name,
     };
-    const upstreamReq = providerRequest(req, p);
+    const routed = routeModels.get(p.slug);
+    const upstreamReq = routed ? { ...req, model: routed } : providerRequest(req, p);
     const res = await callProvider(row, upstreamReq);
     const latency = Date.now() - t0;
 
@@ -406,7 +431,11 @@ export function bufferedToSse(result: { text: string; model: string }) {
   });
 }
 
-export async function runGatewayStream(admin: any, req: ChatRequest): Promise<GatewayStreamResult> {
+export async function runGatewayStream(
+  admin: any,
+  req: ChatRequest,
+  opts: GatewayOptions = {},
+): Promise<GatewayStreamResult> {
   const { openProviderStream, supportsNativeStream } = await import("./adapters");
   const { data: all, error } = await admin
     .from("providers")
@@ -428,9 +457,29 @@ export async function runGatewayStream(admin: any, req: ChatRequest): Promise<Ga
     };
   }
 
+  let streamOrder = providers;
+  let streamModels = new Map<string, string>();
+  if (opts.specialty && isAutoModel(req.model)) {
+    try {
+      const { specialtyTargets, orderBySpecialty } = await import("./ai/routes.server");
+      const r = orderBySpecialty(providers, await specialtyTargets(admin, opts.specialty));
+      streamOrder = r.ordered;
+      streamModels = r.models;
+    } catch {
+      /* aditivo */
+    }
+  }
+
   let attempts = 0;
   const tried: string[] = [];
-  for (const p of providers) {
+  for (const p of streamOrder) {
+    if (
+      p.slug === "omniroute" &&
+      !streamModels.get(p.slug) &&
+      !process.env.NEXUS_AI_DEFAULT_MODEL?.trim() &&
+      !p.default_model
+    )
+      continue;
     attempts++;
     tried.push(p.slug);
     const t0 = Date.now();
@@ -440,7 +489,8 @@ export async function runGatewayStream(admin: any, req: ChatRequest): Promise<Ga
       default_model: p.default_model,
       secret_name: p.secret_name,
     };
-    const upstreamReq = providerRequest(req, p);
+    const streamRouted = streamModels.get(p.slug);
+    const upstreamReq = streamRouted ? { ...req, model: streamRouted } : providerRequest(req, p);
 
     if (!supportsNativeStream(row, upstreamReq)) {
       const res = await callProvider(row, upstreamReq);

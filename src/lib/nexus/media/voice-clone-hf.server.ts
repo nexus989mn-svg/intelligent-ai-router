@@ -8,6 +8,7 @@ import {
   LANG_NAMES_PT,
   REVIEW_MIN_SCORE,
   groqKey,
+  sttModel,
   textSimilarity,
   transcribe,
 } from "./voice-agents.server";
@@ -336,9 +337,10 @@ export async function cloneVoiceViaSpaces(
   // Agente de idioma (Groq, grátis): amostra em outro idioma passa o sotaque para a fala,
   // então o cfg vai a 0 — fica um pouco menos parecido, mas sem sotaque.
   const groq = await groqKey(admin);
+  const whisper = groq ? await sttModel(admin) : undefined;
   if (groq) {
     try {
-      const heard = await transcribe(groq, sampleBytes, sampleMime);
+      const heard = await transcribe(groq, sampleBytes, sampleMime, undefined, whisper);
       if (heard.language && heard.language !== language && cfg > 0) {
         cfg = 0;
         notes.push(
@@ -399,7 +401,7 @@ export async function cloneVoiceViaSpaces(
         const review = async (chunk: string, bytes: Uint8Array, m: string) => {
           if (!groq) return null;
           try {
-            const heard = await transcribe(groq, bytes, m, language);
+            const heard = await transcribe(groq, bytes, m, language, whisper);
             return textSimilarity(chunk, heard.text);
           } catch {
             return null;

@@ -72,3 +72,14 @@ OpenAI function-tool requests retain the original tools, tool_choice and ordered
 - Kit visual: `src/components/nexus/ui-kit.tsx` (StatTile, Panel, Tilt, Meter, Ring, StatusDot). Fundo: `NexusBackdrop` + `NexusCore3D` (three.js lazy; toggle `localStorage["nexus:fx"]`).
 - Mascote: `NexoMascot` (lobo cibernético, estados idle/thinking/working/error).
 - Visão geral: `adminOverview` (admin.functions.ts) + agregação pura `lib/nexus/overview.ts` (testada).
+
+### v3 — IA e Security Lab (somente modelos gratuitos)
+- `src/lib/nexus/ai/`: `specialties.ts` (lista + classificação do chat), `capabilities.ts` (catálogo,
+  `isFreeModel` — regra de só-grátis), `omniroute.ts`, `routes.server.ts` (ordem por especialidade, aditiva),
+  `discovery.server.ts` (/models + testes reais + despertador), `usage.ts`.
+- `runGateway(admin, req, { specialty })` / `runGatewayStream(..., { specialty })`: sem rota = comportamento antigo.
+- Mídia: `routeMedia` usa a especialidade do tipo (image/video/tts/voice_clone) como `forceKey`.
+- Security Lab: `src/lib/nexus/security-lab/` (scanner puro, IA, regras do Strix), `security-lab.functions.ts`,
+  rota do runner `src/routes/api/public/security/runner.ts`, runner em `tools/strix-runner/`.
+- SQL: `supabase/migrations/20261216210000_nexus_ai_center_security_lab.sql`.
+- NUNCA adicionar provedor/modelo pago ao gateway: o dono quer só gratuitos.

@@ -428,11 +428,21 @@ export const chatSend = createServerFn({ method: "POST" })
       : { role: "user", content: userText };
 
     const { runGateway } = await import("./gateway");
-    let result = await runGateway(db, {
-      messages: [{ role: "system", content: system }, ...past, current],
-      temperature: 0.6,
-      max_tokens: 4096,
+    const { specialtyForChat } = await import("./ai/specialties");
+    const specialty = specialtyForChat({
+      message: userText,
+      hasImage: imageAttachments.length > 0,
+      tool,
     });
+    let result = await runGateway(
+      db,
+      {
+        messages: [{ role: "system", content: system }, ...past, current],
+        temperature: 0.6,
+        max_tokens: 4096,
+      },
+      { specialty },
+    );
     // Imagem recusada por todos (provedores só de texto): tenta de novo descrevendo o anexo.
     if (!result.ok && imageAttachments.length) {
       result = await runGateway(db, {

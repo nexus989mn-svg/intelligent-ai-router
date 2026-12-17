@@ -4,6 +4,8 @@ import {
   BarChart3,
   Bot,
   BookOpenCheck,
+  BrainCircuit,
+  Bug,
   FileText,
   Image as ImageIcon,
   KeyRound,
@@ -42,6 +44,8 @@ export type SectionId =
   | "agents"
   | "skills"
   | "security"
+  | "ai_center"
+  | "security_lab"
   | "system";
 
 export interface FunctionItem {
@@ -87,6 +91,13 @@ export const FUNCTIONS: FunctionItem[] = [
     icon: BookOpenCheck,
     group: "Inteligência",
     hint: "Superpoderes da Nexus",
+  },
+  {
+    id: "ai_center",
+    label: "Modelos e especialidades",
+    icon: BrainCircuit,
+    group: "Gateway IA",
+    hint: "OmniRoute, catálogo e quem faz cada tarefa",
   },
   {
     id: "providers",
@@ -167,6 +178,13 @@ export const FUNCTIONS: FunctionItem[] = [
     icon: ShieldCheck,
     group: "Sistema",
     hint: "2FA, convites e registro",
+  },
+  {
+    id: "security_lab",
+    label: "Security Lab",
+    icon: Bug,
+    group: "Sistema",
+    hint: "Auditoria e pentest dos seus projetos",
   },
   {
     id: "system",

@@ -233,30 +233,31 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
   // Clonagem gratuita pelos Spaces do Hugging Face (Chatterbox/F5) — usada quando os
   // modelos de clone da fila não estão disponíveis ou falharam.
   let spacesError = "";
-  const trySpacesClone = async (): Promise<MediaRunResult | null> => {
+  type CloneOut =
+    | { ok: true; bytes: Uint8Array; mime: string; model: string; notes?: string[] }
+    | { ok: false; error: string };
+  // Clonagem fora da fila (Spaces gratuitos do Hugging Face): mesma gravação e registro.
+  const tryExternalClone = async (
+    provider: string,
+    label: string,
+    run: (sampleUrl: string, text: string) => Promise<CloneOut>,
+  ): Promise<MediaRunResult | null> => {
     if (input.kind !== "voice_clone" || !input.sampleUrl || !input.text) return null;
-    const { cloneVoiceViaSpaces } = await import("./voice-clone-hf.server");
     attempts += 1;
-    tried.push("huggingface|spaces-clone");
+    tried.push(`${provider}|${label}`);
     const t0 = Date.now();
-    const r = await cloneVoiceViaSpaces(admin, {
-      text: input.text,
-      sampleUrl: input.sampleUrl,
-      language: input.language,
-      exaggeration: input.exaggeration,
-      cfg: input.cfg,
-    });
+    const r = await run(input.sampleUrl, input.text);
     await logActivity(admin, {
       queue: "midia",
       caller: input.source ?? null,
-      provider: "huggingface",
-      model: r.ok ? r.model : "spaces-clone",
+      provider,
+      model: r.ok ? r.model : label,
       success: r.ok,
       latencyMs: Date.now() - t0,
       error: r.ok ? null : r.error,
     });
     if (!r.ok) {
-      spacesError = r.error;
+      spacesError = spacesError ? `${spacesError} | ${r.error}` : r.error;
       return null;
     }
     const path = `voice_clone/${new Date().toISOString().slice(0, 10)}/${jobId ?? Date.now()}.${extFor(r.mime, "voice_clone")}`;
@@ -272,7 +273,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
         .update({
           status: "succeeded",
           model: r.model,
-          provider_slug: "huggingface",
+          provider_slug: provider,
           attempts,
           fallbacks: attempts - 1,
           latency_ms: Date.now() - started,
@@ -287,7 +288,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
       kind: input.kind,
       queue,
       model: r.model,
-      provider: "huggingface",
+      provider,
       url,
       mime: r.mime,
       notes: r.notes,
@@ -297,6 +298,18 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
       tried,
     };
   };
+
+  const trySpacesClone = () =>
+    tryExternalClone("huggingface", "spaces-clone", async (sampleUrl, text) => {
+      const { cloneVoiceViaSpaces } = await import("./voice-clone-hf.server");
+      return cloneVoiceViaSpaces(admin, {
+        text,
+        sampleUrl,
+        language: input.language,
+        exaggeration: input.exaggeration,
+        cfg: input.cfg,
+      });
+    });
 
   let state = await loadMediaRotation(admin, queue);
   state = syncMediaRotation(state, queue, new Set(providers.keys())).state;
@@ -342,6 +355,33 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
       const quality = (catalogModel(b.key)?.quality ?? 0) - (catalogModel(a.key)?.quality ?? 0);
       return quality || (catalogModel(b.key)?.speed ?? 0) - (catalogModel(a.key)?.speed ?? 0);
     });
+  }
+
+  // IA → Especialidades: o modelo escolhido para este tipo de mídia vai para a frente da fila.
+  const routeTargetsForKind = input.forceKey
+    ? []
+    : await (async () => {
+        try {
+          const { specialtyTargets } = await import("../ai/routes.server");
+          return await specialtyTargets(admin, input.kind);
+        } catch {
+          return [];
+        }
+      })();
+  if (routeTargetsForKind.length) {
+    const front: typeof candidates = [];
+    for (const t of routeTargetsForKind) {
+      if (input.kind === "voice_clone" && t.provider_slug === "huggingface") {
+        const viaSpaces = await trySpacesClone();
+        if (viaSpaces) return viaSpaces;
+        continue;
+      }
+      const entry = state.entries[keyOf(t.provider_slug, t.model_id)];
+      if (entry && providers.has(entry.provider) && !front.some((c) => c.key === entry.key))
+        front.push(entry);
+    }
+    if (front.length)
+      candidates = [...front, ...candidates.filter((c) => !front.some((f) => f.key === c.key))];
   }
 
   // Clonagem sem modelo disponível: em vez de falhar o fluxo do n8n, fala o

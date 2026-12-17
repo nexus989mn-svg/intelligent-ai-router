@@ -69,11 +69,12 @@ export async function transcribe(
   bytes: Uint8Array,
   mime: string,
   language?: string,
+  model: string = WHISPER_MODEL,
 ): Promise<{ text: string; language: string | null }> {
   const fd = new FormData();
   const ext = mime.includes("wav") ? "wav" : mime.includes("mpeg") ? "mp3" : "audio";
   fd.append("file", new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime }), `voz.${ext}`);
-  fd.append("model", WHISPER_MODEL);
+  fd.append("model", model);
   fd.append("response_format", "verbose_json");
   fd.append("temperature", "0");
   if (language) fd.append("language", language);
@@ -115,3 +116,14 @@ export function textSimilarity(expected: string, heard: string): number {
 
 /** Abaixo disso a parte é considerada embolada e é refeita uma vez. */
 export const REVIEW_MIN_SCORE = 0.75;
+
+/** Modelo de transcrição: o escolhido em IA → Especialidades → Transcrição (se for do Groq). */
+export async function sttModel(admin: any): Promise<string> {
+  try {
+    const { specialtyTargets } = await import("../ai/routes.server");
+    const t = (await specialtyTargets(admin, "stt")).find((x) => x.provider_slug === "groq");
+    return t?.model_id || WHISPER_MODEL;
+  } catch {
+    return WHISPER_MODEL;
+  }
+}

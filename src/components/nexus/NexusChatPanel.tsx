@@ -50,6 +50,7 @@ import {
 } from "@/lib/nexus/chat.functions";
 import { agentsList } from "@/lib/nexus/agents.functions";
 import { publicGetStatus } from "@/lib/nexus/public.functions";
+import { aiWakeOmniRoute } from "@/lib/nexus/ai.functions";
 
 type Tool = "chat" | "image" | "voice" | "video" | "web" | "agent";
 type Attachment = { kind: "image" | "text"; name: string; data: string };
@@ -125,6 +126,20 @@ export function NexusChatPanel() {
   const listSkills = useServerFn(skillsList);
   const listAgents = useServerFn(agentsList);
   const getStatus = useServerFn(publicGetStatus);
+  // Despertador do OmniRoute: ao abrir o chat, manda um sinal (só lista modelos, não gasta
+  // nada) para o container acordar enquanto você digita. No máximo a cada 10 minutos.
+  const wakeOmni = useServerFn(aiWakeOmniRoute);
+  useEffect(() => {
+    try {
+      const k = "nexus:omni-wake";
+      const last = Number(sessionStorage.getItem(k) || 0);
+      if (Date.now() - last < 10 * 60_000) return;
+      sessionStorage.setItem(k, String(Date.now()));
+    } catch {
+      /* sem sessionStorage: manda mesmo assim */
+    }
+    wakeOmni().catch(() => {});
+  }, [wakeOmni]);
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
