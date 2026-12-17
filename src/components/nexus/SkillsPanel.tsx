@@ -12,6 +12,7 @@ import {
   skillsToggle,
 } from "@/lib/nexus/chat.functions";
 import { skillsImportUrl, skillsWebSearch, skillsWriteAI } from "@/lib/nexus/agents.functions";
+import { SkillBindingEditor, useSkillBindings } from "./SkillBindingEditor";
 import { Globe, Link2, Loader2, Sparkles } from "lucide-react";
 
 type Skill = {
@@ -82,6 +83,8 @@ export function SkillsPanel() {
   const preview = useServerFn(skillsPreview);
   const q = useQuery({ queryKey: ["nexus-skills"], queryFn: () => list() });
   const [editing, setEditing] = useState<Skill | null>(null);
+  const [binding, setBinding] = useState<Skill | null>(null);
+  const bindings = useSkillBindings();
   const [filter, setFilter] = useState("");
   const [probe, setProbe] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -122,8 +125,7 @@ export function SkillsPanel() {
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
               Cada skill é um pacote de instruções. A Nexus escolhe até 2 por pedido, pelos
-              gatilhos. Skills só acrescentam conhecimento — nada do que ela já faz é removido. Ela
-              continua usando modelos gratuitos, então o raciocínio tem o limite desses modelos.
+              gatilhos. Skills só acrescentam conhecimento — nada do que ela já faz é removido.
             </p>
           </div>
           <div className="flex gap-2">
@@ -257,7 +259,32 @@ export function SkillsPanel() {
                     </span>
                   ))}
                 </div>
+                {(() => {
+                  const b = bindings.map.get(s.slug);
+                  if (!b) return null;
+                  return (
+                    <p className="mt-2 text-[10.5px] text-muted-foreground">
+                      {b.model_id ? (
+                        <>
+                          Modelo:{" "}
+                          <span className="text-primary">
+                            {b.provider_slug} · {b.model_id}
+                          </span>
+                        </>
+                      ) : b.specialty ? (
+                        <>Especialidade: {b.specialty}</>
+                      ) : null}
+                      {b.tools?.length ? ` · ferramentas: ${b.tools.join(", ")}` : ""}
+                    </p>
+                  );
+                })()}
                 <div className="mt-auto flex justify-end gap-1 pt-3">
+                  <button
+                    onClick={() => setBinding(s)}
+                    className="mr-auto rounded-md border border-white/10 px-2 py-1 text-[11px] text-muted-foreground hover:bg-white/5 hover:text-foreground"
+                  >
+                    Modelo e ferramentas
+                  </button>
                   <button
                     onClick={() => setEditing(s)}
                     aria-label={`Editar ${s.name}`}
@@ -288,6 +315,14 @@ export function SkillsPanel() {
           <code>x-nexus-skills: auto</code>). Só skills marcadas com "API" entram.
         </p>
       </div>
+
+      {binding ? (
+        <SkillBindingEditor
+          skill={binding}
+          current={bindings.map.get(binding.slug) ?? null}
+          onClose={() => setBinding(null)}
+        />
+      ) : null}
 
       {editing ? (
         <SkillEditor

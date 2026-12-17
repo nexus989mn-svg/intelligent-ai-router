@@ -155,8 +155,8 @@ function RunTab() {
           {m.isPending ? "Na Project Queue…" : "Executar na Project Queue"}
         </button>
         <p className="mt-2 text-[11px] text-muted-foreground">
-          O Smart Routing classifica a tarefa e escolhe automaticamente o melhor modelo gratuito
-          disponível. Fila exclusiva — não interfere na fila principal.
+          O Smart Routing classifica a tarefa e escolhe automaticamente o melhor modelo disponível.
+          Fila exclusiva — não interfere na fila principal.
         </p>
       </Card>
 
@@ -399,11 +399,11 @@ function ModelsTab() {
         )}
       </Card>
 
-      <Card title="Modelos gratuitos disponíveis" icon={Brain}>
+      <Card title="Modelos disponíveis" icon={Brain}>
         {!data && <p className="text-[12px] text-muted-foreground">Carregando…</p>}
         {data && data.models.length === 0 && (
           <p className="text-[12px] text-muted-foreground">
-            Nenhum provedor cadastrado com chave ativa expõe modelos gratuitos.
+            Nenhum provedor cadastrado com chave ativa expõe modelos.
           </p>
         )}
         <div className="flex flex-col gap-1.5">
@@ -471,9 +471,7 @@ function BoltTab() {
           <li>
             Selecione o modelo <span className="font-mono">nexus-code</span>.
           </li>
-          <li>
-            Toda chamada entra na Project Queue e escolhe automaticamente o melhor modelo gratuito.
-          </li>
+          <li>Toda chamada entra na Project Queue e escolhe automaticamente o melhor modelo.</li>
         </ol>
       </Card>
     </div>
@@ -608,17 +606,14 @@ function RotationTab() {
 
   return (
     <div className="flex flex-col gap-4">
-      <Card title="Rotação circular de modelos gratuitos" icon={RefreshCw}>
+      <Card title="Rotação circular de modelos" icon={RefreshCw}>
         <div className="grid grid-cols-3 gap-2">
           <Stat label="Na fila" value={data?.total ?? 0} />
           <Stat label="Disponíveis" value={data?.available ?? 0} />
           <Stat label="Em espera" value={data?.cooling ?? 0} />
         </div>
         <div className="mt-2 grid grid-cols-1 gap-2">
-          <Stat
-            label="Ativo agora"
-            value={(queue.find((q) => q.active)?.model as string) ?? "—"}
-          />
+          <Stat label="Ativo agora" value={(queue.find((q) => q.active)?.model as string) ?? "—"} />
         </div>
         <div className="mt-3 flex gap-2">
           <button
@@ -644,16 +639,16 @@ function RotationTab() {
           </button>
         </div>
         <p className="mt-2 text-[11px] text-muted-foreground">
-          Quando um modelo atinge o limite gratuito, o Transition Validator protege a troca, o
-          modelo vai para o fim da fila e o próximo assume automaticamente — de forma transparente
-          para o usuário.
+          Quando um modelo atinge o limite, o Transition Validator protege a troca, o modelo vai
+          para o fim da fila e o próximo assume automaticamente — de forma transparente para o
+          usuário.
         </p>
       </Card>
 
       <Card title="Ordem atual da fila" icon={ListChecks}>
         {queue.length === 0 ? (
           <p className="text-[12px] text-muted-foreground">
-            Fila vazia. Toque em “Atualizar fila” para carregar os modelos gratuitos disponíveis.
+            Fila vazia. Toque em “Atualizar fila” para carregar os modelos disponíveis.
           </p>
         ) : (
           <ul className="flex flex-col gap-1.5">

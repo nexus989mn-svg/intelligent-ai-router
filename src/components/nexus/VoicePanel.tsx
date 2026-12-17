@@ -215,9 +215,7 @@ export function VoicePanel() {
       });
     },
     onSuccess: () => {
-      toast.success(
-        provider === "free" ? "Voz cadastrada na fila gratuita" : `Voz clonada no ${provider}`,
-      );
+      toast.success(provider === "free" ? "Voz cadastrada na fila" : `Voz clonada no ${provider}`);
       setName("");
       setDesc("");
       setRecorded(null);
@@ -291,7 +289,7 @@ export function VoicePanel() {
       {(tab === "tts" || tab === "clone") && (
         <>
           <Card
-            title={tab === "tts" ? "Texto → voz (modelos gratuitos)" : "Falar com voz clonada"}
+            title={tab === "tts" ? "Texto → voz" : "Falar com voz clonada"}
             icon={tab === "tts" ? Volume2 : Mic}
           >
             <textarea
@@ -402,8 +400,8 @@ export function VoicePanel() {
             )}
             {tab === "tts" && (
               <p className="mt-2 text-[11px] text-muted-foreground">
-                Sem voz clonada a Nexus usa a fila circular de modelos gratuitos (Gemini TTS,
-                MeloTTS, Kokoro, Google TTS sem chave). Com voz clonada, fala com a sua voz.
+                Sem voz clonada a Nexus usa a fila circular de modelos (Gemini TTS, MeloTTS, Kokoro,
+                Google TTS sem chave). Com voz clonada, fala com a sua voz.
               </p>
             )}
             <button
@@ -487,7 +485,7 @@ export function VoicePanel() {
                       onChange={(e) => setProvider(e.target.value as any)}
                       className="rounded-md border border-border bg-background px-2 py-1"
                     >
-                      <option value="free">Gratuito (XTTS / Chatterbox — recomendado)</option>
+                      <option value="free">Nexus (XTTS / Chatterbox — recomendado)</option>
                       <option value="elevenlabs">
                         ElevenLabs {bridge.data?.elevenlabs ? "" : "(opcional — chave ausente)"}
                       </option>
@@ -498,10 +496,10 @@ export function VoicePanel() {
                   </label>
                   {provider === "free" && (
                     <p className="text-[11px] text-muted-foreground">
-                      A clonagem gratuita usa <strong>XTTS v2</strong> e <strong>Chatterbox</strong>{" "}
-                      da fila de voz e, se eles estiverem indisponíveis, os Spaces gratuitos do
-                      Hugging Face (Chatterbox Multilingual e F5-TTS). Nunca troca por uma voz
-                      genérica sem avisar.
+                      A clonagem usa <strong>XTTS v2</strong> e <strong>Chatterbox</strong> da fila
+                      de voz e, se eles estiverem indisponíveis, os Spaces do Hugging Face
+                      (Chatterbox Multilingual e F5-TTS). Nunca troca por uma voz genérica sem
+                      avisar.
                     </p>
                   )}
 
@@ -828,7 +826,7 @@ POST /api/public/v1/audio/speech
       )}
 
       {tab === "tutorial" && (
-        <Card title="Como clonar uma voz (gratuito)" icon={BookOpen}>
+        <Card title="Como clonar uma voz" icon={BookOpen}>
           <ol className="flex flex-col gap-2 text-xs text-muted-foreground">
             <li>
               <strong className="text-foreground">1. Grave a amostra.</strong> 6 a 30 segundos de
@@ -841,7 +839,7 @@ POST /api/public/v1/audio/speech
             <li>
               <strong className="text-foreground">3. Fale com ela.</strong> Ainda na aba “Clonar
               voz”, escolha a voz cadastrada, escreva o texto e gere. O motor XTTS v2 / Chatterbox
-              faz a clonagem zero-shot (equivalente gratuito ao clone do ElevenLabs).
+              faz a clonagem zero-shot.
             </li>
             <li>
               <strong className="text-foreground">4. Rotação automática.</strong> Se um modelo

@@ -146,8 +146,8 @@ function SpecialtiesTab({ o }: { o: Overview }) {
   return (
     <div className="space-y-3">
       <p className="text-xs text-muted-foreground">
-        Escolha quem faz cada tarefa. Só aparecem <b>modelos gratuitos</b>. Sem escolha, a Nexus usa
-        a fila normal, como sempre. Se o escolhido falhar, tenta as alternativas e depois a fila.
+        Escolha quem faz cada tarefa. Sem escolha, a Nexus usa a fila normal, como sempre. Se o
+        escolhido falhar, tenta as alternativas e depois a fila.
       </p>
       <div className="grid gap-3 lg:grid-cols-2">
         {o.specialties.map((s) => (
@@ -178,11 +178,30 @@ function SpecialtyCard({
   const qc = useQueryClient();
   const save = useServerFn(aiSaveRoute);
   const options = useMemo(() => {
-    if (s.source === "midia")
-      return media
+    if (s.source === "midia") {
+      const fixed = media
         .filter((m) => m.kind === s.id)
         .map((m) => ({ value: `${m.provider_slug}|${m.model_id}`, label: m.label, tested: false }));
+      // Imagem e narração também podem vir de modelos gratuitos do OmniRoute.
+      const omni =
+        s.id === "image" || s.id === "tts"
+          ? catalog
+              .filter(
+                (m) =>
+                  m.provider_slug === "omniroute" &&
+                  m.caps?.[s.needs] &&
+                  isFreeModel(m.provider_slug, m.model_id, m.free),
+              )
+              .map((m) => ({
+                value: `omniroute|${m.model_id}`,
+                label: `OmniRoute · ${m.model_id}`,
+                tested: false,
+              }))
+          : [];
+      return [...fixed, ...omni];
+    }
     return catalog
+      .filter((m) => s.id !== "stt" || ["groq", "omniroute"].includes(m.provider_slug))
       .filter((m) => m.caps?.[s.needs] && isFreeModel(m.provider_slug, m.model_id, m.free))
       .sort((a, b) => {
         const rank = (x: any) =>
@@ -247,8 +266,8 @@ function SpecialtyCard({
       {options.length === 0 ? (
         <p className="mt-3 text-[11px] text-muted-foreground">
           {s.source === "texto"
-            ? "Nenhum modelo gratuito com essa capacidade no catálogo. Atualize os modelos na aba Modelos."
-            : "Nenhum modelo gratuito desse tipo na fila de mídia."}
+            ? "Nenhum modelo com essa capacidade no catálogo. Atualize os modelos na aba Modelos."
+            : "Nenhum modelo desse tipo na fila de mídia."}
         </p>
       ) : (
         <div className="mt-3 grid gap-2">
@@ -350,7 +369,7 @@ function ModelsTab({ o }: { o: Overview }) {
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatTile icon={Layers} label="No catálogo" value={rows.length} />
-        <StatTile icon={Sparkles} label="Gratuitos" value={freeCount} tone="ok" />
+        <StatTile icon={Sparkles} label="Liberados" value={freeCount} tone="ok" />
         <StatTile
           icon={CheckCircle2}
           label="Com teste"
@@ -448,7 +467,7 @@ function ModelsTab({ o }: { o: Overview }) {
                   <span
                     className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${free ? "bg-[oklch(0.74_0.17_150/0.12)] text-[oklch(0.8_0.16_150)]" : "bg-destructive/10 text-destructive"}`}
                   >
-                    {free ? "grátis" : "pago"}
+                    {free ? "liberado" : "bloqueado"}
                   </span>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1">
@@ -549,8 +568,8 @@ function ProvidersTab({ o }: { o: Overview }) {
                   : p.slug === "omniroute"
                     ? "só modelos free"
                     : free
-                      ? "gratuito"
-                      : "crédito inicial / pago"}
+                      ? "liberado"
+                      : "bloqueado"}
               </dd>
               <dt className="text-muted-foreground">Status</dt>
               <dd>{p.enabled ? p.status : "desligado"}</dd>
@@ -625,7 +644,7 @@ function OmniTab({ o }: { o: Overview }) {
       label: "NEXUS_AI_DEFAULT_MODEL (opcional)",
       hint:
         omni.defaultModel ||
-        "um modelo grátis, ex.: auto/coding:free. Sem ele, o OmniRoute só é usado pelas especialidades.",
+        "ex.: auto/coding:free. Sem ele, o OmniRoute só é usado pelas especialidades.",
     },
     {
       ok: Boolean(row?.enabled),
@@ -689,11 +708,10 @@ function OmniTab({ o }: { o: Overview }) {
             nada).
           </li>
           <li>
-            <b>Só modelos gratuitos</b>: no OmniRoute valem os marcados como free (ex.:{" "}
-            <code>auto/coding:free</code>). O "auto" puro não é usado, porque pode cair em modelo
-            pago.
+            No OmniRoute valem os modelos marcados como free (ex.: <code>auto/coding:free</code>). O
+            "auto" puro não é usado.
           </li>
-          <li>Os planos grátis são dos provedores conectados nele, cada um com seus limites.</li>
+          <li>Cada provedor conectado nele tem seus próprios limites.</li>
         </ul>
       </Panel>
     </div>

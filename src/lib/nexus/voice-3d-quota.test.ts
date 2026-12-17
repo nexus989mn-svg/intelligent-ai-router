@@ -38,7 +38,7 @@ describe("cota ZeroGPU", () => {
     expect(formatWait(7 * 3600 + 32 * 60 + 21)).toBe("7h32");
   });
   it("gera aviso em português", () => {
-    expect(hfQuotaMessage(msg)).toMatch(/Cota de GPU grátis.*cerca de 7h32/);
+    expect(hfQuotaMessage(msg)).toMatch(/Cota de GPU do Hugging Face.*cerca de 7h32/);
     expect(hfQuotaMessage("You have exceeded your ZeroGPU runs limit.")).toMatch(/renovar/);
     expect(hfQuotaMessage("endpoint de clonagem não encontrado")).toBeNull();
   });

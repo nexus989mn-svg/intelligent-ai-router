@@ -310,8 +310,7 @@ export async function runSmartRouting(
       return [{ ...c, model }];
     });
   }
-  if (candidates.length === 0)
-    return fail("Nenhum modelo gratuito disponível nos provedores cadastrados");
+  if (candidates.length === 0) return fail("Nenhum modelo disponível nos provedores cadastrados");
 
   // Fila circular (Project Queue): sincroniza e ordena os modelos gratuitos disponíveis.
   let rotation = await loadRotation(admin);
@@ -463,18 +462,16 @@ export async function runSmartRouting(
           finished_at: new Date().toISOString(),
         })
         .eq("id", jobId);
-      await admin
-        .from("request_logs")
-        .insert({
-          queue: "project-queue",
-          caller: input.source ?? "api",
-          provider_slug: c.provider,
-          model: c.model,
-          success: true,
-          status: "ok",
-          latency_ms: latency,
-          est_tokens: res.estTokens,
-        });
+      await admin.from("request_logs").insert({
+        queue: "project-queue",
+        caller: input.source ?? "api",
+        provider_slug: c.provider,
+        model: c.model,
+        success: true,
+        status: "ok",
+        latency_ms: latency,
+        est_tokens: res.estTokens,
+      });
       return {
         ok: true,
         jobId,

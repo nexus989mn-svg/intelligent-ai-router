@@ -38,8 +38,14 @@ async function withTimeout<T>(p: Promise<T>, ms = TIMEOUT): Promise<T> {
 // Some providers are entirely free tier (Groq, Cerebras, Gemini free tier,
 // SambaNova, Cohere trial, GitHub Models, Cloudflare workers AI free quota).
 const FREE_PROVIDERS = new Set([
-  "groq", "cerebras", "gemini", "sambanova", "cohere",
-  "github", "cloudflare", "mistral",
+  "groq",
+  "cerebras",
+  "gemini",
+  "sambanova",
+  "cohere",
+  "github",
+  "cloudflare",
+  "mistral",
 ]);
 
 function isFreeModel(slug: string, modelId: string, pricing?: any): boolean {
@@ -59,10 +65,30 @@ function isFreeModel(slug: string, modelId: string, pricing?: any): boolean {
 // Exclude non-chat models
 function isChatModel(id: string): boolean {
   const s = id.toLowerCase();
-  const bad = ["embed", "embedding", "whisper", "tts", "audio", "speech",
-    "image", "vision-only", "stable-diffusion", "sdxl", "flux", "dall",
-    "rerank", "guard", "moderation", "moderat", "safety",
-    "bge-", "/bge", "/m2-", "code-search", "ada-002"];
+  const bad = [
+    "embed",
+    "embedding",
+    "whisper",
+    "tts",
+    "audio",
+    "speech",
+    "image",
+    "vision-only",
+    "stable-diffusion",
+    "sdxl",
+    "flux",
+    "dall",
+    "rerank",
+    "guard",
+    "moderation",
+    "moderat",
+    "safety",
+    "bge-",
+    "/bge",
+    "/m2-",
+    "code-search",
+    "ada-002",
+  ];
   return !bad.some((b) => s.includes(b));
 }
 
@@ -73,62 +99,133 @@ function scoreModel(id: string): { score: number; reason: string } {
   const reasons: string[] = [];
 
   // Family bonuses (newer / stronger models)
-  if (s.includes("llama-3.3") || s.includes("llama3.3") || s.includes("llama-3-3")) { score += 50; reasons.push("Llama 3.3"); }
-  else if (s.includes("llama-3.1") || s.includes("llama3.1") || s.includes("llama-3-1")) { score += 40; reasons.push("Llama 3.1"); }
-  else if (s.includes("llama-3") || s.includes("llama3")) { score += 30; reasons.push("Llama 3"); }
-  if (s.includes("gemini-2.5") || s.includes("gemini-2-5")) { score += 55; reasons.push("Gemini 2.5"); }
-  else if (s.includes("gemini-2.0") || s.includes("gemini-2-0")) { score += 45; reasons.push("Gemini 2.0"); }
-  else if (s.includes("gemini-1.5") || s.includes("gemini-1-5")) { score += 35; reasons.push("Gemini 1.5"); }
-  if (s.includes("mistral-large") || s.includes("mixtral-8x22")) { score += 45; reasons.push("Mistral Large"); }
-  else if (s.includes("mixtral")) { score += 35; reasons.push("Mixtral"); }
-  else if (s.includes("mistral-small")) { score += 30; reasons.push("Mistral Small"); }
-  if (s.includes("command-r-plus")) { score += 45; reasons.push("Command R+"); }
-  else if (s.includes("command-r")) { score += 35; reasons.push("Command R"); }
-  if (s.includes("qwen2.5") || s.includes("qwen-2.5")) { score += 40; reasons.push("Qwen 2.5"); }
-  else if (s.includes("qwen")) { score += 25; reasons.push("Qwen"); }
-  if (s.includes("deepseek-v3") || s.includes("deepseek-r1")) { score += 50; reasons.push("DeepSeek V3/R1"); }
-  else if (s.includes("deepseek")) { score += 30; reasons.push("DeepSeek"); }
-  if (s.includes("gpt-4o")) { score += 50; reasons.push("GPT-4o"); }
-  if (s.includes("flash")) { score += 8; reasons.push("flash"); }
+  if (s.includes("llama-3.3") || s.includes("llama3.3") || s.includes("llama-3-3")) {
+    score += 50;
+    reasons.push("Llama 3.3");
+  } else if (s.includes("llama-3.1") || s.includes("llama3.1") || s.includes("llama-3-1")) {
+    score += 40;
+    reasons.push("Llama 3.1");
+  } else if (s.includes("llama-3") || s.includes("llama3")) {
+    score += 30;
+    reasons.push("Llama 3");
+  }
+  if (s.includes("gemini-2.5") || s.includes("gemini-2-5")) {
+    score += 55;
+    reasons.push("Gemini 2.5");
+  } else if (s.includes("gemini-2.0") || s.includes("gemini-2-0")) {
+    score += 45;
+    reasons.push("Gemini 2.0");
+  } else if (s.includes("gemini-1.5") || s.includes("gemini-1-5")) {
+    score += 35;
+    reasons.push("Gemini 1.5");
+  }
+  if (s.includes("mistral-large") || s.includes("mixtral-8x22")) {
+    score += 45;
+    reasons.push("Mistral Large");
+  } else if (s.includes("mixtral")) {
+    score += 35;
+    reasons.push("Mixtral");
+  } else if (s.includes("mistral-small")) {
+    score += 30;
+    reasons.push("Mistral Small");
+  }
+  if (s.includes("command-r-plus")) {
+    score += 45;
+    reasons.push("Command R+");
+  } else if (s.includes("command-r")) {
+    score += 35;
+    reasons.push("Command R");
+  }
+  if (s.includes("qwen2.5") || s.includes("qwen-2.5")) {
+    score += 40;
+    reasons.push("Qwen 2.5");
+  } else if (s.includes("qwen")) {
+    score += 25;
+    reasons.push("Qwen");
+  }
+  if (s.includes("deepseek-v3") || s.includes("deepseek-r1")) {
+    score += 50;
+    reasons.push("DeepSeek V3/R1");
+  } else if (s.includes("deepseek")) {
+    score += 30;
+    reasons.push("DeepSeek");
+  }
+  if (s.includes("gpt-4o")) {
+    score += 50;
+    reasons.push("GPT-4o");
+  }
+  if (s.includes("flash")) {
+    score += 8;
+    reasons.push("flash");
+  }
 
   // Param size sweet spot
   const sizeMatch = s.match(/(\d+)x?(\d*)b/);
   if (sizeMatch) {
     const n = parseInt(sizeMatch[1], 10);
-    if (n >= 70) { score += 30; reasons.push(`${n}B`); }
-    else if (n >= 30) { score += 25; reasons.push(`${n}B`); }
-    else if (n >= 13) { score += 18; reasons.push(`${n}B`); }
-    else if (n >= 7) { score += 12; reasons.push(`${n}B`); }
-    else if (n >= 3) { score += 6; reasons.push(`${n}B`); }
+    if (n >= 70) {
+      score += 30;
+      reasons.push(`${n}B`);
+    } else if (n >= 30) {
+      score += 25;
+      reasons.push(`${n}B`);
+    } else if (n >= 13) {
+      score += 18;
+      reasons.push(`${n}B`);
+    } else if (n >= 7) {
+      score += 12;
+      reasons.push(`${n}B`);
+    } else if (n >= 3) {
+      score += 6;
+      reasons.push(`${n}B`);
+    }
   }
 
   // Instruct/chat preferred
-  if (s.includes("instruct") || s.includes("chat") || s.includes("-it")) { score += 8; reasons.push("instruct"); }
+  if (s.includes("instruct") || s.includes("chat") || s.includes("-it")) {
+    score += 8;
+    reasons.push("instruct");
+  }
 
   // Penalize previews/experimental slightly (favor stable)
-  if (s.includes("preview") || s.includes("experiment")) { score -= 4; }
-  if (s.includes("nano") || s.includes("tiny")) { score -= 6; }
-  if (s.includes("guard") || s.includes("safety")) { score -= 100; }
+  if (s.includes("preview") || s.includes("experiment")) {
+    score -= 4;
+  }
+  if (s.includes("nano") || s.includes("tiny")) {
+    score -= 6;
+  }
+  if (s.includes("guard") || s.includes("safety")) {
+    score -= 100;
+  }
 
   return { score, reason: reasons.join(" + ") || "fallback" };
 }
 
 // --- Discovery ---
-async function fetchJson(url: string, init?: RequestInit): Promise<{ status: number; body: any; text: string }> {
+async function fetchJson(
+  url: string,
+  init?: RequestInit,
+): Promise<{ status: number; body: any; text: string }> {
   const res = await withTimeout(fetch(url, init));
   const text = await res.text();
-  try { return { status: res.status, body: JSON.parse(text), text }; }
-  catch { return { status: res.status, body: null, text }; }
+  try {
+    return { status: res.status, body: JSON.parse(text), text };
+  } catch {
+    return { status: res.status, body: null, text };
+  }
 }
 
-async function discoverModels(p: ProviderRow): Promise<{ ok: boolean; status: number; models: DiscoveredModel[]; error?: string }> {
+async function discoverModels(
+  p: ProviderRow,
+): Promise<{ ok: boolean; status: number; models: DiscoveredModel[]; error?: string }> {
   const key = getProviderSecret(p.secret_name);
   if (!key) return { ok: false, status: 0, models: [], error: `Missing secret ${p.secret_name}` };
 
   try {
     if (p.slug === "gemini") {
       const r = await fetchJson(`${p.base_url}/models?key=${key}`);
-      if (r.status !== 200) return { ok: false, status: r.status, models: [], error: r.text.slice(0, 300) };
+      if (r.status !== 200)
+        return { ok: false, status: r.status, models: [], error: r.text.slice(0, 300) };
       const list = (r.body?.models ?? []) as any[];
       const out: DiscoveredModel[] = [];
       for (const m of list) {
@@ -145,12 +242,14 @@ async function discoverModels(p: ProviderRow): Promise<{ ok: boolean; status: nu
 
     if (p.slug === "cloudflare") {
       const accountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-      if (!accountId) return { ok: false, status: 0, models: [], error: "CLOUDFLARE_ACCOUNT_ID not set" };
+      if (!accountId)
+        return { ok: false, status: 0, models: [], error: "CLOUDFLARE_ACCOUNT_ID not set" };
       const r = await fetchJson(
         `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/models/search?per_page=200&task=Text Generation`,
         { headers: { Authorization: `Bearer ${key}` } },
       );
-      if (r.status !== 200) return { ok: false, status: r.status, models: [], error: r.text.slice(0, 300) };
+      if (r.status !== 200)
+        return { ok: false, status: r.status, models: [], error: r.text.slice(0, 300) };
       const list = (r.body?.result ?? []) as any[];
       const out: DiscoveredModel[] = [];
       for (const m of list) {
@@ -165,8 +264,14 @@ async function discoverModels(p: ProviderRow): Promise<{ ok: boolean; status: nu
     // GitHub Models (Azure endpoint) doesn't expose /models reliably -> trust default + curated
     if (p.slug === "github") {
       const candidates = [
-        "gpt-4o-mini", "gpt-4o", "Llama-3.3-70B-Instruct", "Llama-3.1-70B-Instruct",
-        "Mistral-large", "Mistral-Nemo", "Phi-3.5-mini-instruct", "Cohere-command-r-plus",
+        "gpt-4o-mini",
+        "gpt-4o",
+        "Llama-3.3-70B-Instruct",
+        "Llama-3.1-70B-Instruct",
+        "Mistral-large",
+        "Mistral-Nemo",
+        "Phi-3.5-mini-instruct",
+        "Cohere-command-r-plus",
       ];
       const out = candidates.map((id) => {
         const sc = scoreModel(id);
@@ -179,8 +284,10 @@ async function discoverModels(p: ProviderRow): Promise<{ ok: boolean; status: nu
     const r = await fetchJson(`${p.base_url}/models`, {
       headers: { Authorization: `Bearer ${key}` },
     });
-    if (r.status === 401 || r.status === 403) return { ok: false, status: r.status, models: [], error: "auth failed" };
-    if (r.status !== 200) return { ok: false, status: r.status, models: [], error: r.text.slice(0, 300) };
+    if (r.status === 401 || r.status === 403)
+      return { ok: false, status: r.status, models: [], error: "auth failed" };
+    if (r.status !== 200)
+      return { ok: false, status: r.status, models: [], error: r.text.slice(0, 300) };
     const list: any[] = r.body?.data ?? r.body?.models ?? r.body ?? [];
     const out: DiscoveredModel[] = [];
     for (const m of list) {
@@ -196,7 +303,10 @@ async function discoverModels(p: ProviderRow): Promise<{ ok: boolean; status: nu
   }
 }
 
-export async function validateProvider(admin: any, p: ProviderRow & { id: string; name: string }): Promise<ValidationResult> {
+export async function validateProvider(
+  admin: any,
+  p: ProviderRow & { id: string; name: string },
+): Promise<ValidationResult> {
   // Deep audit for Novita (Sandbox voucher) and GitHub Models (permissions)
   if (p.slug === "novita" || p.slug === "github") {
     const { auditNovita, auditGithub } = await import("./audit");
@@ -205,10 +315,19 @@ export async function validateProvider(admin: any, p: ProviderRow & { id: string
 
   const result: ValidationResult = {
     provider_slug: p.slug,
-    api_valid: false, models_total: 0, models_free: 0, models_paid: 0,
-    picked_model: null, pick_reason: "", test_ok: false,
-    test_latency_ms: null, test_response: null, test_error: null,
-    final_status: "error", is_limited: false, message: "",
+    api_valid: false,
+    models_total: 0,
+    models_free: 0,
+    models_paid: 0,
+    picked_model: null,
+    pick_reason: "",
+    test_ok: false,
+    test_latency_ms: null,
+    test_response: null,
+    test_error: null,
+    final_status: "error",
+    is_limited: false,
+    message: "",
   };
 
   // Mark testing
@@ -220,16 +339,25 @@ export async function validateProvider(admin: any, p: ProviderRow & { id: string
   if (!disc.ok) {
     result.final_status = disc.status === 401 || disc.status === 403 ? "error" : "error";
     result.message = disc.error || "discovery failed";
-    await admin.from("providers").update({
-      status: "error", enabled: false,
-      last_error: `discovery: ${result.message}`.slice(0, 500),
-      last_error_at: new Date().toISOString(),
-      notes: `0 modelos`,
-    }).eq("id", p.id);
+    await admin
+      .from("providers")
+      .update({
+        status: "error",
+        enabled: false,
+        last_error: `discovery: ${result.message}`.slice(0, 500),
+        last_error_at: new Date().toISOString(),
+        notes: `0 modelos`,
+      })
+      .eq("id", p.id);
     await admin.from("request_logs").insert({
-      provider_id: p.id, provider_slug: p.slug, model: null,
-      status: "validation", http_status: disc.status, success: false,
-      error: `Discovery falhou: ${result.message}`, switch_reason: "discovery_failed",
+      provider_id: p.id,
+      provider_slug: p.slug,
+      model: null,
+      status: "validation",
+      http_status: disc.status,
+      success: false,
+      error: `Discovery falhou: ${result.message}`,
+      switch_reason: "discovery_failed",
     });
     return result;
   }
@@ -247,11 +375,16 @@ export async function validateProvider(admin: any, p: ProviderRow & { id: string
   if (candidates.length === 0) {
     result.message = "Nenhum modelo de chat encontrado";
     result.final_status = "error";
-    await admin.from("providers").update({
-      status: "error", enabled: false,
-      last_error: result.message, last_error_at: new Date().toISOString(),
-      notes: `${models.length} modelos (nenhum chat)`,
-    }).eq("id", p.id);
+    await admin
+      .from("providers")
+      .update({
+        status: "error",
+        enabled: false,
+        last_error: result.message,
+        last_error_at: new Date().toISOString(),
+        notes: `${models.length} modelos (nenhum chat)`,
+      })
+      .eq("id", p.id);
     return result;
   }
 
@@ -272,7 +405,9 @@ export async function validateProvider(admin: any, p: ProviderRow & { id: string
           { role: "system", content: "Você é um endpoint de teste." },
           { role: "user", content: "Teste Nexus IA. Responda apenas: OK" },
         ],
-        max_tokens: 16, temperature: 0, model: cand.id,
+        max_tokens: 16,
+        temperature: 0,
+        model: cand.id,
       },
     );
     const latency = Date.now() - t0;
@@ -282,8 +417,13 @@ export async function validateProvider(admin: any, p: ProviderRow & { id: string
       workedModel = cand;
       responseText = res.text;
       await admin.from("request_logs").insert({
-        provider_id: p.id, provider_slug: p.slug, model: cand.id,
-        latency_ms: latency, status: "validation", http_status: 200, success: true,
+        provider_id: p.id,
+        provider_slug: p.slug,
+        model: cand.id,
+        latency_ms: latency,
+        status: "validation",
+        http_status: 200,
+        success: true,
         switch_reason: `Selecionado: ${cand.reason} (score ${cand.score}, ${cand.free ? "gratuito" : "pago"})`,
       });
       break;
@@ -292,8 +432,13 @@ export async function validateProvider(admin: any, p: ProviderRow & { id: string
     lastErr = res.message;
     lastStatus = res.status;
     await admin.from("request_logs").insert({
-      provider_id: p.id, provider_slug: p.slug, model: cand.id,
-      latency_ms: latency, status: "validation", http_status: res.status, success: false,
+      provider_id: p.id,
+      provider_slug: p.slug,
+      model: cand.id,
+      latency_ms: latency,
+      status: "validation",
+      http_status: res.status,
+      success: false,
       error: `${res.errorCode}: ${res.message}`.slice(0, 500),
       switch_reason: `Fallback: ${cand.id} falhou (${res.errorCode})`,
     });
@@ -310,21 +455,28 @@ export async function validateProvider(admin: any, p: ProviderRow & { id: string
     result.test_response = responseText.slice(0, 200);
     result.picked_model = workedModel.id;
     result.pick_reason = workedModel.reason;
-    result.is_limited = allFree && FREE_PROVIDERS.has(p.slug) === false ? true : (allFree && p.slug === "openrouter");
+    result.is_limited =
+      allFree && FREE_PROVIDERS.has(p.slug) === false ? true : allFree && p.slug === "openrouter";
     result.final_status = "active";
     result.message = `OK • modelo: ${workedModel.id}`;
 
-    await admin.from("providers").update({
-      status: "active", enabled: true,
-      default_model: workedModel.id,
-      last_used_at: new Date().toISOString(),
-      last_error: null, last_error_at: null,
-      notes: `${result.models_total} modelos • ${result.models_free} gratuitos • ativo: ${workedModel.id}${result.is_limited ? " (limitado)" : ""}`,
-    }).eq("id", p.id);
+    await admin
+      .from("providers")
+      .update({
+        status: "active",
+        enabled: true,
+        default_model: workedModel.id,
+        last_used_at: new Date().toISOString(),
+        last_error: null,
+        last_error_at: null,
+        notes: `${result.models_total} modelos • ${result.models_free} gratuitos • ativo: ${workedModel.id}${result.is_limited ? " (limitado)" : ""}`,
+      })
+      .eq("id", p.id);
   } else {
-    const isNoCredit = lastStatus === 402 ||
-      /insufficient|quota|credit|billing|payment required/i.test(lastErr);
-    const isRateLimit = lastStatus === 429 ||
+    const isNoCredit =
+      lastStatus === 402 || /insufficient|quota|credit|billing|payment required/i.test(lastErr);
+    const isRateLimit =
+      lastStatus === 429 ||
       /rate.?limit|temporarily rate|too many requests|retry.?after/i.test(lastErr);
 
     if (isRateLimit) {
@@ -335,29 +487,36 @@ export async function validateProvider(admin: any, p: ProviderRow & { id: string
       result.pick_reason = "rate-limited na validação (mantido na fila)";
       result.test_error = lastErr;
       result.message = `Rate limit transitório — mantido ativo`;
-      await admin.from("providers").update({
-        status: "active", enabled: true,
-        default_model: fallback?.id ?? p.default_model,
-        last_error: `rate_limit (transitório): ${lastErr}`.slice(0, 500),
-        last_error_at: new Date().toISOString(),
-        notes: `${result.models_total} modelos • ${result.models_free} gratuitos • rate-limit transitório`,
-      }).eq("id", p.id);
+      await admin
+        .from("providers")
+        .update({
+          status: "active",
+          enabled: true,
+          default_model: fallback?.id ?? p.default_model,
+          last_error: `rate_limit (transitório): ${lastErr}`.slice(0, 500),
+          last_error_at: new Date().toISOString(),
+          notes: `${result.models_total} modelos • ${result.models_free} gratuitos • rate-limit transitório`,
+        })
+        .eq("id", p.id);
       return result;
     }
 
     result.final_status = isNoCredit ? "no_credit" : "error";
     result.test_error = lastErr;
     result.message = isNoCredit
-      ? `Sem crédito e sem modelo gratuito funcional`
+      ? `Sem crédito e sem modelo liberado funcional`
       : `Falha no teste: ${lastErr.slice(0, 120)}`;
 
-    await admin.from("providers").update({
-      status: result.final_status,
-      enabled: result.final_status === "no_credit",
-      last_error: `test: ${lastErr}`.slice(0, 500),
-      last_error_at: new Date().toISOString(),
-      notes: `${result.models_total} modelos • ${result.models_free} gratuitos • teste falhou`,
-    }).eq("id", p.id);
+    await admin
+      .from("providers")
+      .update({
+        status: result.final_status,
+        enabled: result.final_status === "no_credit",
+        last_error: `test: ${lastErr}`.slice(0, 500),
+        last_error_at: new Date().toISOString(),
+        notes: `${result.models_total} modelos • ${result.models_free} gratuitos • teste falhou`,
+      })
+      .eq("id", p.id);
   }
 
   return result;

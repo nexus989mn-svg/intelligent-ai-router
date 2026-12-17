@@ -1,5 +1,7 @@
 // Aba Agentes: a Nexus cria especialistas para qualquer nicho; aqui você cria, edita e conversa.
 import { useState } from "react";
+import { aiCatalog } from "@/lib/nexus/ai.functions";
+import { isFreeModel } from "@/lib/nexus/ai/capabilities";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -229,6 +231,16 @@ function AgentEditor({
   const [knowledge, setKnowledge] = useState((row.spec.knowledge ?? []).join("\n"));
   const [skills, setSkills] = useState((row.spec.skills ?? []).join(", "));
   const [saving, setSaving] = useState(false);
+  // Modelo fixo do agente: só modelos gratuitos de conversa do catálogo (IA → Modelos).
+  const catalogFn = useServerFn(aiCatalog);
+  const catalog = useQuery({ queryKey: ["ai-catalog"], queryFn: () => catalogFn({ data: {} }) });
+  const modelOptions = ((catalog.data?.rows ?? []) as any[])
+    .filter((m) => m.caps?.chat && isFreeModel(m.provider_slug, m.model_id, m.free))
+    .sort(
+      (x, y) =>
+        x.provider_slug.localeCompare(y.provider_slug) || x.model_id.localeCompare(y.model_id),
+    );
+  const modelValue = a.model ? `${a.model.provider_slug}|${a.model.model_id}` : "";
   const toolsAll = [
     ["web", "Navegar na web"],
     ["image", "Criar imagens"],
@@ -343,6 +355,36 @@ function AgentEditor({
               onChange={(e) => setSkills(e.target.value)}
               className="mt-1 w-full rounded-md bg-input/70 px-3 py-2 font-mono text-xs outline-none"
             />
+          </label>
+          <label className="block">
+            <span className="text-xs text-muted-foreground">Modelo deste agente</span>
+            <select
+              value={modelValue}
+              onChange={(e) => {
+                const v = e.target.value;
+                const i = v.indexOf("|");
+                setA({
+                  ...a,
+                  model: v ? { provider_slug: v.slice(0, i), model_id: v.slice(i + 1) } : null,
+                });
+              }}
+              className="mt-1 w-full rounded-md bg-input/70 px-3 py-2 text-xs outline-none"
+            >
+              <option value="">Automático (especialidades e fila normal)</option>
+              {modelOptions.map((m) => (
+                <option
+                  key={`${m.provider_slug}|${m.model_id}`}
+                  value={`${m.provider_slug}|${m.model_id}`}
+                >
+                  {m.provider_slug} · {m.model_id}
+                  {m.caps?.chat === "teste" ? " ✓" : ""}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-[10.5px] text-muted-foreground">
+              Se o modelo escolhido falhar, a Nexus usa a fila normal. Lista vem de Funções →
+              Modelos e especialidades.
+            </span>
           </label>
           <fieldset>
             <legend className="text-xs text-muted-foreground">Ferramentas</legend>

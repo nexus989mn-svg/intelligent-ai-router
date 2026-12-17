@@ -236,17 +236,17 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
   type CloneOut =
     | { ok: true; bytes: Uint8Array; mime: string; model: string; notes?: string[] }
     | { ok: false; error: string };
-  // Clonagem fora da fila (Spaces gratuitos do Hugging Face): mesma gravação e registro.
-  const tryExternalClone = async (
+  // Geração fora da fila (Spaces gratuitos do Hugging Face, modelos free do OmniRoute):
+  // mesma gravação, registro e resposta da fila normal.
+  const tryExternalMedia = async (
     provider: string,
     label: string,
-    run: (sampleUrl: string, text: string) => Promise<CloneOut>,
+    run: () => Promise<CloneOut>,
   ): Promise<MediaRunResult | null> => {
-    if (input.kind !== "voice_clone" || !input.sampleUrl || !input.text) return null;
     attempts += 1;
     tried.push(`${provider}|${label}`);
     const t0 = Date.now();
-    const r = await run(input.sampleUrl, input.text);
+    const r = await run();
     await logActivity(admin, {
       queue: "midia",
       caller: input.source ?? null,
@@ -260,7 +260,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
       spacesError = spacesError ? `${spacesError} | ${r.error}` : r.error;
       return null;
     }
-    const path = `voice_clone/${new Date().toISOString().slice(0, 10)}/${jobId ?? Date.now()}.${extFor(r.mime, "voice_clone")}`;
+    const path = `${input.kind}/${new Date().toISOString().slice(0, 10)}/${jobId ?? Date.now()}.${extFor(r.mime, input.kind)}`;
     const up = await admin.storage
       .from(BUCKET)
       .upload(path, r.bytes, { contentType: r.mime, upsert: true });
@@ -299,8 +299,11 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
     };
   };
 
-  const trySpacesClone = () =>
-    tryExternalClone("huggingface", "spaces-clone", async (sampleUrl, text) => {
+  const trySpacesClone = async () => {
+    if (input.kind !== "voice_clone" || !input.sampleUrl || !input.text) return null;
+    const sampleUrl = input.sampleUrl;
+    const text = input.text;
+    return tryExternalMedia("huggingface", "spaces-clone", async () => {
       const { cloneVoiceViaSpaces } = await import("./voice-clone-hf.server");
       return cloneVoiceViaSpaces(admin, {
         text,
@@ -310,6 +313,26 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
         cfg: input.cfg,
       });
     });
+  };
+  // Modelo gratuito do OmniRoute escolhido em IA → Especialidades (imagem ou narração).
+  const tryOmniMedia = async (model: string) => {
+    if (input.kind === "image" && input.prompt) {
+      const prompt = input.prompt;
+      const size = `${input.width ?? 1024}x${input.height ?? 1024}`;
+      return tryExternalMedia("omniroute", model, async () => {
+        const { omniImage } = await import("../ai/omni-media.server");
+        return omniImage(model, prompt, size);
+      });
+    }
+    if (input.kind === "tts" && input.text) {
+      const text = input.text;
+      return tryExternalMedia("omniroute", model, async () => {
+        const { omniSpeech } = await import("../ai/omni-media.server");
+        return omniSpeech(model, text, input.voice || "alloy");
+      });
+    }
+    return null;
+  };
 
   let state = await loadMediaRotation(admin, queue);
   state = syncMediaRotation(state, queue, new Set(providers.keys())).state;
@@ -371,6 +394,11 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
   if (routeTargetsForKind.length) {
     const front: typeof candidates = [];
     for (const t of routeTargetsForKind) {
+      if (t.provider_slug === "omniroute") {
+        const viaOmni = await tryOmniMedia(t.model_id);
+        if (viaOmni) return viaOmni;
+        continue;
+      }
       if (input.kind === "voice_clone" && t.provider_slug === "huggingface") {
         const viaSpaces = await trySpacesClone();
         if (viaSpaces) return viaSpaces;
@@ -395,7 +423,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
         hfQuotaMessage(spacesError) ??
           (spacesError
             ? `Não foi possível clonar agora: ${spacesError.slice(0, 220)}`
-            : "Nenhum clonador de voz disponível agora (fila e Spaces gratuitos). Tente em alguns minutos."),
+            : "Nenhum clonador de voz disponível agora (fila e Spaces). Tente em alguns minutos."),
       );
     genericVoice = true;
     const ttsKeyless = MEDIA_MODELS.filter((m) => m.kind === "tts" && providers.has(m.provider))
@@ -405,7 +433,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
   }
 
   if (candidates.length === 0)
-    return await fail(`Nenhum modelo gratuito de ${input.kind} disponível nos provedores ativos`);
+    return await fail(`Nenhum modelo de ${input.kind} disponível nos provedores ativos`);
 
   let lastError = "";
   for (const entry of candidates) {

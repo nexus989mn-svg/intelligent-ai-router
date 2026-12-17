@@ -394,11 +394,29 @@ export const chatSend = createServerFn({ method: "POST" })
       system = buildSkillSystemPrompt(skills);
     }
 
+    // Skills ligadas a modelo/ferramentas (Funções → Skills → Modelo e ferramentas).
+    const { loadSkillBindings } = await import("./ai/skill-bindings.server");
+    const bindings = await loadSkillBindings(
+      db,
+      skills.map((sk) => sk.slug),
+    );
+    const skillWantsWeb = bindings.some((b) => (b.tools ?? []).includes("web"));
+    const fixedTargets = [
+      ...(agentSpec?.model ? [agentSpec.model] : []),
+      ...bindings
+        .filter((b) => b.provider_slug && b.model_id)
+        .map((b) => ({ provider_slug: b.provider_slug!, model_id: b.model_id! })),
+    ];
+    const skillSpecialty = bindings.find((b) => b.specialty)?.specialty ?? null;
+
     // ---------- navegação ----------
     let sources: { title: string; url: string }[] = [];
     const { needsWeb, extractUrls, buildWebContext } = await import("./web/web");
     const webAllowed = !agentSpec || (agentSpec.tools ?? []).includes("web");
-    const wantWeb = tool === "web" || (data.autoWeb && webAllowed && needsWeb(data.message));
+    const wantWeb =
+      tool === "web" ||
+      (webAllowed && skillWantsWeb) ||
+      (data.autoWeb && webAllowed && needsWeb(data.message));
     if (wantWeb && data.message.trim()) {
       try {
         const { researchWeb } = await import("./web/browse.server");
@@ -429,11 +447,13 @@ export const chatSend = createServerFn({ method: "POST" })
 
     const { runGateway } = await import("./gateway");
     const { specialtyForChat } = await import("./ai/specialties");
-    const specialty = specialtyForChat({
-      message: userText,
-      hasImage: imageAttachments.length > 0,
-      tool,
-    });
+    const specialty =
+      (imageAttachments.length ? null : (skillSpecialty as any)) ??
+      specialtyForChat({
+        message: userText,
+        hasImage: imageAttachments.length > 0,
+        tool,
+      });
     let result = await runGateway(
       db,
       {
@@ -441,7 +461,7 @@ export const chatSend = createServerFn({ method: "POST" })
         temperature: 0.6,
         max_tokens: 4096,
       },
-      { specialty },
+      { specialty, targets: fixedTargets },
     );
     // Imagem recusada por todos (provedores só de texto): tenta de novo descrevendo o anexo.
     if (!result.ok && imageAttachments.length) {

@@ -6,6 +6,7 @@ import {
   BookOpenCheck,
   BrainCircuit,
   Bug,
+  Code2,
   FileText,
   Image as ImageIcon,
   KeyRound,
@@ -45,6 +46,7 @@ export type SectionId =
   | "skills"
   | "security"
   | "ai_center"
+  | "dev_engine"
   | "security_lab"
   | "system";
 
@@ -149,6 +151,13 @@ export const FUNCTIONS: FunctionItem[] = [
     hint: "Objetivos em etapas",
   },
   { id: "nexus_bolt", label: "Nexus Bolt", icon: Zap, group: "Automação", hint: "Ações rápidas" },
+  {
+    id: "dev_engine",
+    label: "Motor de desenvolvimento",
+    icon: Code2,
+    group: "Automação",
+    hint: "Arquitetura, revisão, correção, testes e docs",
+  },
   {
     id: "flows_guide",
     label: "Fluxos n8n",

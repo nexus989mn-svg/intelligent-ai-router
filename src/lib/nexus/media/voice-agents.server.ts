@@ -70,6 +70,7 @@ export async function transcribe(
   mime: string,
   language?: string,
   model: string = WHISPER_MODEL,
+  url: string = GROQ_URL,
 ): Promise<{ text: string; language: string | null }> {
   const fd = new FormData();
   const ext = mime.includes("wav") ? "wav" : mime.includes("mpeg") ? "mp3" : "audio";
@@ -78,7 +79,7 @@ export async function transcribe(
   fd.append("response_format", "verbose_json");
   fd.append("temperature", "0");
   if (language) fd.append("language", language);
-  const r = await fetch(GROQ_URL, {
+  const r = await fetch(url, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}` },
     body: fd,
@@ -117,13 +118,36 @@ export function textSimilarity(expected: string, heard: string): number {
 /** Abaixo disso a parte é considerada embolada e é refeita uma vez. */
 export const REVIEW_MIN_SCORE = 0.75;
 
-/** Modelo de transcrição: o escolhido em IA → Especialidades → Transcrição (se for do Groq). */
-export async function sttModel(admin: any): Promise<string> {
+export interface SttTarget {
+  key: string;
+  url: string;
+  model: string;
+  label: string;
+}
+
+/**
+ * Onde transcrever: o escolhido em IA → Especialidades → Transcrição (Groq ou OmniRoute,
+ * sempre gratuito) ou, sem escolha, o Whisper do Groq.
+ */
+export async function sttTarget(admin: any): Promise<SttTarget | null> {
   try {
     const { specialtyTargets } = await import("../ai/routes.server");
-    const t = (await specialtyTargets(admin, "stt")).find((x) => x.provider_slug === "groq");
-    return t?.model_id || WHISPER_MODEL;
+    for (const t of await specialtyTargets(admin, "stt")) {
+      if (t.provider_slug === "omniroute") {
+        const { omniSttEndpoint } = await import("../ai/omni-media.server");
+        const ep = omniSttEndpoint();
+        if (ep) return { ...ep, model: t.model_id, label: `OmniRoute · ${t.model_id}` };
+      }
+      if (t.provider_slug === "groq") {
+        const key = await groqKey(admin);
+        if (key) return { key, url: GROQ_URL, model: t.model_id, label: `Groq · ${t.model_id}` };
+      }
+    }
   } catch {
-    return WHISPER_MODEL;
+    /* sem rotas: usa o padrão */
   }
+  const key = await groqKey(admin);
+  return key
+    ? { key, url: GROQ_URL, model: WHISPER_MODEL, label: `Groq · ${WHISPER_MODEL}` }
+    : null;
 }

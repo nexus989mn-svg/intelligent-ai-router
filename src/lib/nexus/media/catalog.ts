@@ -39,7 +39,8 @@ export const MEDIA_MODELS: MediaModel[] = [
     quality: 0.97,
     speed: 0.6,
     free: true,
-    notes: "Aceita até 16 imagens de referência; renderiza tipografia. Requer a chave do Pollinations.",
+    notes:
+      "Aceita até 16 imagens de referência; renderiza tipografia. Requer a chave do Pollinations.",
   },
   {
     provider: "pollinations",
@@ -60,7 +61,7 @@ export const MEDIA_MODELS: MediaModel[] = [
     speed: 0.9,
     free: true,
     keyless: true,
-    notes: "Gratuito e ilimitado, não precisa de chave de API.",
+    notes: "Ilimitado, não precisa de chave de API.",
   },
   {
     provider: "pollinations",
@@ -197,7 +198,7 @@ export const MEDIA_MODELS: MediaModel[] = [
     speed: 0.98,
     free: true,
     keyless: true,
-    notes: "Fallback gratuito sem chave, ideal para textos curtos e avisos.",
+    notes: "Reserva sem chave, ideal para textos curtos e avisos.",
   },
   {
     provider: "cloudflare",
@@ -227,7 +228,7 @@ export const MEDIA_MODELS: MediaModel[] = [
     quality: 0.88,
     speed: 0.7,
     free: true,
-    notes: "Alternativa gratuita ao clone do ElevenLabs. Precisa de 1 amostra de voz.",
+    notes: "Clonagem de voz. Precisa de 1 amostra de voz.",
   },
   {
     provider: "deepinfra",

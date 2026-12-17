@@ -7,8 +7,7 @@ import { hfQuotaMessage, isHfQuotaError } from "../hf-quota";
 import {
   LANG_NAMES_PT,
   REVIEW_MIN_SCORE,
-  groqKey,
-  sttModel,
+  sttTarget,
   textSimilarity,
   transcribe,
 } from "./voice-agents.server";
@@ -336,11 +335,17 @@ export async function cloneVoiceViaSpaces(
 
   // Agente de idioma (Groq, grátis): amostra em outro idioma passa o sotaque para a fala,
   // então o cfg vai a 0 — fica um pouco menos parecido, mas sem sotaque.
-  const groq = await groqKey(admin);
-  const whisper = groq ? await sttModel(admin) : undefined;
-  if (groq) {
+  const stt = await sttTarget(admin);
+  if (stt) {
     try {
-      const heard = await transcribe(groq, sampleBytes, sampleMime, undefined, whisper);
+      const heard = await transcribe(
+        stt.key,
+        sampleBytes,
+        sampleMime,
+        undefined,
+        stt.model,
+        stt.url,
+      );
       if (heard.language && heard.language !== language && cfg > 0) {
         cfg = 0;
         notes.push(
@@ -351,7 +356,9 @@ export async function cloneVoiceViaSpaces(
       /* agente opcional */
     }
   } else {
-    notes.push("Sem chave do Groq: agentes de idioma e revisão desligados.");
+    notes.push(
+      "Sem transcrição configurada (Groq ou OmniRoute): agentes de idioma e revisão desligados.",
+    );
   }
 
   const spaces = VOICE_CLONE_SPACES.filter(
@@ -399,9 +406,9 @@ export async function cloneVoiceViaSpaces(
         };
         // Agente revisor (Groq, grátis): ouve cada parte e compara com o texto pedido.
         const review = async (chunk: string, bytes: Uint8Array, m: string) => {
-          if (!groq) return null;
+          if (!stt) return null;
           try {
-            const heard = await transcribe(groq, bytes, m, language, whisper);
+            const heard = await transcribe(stt.key, bytes, m, language, stt.model, stt.url);
             return textSimilarity(chunk, heard.text);
           } catch {
             return null;

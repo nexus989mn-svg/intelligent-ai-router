@@ -32,7 +32,7 @@ export function hfQuotaMessage(msg: string): string | null {
   if (!isHfQuotaError(msg)) return null;
   const wait = hfQuotaWaitSeconds(msg);
   const base =
-    "Cota de GPU grátis do Hugging Face esgotada (a mesma usada pela voz clonada e pelo gerador 3D).";
+    "Cota de GPU do Hugging Face esgotada (a mesma usada pela voz clonada e pelo gerador 3D).";
   return wait
     ? `${base} Volta em cerca de ${formatWait(wait)}.`
     : `${base} Volta quando a cota diária renovar.`;

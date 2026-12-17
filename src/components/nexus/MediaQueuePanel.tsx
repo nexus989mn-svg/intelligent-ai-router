@@ -35,7 +35,15 @@ const TABS: { id: Tab; label: string; icon: any }[] = [
   { id: "api", label: "API / n8n", icon: PlugZap },
 ];
 
-function Card({ title, icon: Icon, children }: { title: string; icon?: any; children: React.ReactNode }) {
+function Card({
+  title,
+  icon: Icon,
+  children,
+}: {
+  title: string;
+  icon?: any;
+  children: React.ReactNode;
+}) {
   return (
     <section className="rounded-lg border border-border bg-card p-4">
       <h3 className="flex items-center gap-2 text-sm font-medium">
@@ -90,7 +98,15 @@ export function MediaQueuePanel() {
 
   const run = useMutation({
     mutationFn: () =>
-      generate({ data: { kind, prompt, seconds: kind === "video" ? seconds : undefined, resolution: kind === "video" ? resolution : undefined, aspectRatio: kind === "video" ? aspectRatio : undefined } }),
+      generate({
+        data: {
+          kind,
+          prompt,
+          seconds: kind === "video" ? seconds : undefined,
+          resolution: kind === "video" ? resolution : undefined,
+          aspectRatio: kind === "video" ? aspectRatio : undefined,
+        },
+      }),
     onSuccess: (r: any) => {
       setResult(r);
       if (r.ok) toast.success(`Gerado por ${r.model}`);
@@ -133,7 +149,7 @@ export function MediaQueuePanel() {
 
       {tab === "run" && (
         <>
-          <Card title="Gerar mídia (fila circular gratuita)" icon={kind === "image" ? ImageIcon : Film}>
+          <Card title="Gerar mídia (fila circular)" icon={kind === "image" ? ImageIcon : Film}>
             <div className="flex gap-2">
               {(["image", "video"] as const).map((k) => (
                 <button
@@ -143,7 +159,11 @@ export function MediaQueuePanel() {
                     kind === k ? "border-primary/50 bg-primary/15 text-primary" : "border-border"
                   }`}
                 >
-                  {k === "image" ? <ImageIcon className="size-[14px]" /> : <Film className="size-[14px]" />}
+                  {k === "image" ? (
+                    <ImageIcon className="size-[14px]" />
+                  ) : (
+                    <Film className="size-[14px]" />
+                  )}
                   {k === "image" ? "Imagem" : "Vídeo"}
                 </button>
               ))}
@@ -161,9 +181,41 @@ export function MediaQueuePanel() {
             />
             {kind === "video" && (
               <div className="mt-2 grid grid-cols-3 gap-2 text-xs text-muted-foreground">
-                <label className="space-y-1"><span>Duração</span><input type="number" min={3} max={10} value={seconds} onChange={(e) => setSeconds(Number(e.target.value))} className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm" /></label>
-                <label className="space-y-1"><span>Qualidade</span><select value={resolution} onChange={(e) => setResolution(e.target.value as typeof resolution)} className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"><option value="360p">360p</option><option value="720p">720p</option><option value="1080p">1080p</option><option value="4k">4K</option></select></label>
-                <label className="space-y-1"><span>Formato</span><select value={aspectRatio} onChange={(e) => setAspectRatio(e.target.value as typeof aspectRatio)} className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"><option value="9:16">Vertical</option><option value="16:9">Horizontal</option></select></label>
+                <label className="space-y-1">
+                  <span>Duração</span>
+                  <input
+                    type="number"
+                    min={3}
+                    max={10}
+                    value={seconds}
+                    onChange={(e) => setSeconds(Number(e.target.value))}
+                    className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span>Qualidade</span>
+                  <select
+                    value={resolution}
+                    onChange={(e) => setResolution(e.target.value as typeof resolution)}
+                    className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
+                  >
+                    <option value="360p">360p</option>
+                    <option value="720p">720p</option>
+                    <option value="1080p">1080p</option>
+                    <option value="4k">4K</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span>Formato</span>
+                  <select
+                    value={aspectRatio}
+                    onChange={(e) => setAspectRatio(e.target.value as typeof aspectRatio)}
+                    className="w-full rounded-md border border-border bg-background px-2 py-1 text-sm"
+                  >
+                    <option value="9:16">Vertical</option>
+                    <option value="16:9">Horizontal</option>
+                  </select>
+                </label>
               </div>
             )}
             <button
@@ -189,9 +241,17 @@ export function MediaQueuePanel() {
                     {result.attempts}
                   </p>
                   {result.kind === "image" ? (
-                    <img src={result.url} alt="Mídia gerada" className="w-full rounded-md border border-border" />
+                    <img
+                      src={result.url}
+                      alt="Mídia gerada"
+                      className="w-full rounded-md border border-border"
+                    />
                   ) : (
-                    <video src={result.url} controls className="w-full rounded-md border border-border" />
+                    <video
+                      src={result.url}
+                      controls
+                      className="w-full rounded-md border border-border"
+                    />
                   )}
                   <div className="flex items-center gap-2">
                     <a
@@ -234,10 +294,7 @@ export function MediaQueuePanel() {
           </div>
           <ul className="mt-3 flex flex-col gap-2">
             {(rot.data?.items ?? []).map((i: any) => (
-              <li
-                key={i.key}
-                className="rounded-md border border-border p-2.5 text-xs"
-              >
+              <li key={i.key} className="rounded-md border border-border p-2.5 text-xs">
                 <div className="flex items-center gap-2">
                   <span className="text-muted-foreground">#{i.position}</span>
                   <span className="font-medium">{i.label}</span>
@@ -249,7 +306,9 @@ export function MediaQueuePanel() {
                       <Loader2 className="size-[10px] animate-spin" /> ativo
                     </span>
                   )}
-                  <span className={`ml-auto ${i.available ? "text-primary" : "text-muted-foreground"}`}>
+                  <span
+                    className={`ml-auto ${i.available ? "text-primary" : "text-muted-foreground"}`}
+                  >
                     {i.available ? "disponível" : `cooldown (${i.reason ?? "-"})`}
                   </span>
                 </div>
@@ -302,7 +361,9 @@ export function MediaQueuePanel() {
                 {j.error && <p className="mt-1 text-[11px] text-destructive">{j.error}</p>}
               </li>
             ))}
-            {!jobs.data?.length && <li className="text-xs text-muted-foreground">Nenhum job ainda.</li>}
+            {!jobs.data?.length && (
+              <li className="text-xs text-muted-foreground">Nenhum job ainda.</li>
+            )}
           </ul>
         </Card>
       )}
@@ -325,7 +386,10 @@ export function MediaQueuePanel() {
           </div>
           <ul className="mt-3 flex flex-col gap-1.5 text-xs">
             {(mtr.data?.modelStats ?? []).map((s: any) => (
-              <li key={`${s.kind}-${s.model}`} className="flex items-center gap-2 rounded-md border border-border p-2">
+              <li
+                key={`${s.kind}-${s.model}`}
+                className="flex items-center gap-2 rounded-md border border-border p-2"
+              >
                 <span className="uppercase text-[10px]">{s.kind}</span>
                 <span className="truncate">{s.model}</span>
                 <span className="ml-auto text-muted-foreground">
@@ -340,9 +404,9 @@ export function MediaQueuePanel() {
       {tab === "api" && (
         <Card title="Integração n8n (imagem e vídeo)" icon={PlugZap}>
           <p className="text-xs text-muted-foreground">
-            Use o nó <strong>HTTP Request</strong> (POST, JSON) com o mesmo token do Gateway
-            (<code>NEXUS_GATEWAY_TOKEN</code>). A Nexus identifica o chamador e envia
-            automaticamente para a fila de mídia.
+            Use o nó <strong>HTTP Request</strong> (POST, JSON) com o mesmo token do Gateway (
+            <code>NEXUS_GATEWAY_TOKEN</code>). A Nexus identifica o chamador e envia automaticamente
+            para a fila de mídia.
           </p>
           <div className="mt-3 flex flex-col gap-3 text-xs">
             {[
@@ -360,7 +424,7 @@ export function MediaQueuePanel() {
               </div>
             ))}
             <pre className="overflow-x-auto rounded-md border border-border bg-background p-3 font-mono text-[11px]">
-{`POST /api/public/v1/media/generations
+              {`POST /api/public/v1/media/generations
 Authorization: Bearer <NEXUS_GATEWAY_TOKEN>
 {
   "kind": "image",          // image | video | tts | voice_clone

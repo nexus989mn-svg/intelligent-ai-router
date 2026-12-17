@@ -1,6 +1,6 @@
 // Gateway core: circular queue rotation across providers.
 // Server-only.
-import type { SpecialtyId } from "./ai/specialties";
+import type { RouteTarget, SpecialtyId } from "./ai/specialties";
 import { callProvider, type ChatRequest, type ProviderRow } from "./adapters";
 import type { Database } from "@/integrations/supabase/types";
 
@@ -79,6 +79,8 @@ export type GatewayResult =
 export interface GatewayOptions {
   /** especialidade da tarefa: usa o provedor/modelo escolhido em IA → Especialidades */
   specialty?: SpecialtyId | null;
+  /** modelos fixos (agente ou skill), tentados antes da especialidade */
+  targets?: RouteTarget[];
 }
 
 export async function runGateway(
@@ -152,10 +154,13 @@ export async function runGateway(
 
   // Especialidades (IA → Especialidades): escolhidos primeiro, o resto da fila depois.
   let routeModels = new Map<string, string>();
-  if (opts.specialty && isAutoModel(requestedModel)) {
+  if ((opts.specialty || opts.targets?.length) && isAutoModel(requestedModel)) {
     try {
       const { specialtyTargets, orderBySpecialty } = await import("./ai/routes.server");
-      const r = orderBySpecialty(ordered, await specialtyTargets(admin, opts.specialty));
+      const r = orderBySpecialty(ordered, [
+        ...(opts.targets ?? []),
+        ...(await specialtyTargets(admin, opts.specialty)),
+      ]);
       ordered = r.ordered;
       routeModels = r.models;
     } catch {
@@ -459,10 +464,13 @@ export async function runGatewayStream(
 
   let streamOrder = providers;
   let streamModels = new Map<string, string>();
-  if (opts.specialty && isAutoModel(req.model)) {
+  if ((opts.specialty || opts.targets?.length) && isAutoModel(req.model)) {
     try {
       const { specialtyTargets, orderBySpecialty } = await import("./ai/routes.server");
-      const r = orderBySpecialty(providers, await specialtyTargets(admin, opts.specialty));
+      const r = orderBySpecialty(providers, [
+        ...(opts.targets ?? []),
+        ...(await specialtyTargets(admin, opts.specialty)),
+      ]);
       streamOrder = r.ordered;
       streamModels = r.models;
     } catch {

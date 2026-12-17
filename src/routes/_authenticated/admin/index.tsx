@@ -110,6 +110,9 @@ const AgentsPanel = lazy(() =>
 const AiCenterPanel = lazy(() =>
   import("@/components/nexus/AiCenterPanel").then((m) => ({ default: m.AiCenterPanel })),
 );
+const DevEnginePanel = lazy(() =>
+  import("@/components/nexus/DevEnginePanel").then((m) => ({ default: m.DevEnginePanel })),
+);
 const SecurityLabPanel = lazy(() =>
   import("@/components/nexus/SecurityLabPanel").then((m) => ({ default: m.SecurityLabPanel })),
 );
@@ -351,6 +354,7 @@ function AdminApp() {
             {section === "security" && <SecurityPanel />}
             {section === "ai_center" && <AiCenterPanel />}
             {section === "security_lab" && <SecurityLabPanel />}
+            {section === "dev_engine" && <DevEnginePanel />}
             {section === "system" && <SystemSection />}
           </Suspense>
         </main>
@@ -1188,8 +1192,8 @@ function SystemSection() {
         />
         <Card icon={Bot} label="Provedores" value={String(providers.length)} />
         <Card icon={Brain} label="Modelos" value={String(totalModels)} />
-        <Card icon={Package} label="Gratuitos" value={String(freeModels)} />
-        <Card icon={Package} label="Pagos" value={String(paidModels)} />
+        <Card icon={Package} label="Liberados" value={String(freeModels)} />
+        <Card icon={Package} label="Bloqueados" value={String(paidModels)} />
       </div>
     </div>
   );

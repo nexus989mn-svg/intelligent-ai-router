@@ -33,7 +33,6 @@ import {
   SEVERITY_ORDER,
   compareAudits,
   extractDependencies,
-  isScannable,
   pickFilesForAi,
   scanFiles,
   type Finding,
@@ -41,6 +40,7 @@ import {
   type Severity,
 } from "@/lib/nexus/security-lab/scan";
 import { EmptyState, Panel, StatTile } from "./ui-kit";
+import { base64ToBytes, unzipToFiles } from "@/lib/nexus/project-zip";
 
 const SEV_CLS: Record<Severity, string> = {
   critica: "bg-destructive/15 text-destructive border-destructive/30",
@@ -52,24 +52,6 @@ const SEV_CLS: Record<Severity, string> = {
 };
 
 type Step = { label: string; state: "esperando" | "rodando" | "ok" | "erro"; note?: string };
-
-async function unzipToFiles(bytes: Uint8Array): Promise<{ files: ProjectFile[]; total: number }> {
-  const { unzipSync } = await import("fflate");
-  const entries = unzipSync(bytes, {
-    filter: (f) => !f.name.endsWith("/") && isScannable(stripRoot(f.name), f.originalSize),
-  });
-  const dec = new TextDecoder("utf-8", { fatal: false });
-  const files: ProjectFile[] = [];
-  for (const [name, data] of Object.entries(entries)) {
-    files.push({ path: stripRoot(name), content: dec.decode(data) });
-  }
-  return { files, total: Object.keys(entries).length };
-}
-
-// ZIP do GitHub vem com uma pasta "dono-repo-hash/" por cima: tira para os caminhos ficarem limpos.
-function stripRoot(name: string) {
-  return name.replace(/^[^/]+-[0-9a-f]{7,40}\//i, "");
-}
 
 export function SecurityLabPanel() {
   const qc = useQueryClient();
@@ -204,8 +186,8 @@ function AuditForm({
     const plan: Step[] = [
       { label: "Abrir o projeto (no seu aparelho)", state: "esperando" },
       { label: "Procurar chaves e configurações perigosas", state: "esperando" },
-      { label: "Checar dependências na base OSV (grátis)", state: "esperando" },
-      { label: "Revisão dos arquivos sensíveis pela IA gratuita", state: "esperando" },
+      { label: "Checar dependências na base OSV", state: "esperando" },
+      { label: "Revisão dos arquivos sensíveis pela IA", state: "esperando" },
       { label: "Salvar relatório", state: "esperando" },
     ];
     setSteps(plan);
@@ -220,9 +202,7 @@ function AuditForm({
         target = f.name;
       } else {
         const r = await fetchGh({ data: { url: gh.trim() } });
-        const bin = atob(r.zipBase64);
-        bytes = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        bytes = base64ToBytes(r.zipBase64);
         target = r.name;
       }
       const { files } = await unzipToFiles(bytes);
@@ -308,7 +288,7 @@ function AuditForm({
       <Panel title="Enviar projeto" icon={FileArchive}>
         <p className="mb-3 text-xs text-muted-foreground">
           Só projetos seus. O ZIP é aberto no seu aparelho; ao servidor vão só a lista de
-          dependências e até 8 arquivos sensíveis (login, API, banco) para a IA gratuita revisar.
+          dependências e até 8 arquivos sensíveis (login, API, banco) para a IA revisar.
         </p>
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">

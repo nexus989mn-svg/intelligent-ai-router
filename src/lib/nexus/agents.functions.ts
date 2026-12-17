@@ -123,6 +123,10 @@ export const agentsUpdate = createServerFn({ method: "POST" })
   )
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
+    if (data.agent.model) {
+      const { assertFreeTextModel } = await import("./ai/free-guard.server");
+      await assertFreeTextModel(context.supabase, data.agent.model);
+    }
     const patch: any = {
       name: data.agent.name,
       niche: data.agent.niche,

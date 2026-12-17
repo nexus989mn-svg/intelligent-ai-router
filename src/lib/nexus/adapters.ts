@@ -274,8 +274,7 @@ export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<Ad
       ok: false,
       status: 0,
       errorCode: "bad_request",
-      message:
-        "OmniRoute sem modelo gratuito definido (NEXUS_AI_DEFAULT_MODEL ou IA → Especialidades)",
+      message: "OmniRoute sem modelo definido (NEXUS_AI_DEFAULT_MODEL ou IA → Especialidades)",
     };
   const key = getProviderSecret(p.secret_name);
   if (!key) return { ok: false, status: 0, errorCode: "auth", message: `Missing ${p.secret_name}` };

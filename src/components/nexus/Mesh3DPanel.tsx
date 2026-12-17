@@ -511,8 +511,8 @@ export function Mesh3DPanel() {
             <Box className="h-5 w-5 text-primary" /> Gerador 3D
           </h2>
           <p className="text-sm text-muted-foreground">
-            Foto → modelo 3D com textura. Gratuito (TRELLIS.2 + Hunyuan3D). Se a GPU gratuita
-            estiver ocupada, a fila espera e tenta de novo sozinha.
+            Foto → modelo 3D com textura (TRELLIS.2 + Hunyuan3D). Se a GPU estiver ocupada, a fila
+            espera e tenta de novo sozinha.
           </p>
         </div>
       </div>
@@ -561,7 +561,7 @@ function EnginesCard() {
       </p>
       <div className="mt-3 grid gap-3 md:grid-cols-2">
         <div>
-          <p className="nx-eyebrow">Gratuitos (ativos)</p>
+          <p className="nx-eyebrow">Motores ativos</p>
           <ul className="mt-1.5 space-y-1">
             {(d?.free ?? ["TRELLIS.2", "Hunyuan3D"]).map((e: string) => (
               <li key={e} className="flex items-center gap-1.5">
@@ -577,7 +577,7 @@ function EnginesCard() {
           </p>
         </div>
         <div>
-          <p className="nx-eyebrow">Com créditos grátis por mês (opcional)</p>
+          <p className="nx-eyebrow">Motores extras (opcional)</p>
           <ul className="mt-1.5 space-y-1">
             {(["meshy", "tripo"] as const).map((e) => {
               const active = d?.extra?.active === e;
@@ -602,7 +602,7 @@ function EnginesCard() {
             Para ligar: nos Secrets do Lovable crie{" "}
             <code className="text-primary">MESH3D_EXTRA_ENGINE</code> = <code>meshy</code> ou{" "}
             <code>tripo</code> e a chave (<code>MESHY_API_KEY</code> ou <code>TRIPO_API_KEY</code>).
-            Ele só entra quando os gratuitos falham.
+            Ele só entra quando os motores ativos falham.
           </p>
         </div>
       </div>
@@ -959,8 +959,8 @@ function Generator({
             max: MAX_TRIES,
             waitLeft: left,
             reason: /quota|runs limit|cota/i.test(r.error)
-              ? "cota de GPU gratuita ocupada"
-              : "motor gratuito ocupado",
+              ? "cota de GPU ocupada"
+              : "motor ocupado",
           });
           await new Promise((res) => setTimeout(res, 1000));
         }
@@ -994,7 +994,7 @@ function Generator({
       const wait = m.match(/Try again in ([\d:]+)/)?.[1];
       toast.error(
         /quota|runs limit/i.test(m)
-          ? `A cota gratuita de GPU do dia acabou${wait ? ` (libera em ${wait})` : ""}. Tente mais tarde.`
+          ? `A cota de GPU do dia acabou${wait ? ` (libera em ${wait})` : ""}. Tente mais tarde.`
           : `Falhou: ${m.slice(0, 200)}`,
       );
     } finally {
@@ -1440,8 +1440,8 @@ function Generator({
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              STL é o formato da impressora 3D. FBX não tem conversor gratuito no navegador: abra o
-              GLB no Blender e exporte em FBX.
+              STL é o formato da impressora 3D. FBX não tem conversor no navegador: abra o GLB no
+              Blender e exporte em FBX.
             </p>
           </>
         )}

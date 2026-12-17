@@ -88,3 +88,11 @@ o OmniRoute desligado; pode rodar mais de uma vez).
 ## Ainda não testado ao vivo (sem acesso aos serviços daqui)
 - Navegação a partir do servidor publicado (o DuckDuckGo pode limitar acessos de servidores; por isso as chaves grátis opcionais acima).
 - Clonagem pelos Spaces do Hugging Face, Meshy/Tripo com chave real e streaming em cada provedor.
+
+## v3.1 (16/dez)
+
+- **OmniRoute em mídia**: em "Modelos e especialidades", Imagem e Narração podem usar modelos do OmniRoute (`/images/generations`, `/audio/speech`). Transcrição (agentes de voz) pode usar OmniRoute ou Groq. Vídeo continua na fila de mídia (o OmniRoute não gera vídeo).
+- **Modelo por agente**: Agentes → editar → "Modelo deste agente". Vazio = automático.
+- **Skills ligadas a modelo e ferramentas**: Skills → "Modelo e ferramentas" em cada card (especialidade, modelo preferido, ferramentas, requisitos, limitações). Tabela nova `nexus_skill_bindings` (migração `20261216230000_nexus_skill_bindings.sql`, rodar no SQL do Lovable).
+- **Motor de desenvolvimento** (Automação): ZIP ou GitHub → Arquitetura, Revisão, Corrigir bug (diff + ZIP das correções + pull request se veio do GitHub e houver `GITHUB_TOKEN`), Testes, Documentação, Dependências (npm + OSV). Nenhum código do projeto é executado.
+- Regra mantida: só modelos liberados (gratuitos) podem ser escolhidos — o servidor recusa os outros. Os textos da interface não falam em "grátis".

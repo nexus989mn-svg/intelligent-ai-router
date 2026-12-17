@@ -83,3 +83,8 @@ OpenAI function-tool requests retain the original tools, tool_choice and ordered
   rota do runner `src/routes/api/public/security/runner.ts`, runner em `tools/strix-runner/`.
 - SQL: `supabase/migrations/20261216210000_nexus_ai_center_security_lab.sql`.
 - NUNCA adicionar provedor/modelo pago ao gateway: o dono quer só gratuitos.
+
+## v3.1
+- Textos visíveis na interface NÃO mencionam "grátis/gratuito/IA gratuita" (pedido do dono). A regra só-gratuitos continua no código (`isFreeModel`, `assertFreeTextModel`).
+- Modelo fixo por agente (`AgentSpec.model`) e por skill (`nexus_skill_bindings`) entram como `targets` no `runGateway`, antes das especialidades; sem eles nada muda.
+- Motor de desenvolvimento: `src/lib/nexus/dev-engine*`, painel `DevEnginePanel.tsx`. Não executa código do usuário.

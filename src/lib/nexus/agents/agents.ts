@@ -19,6 +19,11 @@ export const AgentSpecSchema = z.object({
   tools: z.array(z.enum(AGENT_TOOLS)).max(4).default([]),
   skills: z.array(z.string().max(60)).max(6).default([]),
   test_questions: z.array(z.string().min(3).max(300)).max(5).default([]),
+  /** modelo gratuito fixo deste agente (IA → Modelos); vazio = especialidades / fila normal */
+  model: z
+    .object({ provider_slug: z.string().min(1).max(60), model_id: z.string().min(1).max(200) })
+    .nullable()
+    .optional(),
   color: z
     .string()
     .regex(/^#[0-9a-fA-F]{6}$/)

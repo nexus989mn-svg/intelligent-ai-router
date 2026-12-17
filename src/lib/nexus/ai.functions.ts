@@ -71,7 +71,7 @@ export const aiOverview = createServerFn({ method: "GET" })
       kind: "voice_clone",
       provider_slug: "huggingface",
       model_id: "spaces-chatterbox",
-      label: "Hugging Face · Chatterbox (grátis, cota de GPU)",
+      label: "Hugging Face · Chatterbox (cota de GPU)",
       quality: 0.7,
     });
     return {
@@ -245,6 +245,8 @@ export const aiSaveRoute = createServerFn({ method: "POST" })
     if (spec.source === "texto") {
       const { isFreeModel } = await import("./ai/capabilities");
       for (const t of targets) {
+        if (data.specialty === "stt" && !["groq", "omniroute"].includes(t.provider_slug))
+          throw new Error("Transcrição: escolha um modelo do Groq ou do OmniRoute.");
         const { data: row } = await admin
           .from("nexus_model_catalog")
           .select("free")
@@ -252,18 +254,33 @@ export const aiSaveRoute = createServerFn({ method: "POST" })
           .eq("model_id", t.model_id)
           .maybeSingle();
         if (!isFreeModel(t.provider_slug, t.model_id, row?.free))
-          throw new Error(`${t.model_id} não é gratuito — a Nexus só usa modelos grátis.`);
+          throw new Error(`${t.model_id} não está liberado para a Nexus.`);
       }
     } else {
       const { MEDIA_MODELS } = await import("./media/catalog");
+      const { isFreeModel } = await import("./ai/capabilities");
       for (const t of targets) {
-        const ok =
+        let ok =
           (t.provider_slug === "huggingface" && t.model_id === "spaces-chatterbox") ||
           MEDIA_MODELS.some(
             (m) =>
               m.provider === t.provider_slug && m.model === t.model_id && m.kind === data.specialty,
           );
-        if (!ok) throw new Error(`${t.model_id} não está na fila gratuita de mídia.`);
+        // Modelos de mídia do OmniRoute: só os gratuitos com a capacidade certa.
+        if (
+          !ok &&
+          t.provider_slug === "omniroute" &&
+          (data.specialty === "image" || data.specialty === "tts")
+        ) {
+          const { data: row } = await admin
+            .from("nexus_model_catalog")
+            .select("free, caps")
+            .eq("provider_slug", "omniroute")
+            .eq("model_id", t.model_id)
+            .maybeSingle();
+          ok = Boolean(row?.caps?.[spec.needs]) && isFreeModel("omniroute", t.model_id, row?.free);
+        }
+        if (!ok) throw new Error(`${t.model_id} não está liberado para mídia.`);
       }
     }
     if (!data.provider_slug || !data.model_id) {
@@ -313,4 +330,63 @@ export const aiWakeOmniRoute = createServerFn({ method: "POST" })
     await ensureAdmin(context);
     const { wakeOmniRoute } = await import("./ai/discovery.server");
     return wakeOmniRoute();
+  });
+
+/** Skills ligadas a especialidade, modelo gratuito e ferramentas. */
+export const skillBindingsList = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const { data, error } = await admin.from("nexus_skill_bindings").select("*");
+    if (error) return { rows: [], error: missingTable(error) ? "tables" : error.message };
+    return { rows: data ?? [], error: null };
+  });
+
+export const skillBindingSave = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        skill_slug: z.string().min(1).max(60),
+        specialty: z
+          .enum(SPECIALTIES.map((s) => s.id) as [SpecialtyId, ...SpecialtyId[]])
+          .nullable(),
+        provider_slug: z.string().max(60).nullable(),
+        model_id: z.string().max(200).nullable(),
+        tools: z
+          .array(z.enum(["web", "image", "voice", "video", "agent"]))
+          .max(5)
+          .default([]),
+        requirements: z.string().max(400).nullable(),
+        limitations: z.string().max(400).nullable(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    if (data.provider_slug && data.model_id) {
+      const { assertFreeTextModel } = await import("./ai/free-guard.server");
+      await assertFreeTextModel(admin, {
+        provider_slug: data.provider_slug,
+        model_id: data.model_id,
+      });
+    }
+    const row = {
+      ...data,
+      provider_slug: data.provider_slug && data.model_id ? data.provider_slug : null,
+      model_id: data.provider_slug && data.model_id ? data.model_id : null,
+      updated_at: new Date().toISOString(),
+    };
+    const { error } = await admin
+      .from("nexus_skill_bindings")
+      .upsert(row, { onConflict: "skill_slug" });
+    if (error)
+      throw new Error(
+        missingTable(error)
+          ? "Rode o SQL das skills (nexus_skill_bindings) primeiro."
+          : error.message,
+      );
+    return { ok: true };
   });
