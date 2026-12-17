@@ -405,3 +405,186 @@ export const skillBindingSave = createServerFn({ method: "POST" })
       );
     return { ok: true };
   });
+
+/** Painel de recursos: o que funciona, o que travou e por quê, por área. */
+export const aiResources = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const { MEDIA_MODELS, KEYLESS_PROVIDERS } = await import("./media/catalog");
+    const R = await import("./ai/resources");
+    const since = new Date(Date.now() - 7 * 24 * 3600_000).toISOString();
+    const [provsQ, logsQ, catQ, routeQ] = await Promise.all([
+      admin.from("providers").select("slug,name,secret_name,enabled,status,last_error"),
+      admin
+        .from("request_logs")
+        .select("provider_slug,model,success,ts,error,queue,status,caller")
+        .gte("ts", since)
+        .order("ts", { ascending: false })
+        .limit(3000),
+      admin
+        .from("nexus_model_catalog")
+        .select("provider_slug,model_id,free,status")
+        .eq("free", true)
+        .limit(5000),
+      admin.from("nexus_specialty_routes").select("*").eq("specialty", "security").maybeSingle(),
+    ]);
+    const provs = new Map<string, any>((provsQ.data ?? []).map((p: any) => [p.slug, p]));
+    const hasKey = (slug: string) =>
+      Boolean(KEYLESS_PROVIDERS[slug]) ||
+      Boolean(provs.get(slug)?.secret_name && process.env[provs.get(slug).secret_name]);
+    const logs = (logsQ.data ?? []) as any[];
+    const base = (s: string | null) => String(s ?? "").replace(/:.*$/, "");
+    const mediaUse = R.usageByKey(
+      logs.filter((l) => l.queue === "midia"),
+      (r) => `${base(r.provider_slug)}|${r.model}`,
+    );
+    const textUse = R.usageByKey(
+      logs.filter((l) => l.queue !== "midia"),
+      (r) => `${base(r.provider_slug)}|${r.model}`,
+    );
+
+    type Item = {
+      name: string;
+      provider: string;
+      model: string;
+      status: string;
+      reason: string | null;
+      action: string | null;
+      ok: number;
+      fail: number;
+      lastTs: string | null;
+      note?: string;
+    };
+    const item = (
+      name: string,
+      provider: string,
+      model: string,
+      u: any,
+      extra: { paid?: boolean; note?: string; forceOk?: boolean } = {},
+    ): Item => {
+      const p = provs.get(provider);
+      const enabled = KEYLESS_PROVIDERS[provider] ? true : p ? p.enabled !== false : undefined;
+      const status = extra.forceOk
+        ? "ok"
+        : R.statusOf(u, {
+            paid: extra.paid || R.PAID_PROVIDERS.has(provider),
+            enabled,
+            hasKey:
+              provider.startsWith("huggingface") || provider === "nexus" ? true : hasKey(provider),
+          });
+      let d = status === "travado" ? R.diagnose(u?.lastError, provider) : null;
+      if (status === "bloqueado")
+        d =
+          R.PAID_PROVIDERS.has(provider) || extra.paid
+            ? { reason: "Provedor pago", action: "Fica fora da fila grátis." }
+            : !hasKey(provider)
+              ? {
+                  reason: "Sem chave cadastrada",
+                  action: "Cadastre a chave do provedor no Lovable (Secrets).",
+                }
+              : {
+                  reason: "Provedor desligado na fila",
+                  action: "Ligue em Provedores se quiser usar.",
+                };
+      if (status === "sem_uso")
+        d = { reason: "Ainda não usado nos últimos 7 dias", action: "Use uma vez para confirmar." };
+      return {
+        name,
+        provider,
+        model,
+        status,
+        reason: d?.reason ?? null,
+        action: d?.action ?? null,
+        ok: u?.ok ?? 0,
+        fail: u?.fail ?? 0,
+        lastTs: u?.lastTs ?? null,
+        note: extra.note,
+      };
+    };
+
+    const areas: Record<string, Item[]> = { texto: [], audio: [], imagem: [], video: [], "3d": [] };
+
+    // Texto: IAs chinesas grátis do catálogo (GLM, DeepSeek, Qwen, Kimi, MiniMax).
+    const chinese = /glm|deepseek|qwen|kimi|minimax/i;
+    const route = routeQ.data as any;
+    const inSecurity = new Set(
+      route
+        ? [
+            `${route.provider_slug}|${route.model_id}`,
+            ...((route.fallbacks ?? []) as any[]).map((f) => `${f.provider_slug}|${f.model_id}`),
+          ]
+        : [],
+    );
+    for (const c of (catQ.data ?? []) as any[]) {
+      if (c.status === "sumiu" || !chinese.test(c.model_id)) continue;
+      const k = `${c.provider_slug}|${c.model_id}`;
+      areas.texto!.push(
+        item(c.model_id, c.provider_slug, c.model_id, textUse.get(k), {
+          note: inSecurity.has(k) ? "Usado no Security Lab" : undefined,
+        }),
+      );
+    }
+
+    // Mídia: catálogo da fila de mídia.
+    for (const m of MEDIA_MODELS) {
+      const area = R.AREA_OF_KIND[m.kind];
+      if (!area) continue;
+      areas[area]!.push(
+        item(m.label, m.provider, m.model, mediaUse.get(`${m.provider}|${m.model}`)),
+      );
+    }
+    // Clonagem de voz pelos Spaces grátis (registrada com modelo próprio nos logs).
+    const clone = mediaUse.get("huggingface|hf-space/chatterbox-multilingual");
+    areas.audio!.push(
+      item(
+        "Clonagem de voz (Chatterbox, Hugging Face)",
+        "huggingface",
+        "hf-space/chatterbox-multilingual",
+        clone,
+      ),
+    );
+
+    // 3D: forma e textura por motor, mais a textura pela foto (sempre disponível).
+    const engines: [string, string][] = [
+      ["trellis-2", "TRELLIS.2"],
+      ["hunyuan3d-2.1", "Hunyuan3D 2.1"],
+      ["hunyuan3d-2.0", "Hunyuan3D 2.0"],
+      ["hunyuan3d-2mini-turbo", "Hunyuan3D 2 mini"],
+    ];
+    const use3d = R.usageByKey(
+      logs.filter((l) => l.caller === "painel-3d"),
+      (r: any) => `${r.model}|${r.status}`,
+    );
+    for (const [id, label] of engines)
+      for (const [st, stLabel] of [
+        ["shape", "forma"],
+        ["texture", "textura"],
+      ] as const) {
+        const u = use3d.get(`${id}|${st}`);
+        if (st === "texture" && id === "hunyuan3d-2mini-turbo") continue;
+        areas["3d"]!.push(item(`${label} — ${stLabel}`, "huggingface", id, u));
+      }
+    areas["3d"]!.push(
+      item("Textura pela foto (sem GPU, no aparelho)", "nexus", "photo-paint", undefined, {
+        forceOk: true,
+        note: "Sempre disponível: projeta a foto no modelo. Frente fiel, lados aproximados.",
+      }),
+    );
+
+    const order: Record<string, number> = { ok: 0, sem_uso: 1, travado: 2, bloqueado: 3 };
+    return {
+      areas: (Object.keys(areas) as (keyof typeof R.AREA_LABEL)[]).map((a) => {
+        const items = areas[a]!.sort((x, y) => order[x.status]! - order[y.status]!);
+        return {
+          area: a,
+          label: R.AREA_LABEL[a],
+          ok: items.filter((i) => i.status === "ok").length,
+          total: items.length,
+          items,
+        };
+      }),
+      securityRoute: route ? { provider: route.provider_slug, model: route.model_id } : null,
+    };
+  });

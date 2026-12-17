@@ -1,11 +1,13 @@
 // IA → OmniRoute, provedores, catálogo de modelos (com testes reais), especialidades e consumo.
 // Só modelos GRATUITOS podem ser escolhidos para as especialidades.
+import { ResourcesPanel } from "./ResourcesPanel";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
   Activity,
+  Gauge,
   BrainCircuit,
   CheckCircle2,
   CircleDashed,
@@ -34,8 +36,9 @@ import { CAPABILITY_LABEL, type Capability, type SpecialtyId } from "@/lib/nexus
 import { isFreeModel } from "@/lib/nexus/ai/capabilities";
 import { EmptyState, Meter, Panel, StatTile, StatusDot, providerTone } from "./ui-kit";
 
-type Tab = "omni" | "providers" | "models" | "specialties" | "usage";
+type Tab = "panel" | "omni" | "providers" | "models" | "specialties" | "usage";
 const TABS: { id: Tab; label: string; icon: any }[] = [
+  { id: "panel", label: "Painel", icon: Gauge },
   { id: "specialties", label: "Especialidades", icon: Sparkles },
   { id: "models", label: "Modelos", icon: Layers },
   { id: "providers", label: "Provedores", icon: Network },
@@ -82,7 +85,7 @@ function CapBadge({ cap, source }: { cap: string; source: string }) {
 }
 
 export function AiCenterPanel() {
-  const [tab, setTab] = useState<Tab>("specialties");
+  const [tab, setTab] = useState<Tab>("panel");
   const overviewFn = useServerFn(aiOverview);
   const overview = useQuery({ queryKey: ["ai-overview"], queryFn: () => overviewFn() });
   const o = overview.data;
@@ -122,6 +125,7 @@ export function AiCenterPanel() {
       {overview.error && (
         <p className="text-sm text-destructive">{String((overview.error as Error).message)}</p>
       )}
+      {tab === "panel" && <ResourcesPanel />}
       {o && tab === "specialties" && <SpecialtiesTab o={o} />}
       {o && tab === "models" && <ModelsTab o={o} />}
       {o && tab === "providers" && <ProvidersTab o={o} />}

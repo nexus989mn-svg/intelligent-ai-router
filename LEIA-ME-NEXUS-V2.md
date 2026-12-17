@@ -99,3 +99,10 @@ o OmniRoute desligado; pode rodar mais de uma vez).
 - **Painel do OmniRoute** (Gateway IA): botão que abre a interface do OmniRoute numa aba nova (endereço de `NEXUS_AI_BASE_URL` sem o `/v1`) e o acorda. A chave nunca vai para a tela.
 - **OmniRoute acorda sozinho**: ao abrir a Nexus (chat ou painel) e a cada 5 min com a aba aberta; e, no servidor, a cada pedido que chega (no máximo a cada 4 min). Não precisa apertar nada.
 - **Memória do OmniRoute** (V7): `tools/omniroute-render/` sobe o OmniRoute no Render grátis; os dados dele ficam salvos na Nexus (`/api/public/omniroute/backup`, Secret `OMNIROUTE_BACKUP_TOKEN`, bucket privado `omniroute-backup` criado sozinho). Ver `tools/omniroute-render/LEIA-ME.md`.
+- V9: memória liga sozinha quando a Nexus passa a responder (sem reiniciar); Dockerfile do Render com ajustes de memória (Render não permite swap).
+
+## V10 (17/dez)
+- **Painel de recursos** (Modelos e especialidades → Painel): por área (Texto chinês, Áudio, Imagem, Vídeo, 3D) mostra o que funciona, o que travou, o motivo e o que fazer, a partir dos logs dos últimos 7 dias.
+- **3D:** a fila aprende os limites do ZeroGPU grátis (últimas 24 h) e pula motor/conta que não cabe, sem gastar cota. Textura tenta Hunyuan 2.1 → 2.0 → TRELLIS.2. Sem GPU disponível, entra a **Textura pela foto** (projeção feita no aparelho; salva como modelo novo, o original fica).
+- **Mídia:** removidos Pollinations "turbo" (não existe mais) e Gemini 2.0 Image (saiu do ar).
+- **Security Lab:** especialidade Segurança com GLM grátis do OpenRouter (z-ai/glm-5.3:free, reserva ~z-ai/glm-latest:free).

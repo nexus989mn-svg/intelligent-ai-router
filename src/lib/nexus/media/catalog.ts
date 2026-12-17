@@ -64,16 +64,6 @@ export const MEDIA_MODELS: MediaModel[] = [
     notes: "Ilimitado, não precisa de chave de API.",
   },
   {
-    provider: "pollinations",
-    kind: "image",
-    model: "turbo",
-    label: "Turbo SDXL (Pollinations — sem chave)",
-    quality: 0.76,
-    speed: 0.96,
-    free: true,
-    keyless: true,
-  },
-  {
     provider: "cloudflare",
     kind: "image",
     model: "@cf/black-forest-labs/flux-1-schnell",
@@ -110,15 +100,6 @@ export const MEDIA_MODELS: MediaModel[] = [
     speed: 0.85,
     free: true,
     notes: "Free tier diário do Google AI Studio.",
-  },
-  {
-    provider: "gemini",
-    kind: "image",
-    model: "gemini-2.0-flash-preview-image-generation",
-    label: "Gemini 2.0 Flash Image (preview)",
-    quality: 0.82,
-    speed: 0.9,
-    free: true,
   },
   {
     provider: "deepinfra",

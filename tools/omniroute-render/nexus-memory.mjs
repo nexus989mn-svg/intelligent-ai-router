@@ -183,7 +183,9 @@ export async function save(reason) {
         `salvo na Nexus (${reason}): ${snap.count} arquivo(s), ${Math.round(snap.body.length / 1024)} KB`,
       );
     } else {
-      log(`falha ao salvar (${reason}): ${r.status} ${(await r.text().catch(() => "")).slice(0, 160)}`);
+      log(
+        `falha ao salvar (${reason}): ${r.status} ${(await r.text().catch(() => "")).slice(0, 160)}`,
+      );
     }
   } catch (e) {
     log(`falha ao salvar (${reason}): ${e?.message ?? e}`);
@@ -194,21 +196,46 @@ export async function save(reason) {
 
 async function main() {
   const res = await restore();
-  const canSave = res.state !== "failed";
+  let canSave = res.state !== "failed";
   if (res.hash) lastHash = res.hash;
 
   const child = spawn(CHILD_CMD[0], CHILD_CMD.slice(1), {
     stdio: "inherit",
     cwd: process.env.OMNIROUTE_CWD || "/app",
   });
-  const timer = canSave ? setInterval(() => save("a cada minuto"), EVERY) : null;
+
+  // Se a Nexus não respondia ao ligar (ex.: ainda não publicada), continua perguntando.
+  // Quando ela confirmar que não existe backup, a memória liga sozinha, sem reiniciar.
+  // Se existir um backup lá, NÃO sobrescreve: avisa para reiniciar e carregar esse backup.
+  let warnedRemote = false;
+  const recheck = async () => {
+    if (canSave || !NEXUS_URL || !TOKEN) return;
+    try {
+      const r = await request("GET");
+      const txt = r.status === 404 ? await r.text().catch(() => "") : "";
+      if (r.status === 404 && /sem backup/.test(txt) && !/<html/i.test(txt)) {
+        canSave = true;
+        log("a Nexus respondeu: memória ligada a partir de agora");
+        await save("memória ligada");
+      } else if (r.ok && !warnedRemote) {
+        warnedRemote = true;
+        log(
+          "existe um backup na Nexus que não foi carregado: reinicie o serviço para usá-lo (nada foi sobrescrito)",
+        );
+      }
+    } catch {
+      /* tenta de novo no próximo minuto */
+    }
+  };
+
+  const timer = setInterval(() => (canSave ? save("a cada minuto") : recheck()), EVERY);
 
   let stopping = false;
   const stop = async (sig) => {
     if (stopping) return;
     stopping = true;
     log(`recebi ${sig}: salvando antes de desligar`);
-    if (timer) clearInterval(timer);
+    clearInterval(timer);
     if (canSave) await save("desligando");
     child.kill(sig);
     setTimeout(() => process.exit(0), 8000).unref();

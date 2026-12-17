@@ -20,6 +20,9 @@ import {
   CheckCircle2,
   Clock,
   XCircle,
+  ImageIcon,
+  RotateCw,
+  Save,
 } from "lucide-react";
 import { NexoMascot } from "@/components/nexus/NexoMascot";
 import { zip as zipAsync } from "fflate";
@@ -40,7 +43,15 @@ import {
   mesh3dSavePreview,
   mesh3dReview,
   mesh3dEngines,
+  mesh3dSavePainted,
 } from "@/lib/nexus/mesh3d.functions";
+import {
+  guessSide,
+  objectBoxInImage,
+  projectUV,
+  SIDE_LABEL,
+  type PaintSide,
+} from "@/lib/nexus/mesh3d/photo-paint";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 type Stage = "idle" | "prepare" | "shape" | "texture";
@@ -327,6 +338,68 @@ async function makePreview(obj: any): Promise<{ copy: any; glb: Uint8Array }> {
   const { GLTFExporter } = await import("three/examples/jsm/exporters/GLTFExporter.js");
   const res = await new GLTFExporter().parseAsync(copy, { binary: true });
   return { copy, glb: new Uint8Array(res as ArrayBuffer) };
+}
+
+// Textura pela foto (sem GPU): projeta a foto do objeto sobre o modelo, no próprio aparelho.
+async function paintWithPhoto(
+  model: Model,
+  photoUrl: string,
+  side?: PaintSide,
+): Promise<{ glb: Uint8Array; side: PaintSide }> {
+  const THREE = await import("three");
+  const res = await fetch(photoUrl);
+  if (!res.ok) throw new Error(`foto ${res.status}`);
+  const bmp = await createImageBitmap(await res.blob());
+  const scale = Math.min(1, 2048 / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement("canvas");
+  cv.width = Math.max(1, Math.round(bmp.width * scale));
+  cv.height = Math.max(1, Math.round(bmp.height * scale));
+  const ctx = cv.getContext("2d")!;
+  ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+  const imgBox = objectBoxInImage(
+    ctx.getImageData(0, 0, cv.width, cv.height).data,
+    cv.width,
+    cv.height,
+  );
+  const obj = await loadObject(model);
+  await lighten(obj);
+  obj.updateMatrixWorld(true);
+  const b = new THREE.Box3().setFromObject(obj);
+  const box = {
+    min: b.min.toArray() as [number, number, number],
+    max: b.max.toArray() as [number, number, number],
+  };
+  const photoAspect = (imgBox.w * cv.width) / Math.max(1, imgBox.h * cv.height);
+  const useSide = side ?? guessSide(box, photoAspect);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = true;
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.85,
+    metalness: 0,
+    side: THREE.DoubleSide,
+  });
+  const v = new THREE.Vector3();
+  obj.traverse((c: any) => {
+    if (!c.isMesh || !c.geometry?.attributes?.position) return;
+    const pos = c.geometry.attributes.position;
+    const world = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(c.matrixWorld);
+      world[i * 3] = v.x;
+      world[i * 3 + 1] = v.y;
+      world[i * 3 + 2] = v.z;
+    }
+    c.geometry.setAttribute(
+      "uv",
+      new THREE.BufferAttribute(projectUV(world, box, useSide, imgBox), 2),
+    );
+    c.material = mat;
+  });
+  const { GLTFExporter } = await import("three/examples/jsm/exporters/GLTFExporter.js");
+  const out = await new GLTFExporter().parseAsync(obj, { binary: true });
+  return { glb: new Uint8Array(out as ArrayBuffer), side: useSide };
 }
 
 // 4 vistas (frente, direita, costas, esquerda) numa imagem 2×2 para o agente revisor.
@@ -712,7 +785,13 @@ function Generator({
   const prepare = useServerFn(mesh3dPrepare);
   const savePreview = useServerFn(mesh3dSavePreview);
   const reviewFn = useServerFn(mesh3dReview);
+  const savePainted = useServerFn(mesh3dSavePainted);
   const qc = useQueryClient();
+  // Rascunho da textura pela foto: mostra antes de salvar, com opção de girar o lado da foto.
+  const [paint, setPaint] = useState<{ from: Model; side: PaintSide; glb: Uint8Array } | null>(
+    null,
+  );
+  const [painting, setPainting] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [prepNotes, setPrepNotes] = useState<string[]>([]);
@@ -902,6 +981,67 @@ function Generator({
     }
   }
 
+  function photoUrlFor(id?: string) {
+    const rows = (qc.getQueryData(["mesh3d-list"]) as any[] | undefined) ?? [];
+    const r = rows.find((x) => x.id === id);
+    return (r?.engineUrl || r?.imageUrl || "") as string;
+  }
+
+  async function paintPhoto(side?: PaintSide) {
+    const from = paint?.from ?? model;
+    if (!from?.id) return toast.error("Abra um modelo salvo primeiro.");
+    let url = photoUrlFor(from.id);
+    if (!url) {
+      await qc.invalidateQueries({ queryKey: ["mesh3d-list"] });
+      await qc.refetchQueries({ queryKey: ["mesh3d-list"] });
+      url = photoUrlFor(from.id);
+    }
+    if (!url) return toast.error("Não achei a foto deste modelo.");
+    setPainting(true);
+    try {
+      const r = await paintWithPhoto(from, url, side);
+      setPaint({ from, side: r.side, glb: r.glb });
+      setModel({
+        ...from,
+        id: undefined,
+        bytes: r.glb,
+        name: "textura-foto.glb",
+        textured: true,
+        info: `textura pela foto · foto aplicada pela ${SIDE_LABEL[r.side]} (rascunho)`,
+        fresh: 0,
+      });
+    } catch (e: any) {
+      toast.error(`Não deu para pintar: ${String(e?.message ?? e).slice(0, 160)}`);
+    } finally {
+      setPainting(false);
+    }
+  }
+
+  async function savePaint() {
+    if (!paint?.from.id) return;
+    setPainting(true);
+    try {
+      const r = await savePainted({
+        data: { fromId: paint.from.id, glbBase64: bytesToB64(paint.glb) },
+      });
+      setModel({
+        id: r.id,
+        bytes: paint.glb,
+        name: r.fileName,
+        textured: true,
+        info: `textura pela foto · ${SIDE_LABEL[paint.side]}`,
+        fresh: 0,
+      });
+      setPaint(null);
+      qc.invalidateQueries({ queryKey: ["mesh3d-list"] });
+      toast.success("Modelo com a textura da foto salvo (o original continua salvo também).");
+    } catch (e: any) {
+      toast.error(`Não salvou: ${String(e?.message ?? e).slice(0, 160)}`);
+    } finally {
+      setPainting(false);
+    }
+  }
+
   async function run(mode: "shape" | "texture", s: Settings = settings, attempt = 1) {
     if (mode === "shape" && !file) return toast.error("Envie uma foto primeiro.");
     if (mode === "texture" && !model?.id) return toast.error("Gere o modelo primeiro.");
@@ -970,6 +1110,14 @@ function Generator({
       setQueueInfo(null);
       if (cancelRef.current) throw new Error("Cancelado.");
       if (!r.ok) {
+        if (mode === "texture" && r.photoPaintable) {
+          toast.message(
+            "Sem GPU grátis para a textura agora. Aplicando a textura pela foto (feita no aparelho)…",
+          );
+          setStage("idle");
+          await paintPhoto();
+          return;
+        }
         // Aviso de cota em português primeiro; os detalhes técnicos ficam nos Logs.
         throw new Error(r.quota ? String(r.error).split(" Detalhes:")[0] : r.error);
       }
@@ -1385,6 +1533,42 @@ function Generator({
                 )}
               </div>
             )}
+            {paint && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 p-3">
+                <p className="flex-1 text-sm">
+                  Textura pela foto (rascunho): a foto foi aplicada pela{" "}
+                  <b>{SIDE_LABEL[paint.side]}</b>. A frente fica fiel; lados e costas ficam
+                  aproximados.
+                </p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={painting}
+                  onClick={() => paintPhoto(((paint.side + 1) % 4) as PaintSide)}
+                >
+                  <RotateCw className="h-4 w-4" /> Girar foto
+                </Button>
+                <Button size="sm" disabled={painting} onClick={savePaint}>
+                  {painting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Save className="h-4 w-4" />
+                  )}{" "}
+                  Salvar
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={painting}
+                  onClick={() => {
+                    setModel(paint.from);
+                    setPaint(null);
+                  }}
+                >
+                  Descartar
+                </Button>
+              </div>
+            )}
             {!model.textured && model.id && (
               <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/40 bg-primary/10 p-3">
                 {preview && (
@@ -1400,6 +1584,19 @@ function Generator({
                     <Paintbrush className="h-4 w-4" />
                   )}{" "}
                   Aplicar textura
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={stage !== "idle" || painting}
+                  onClick={() => paintPhoto()}
+                  title="Projeta a foto no modelo, no próprio aparelho. Não usa GPU nem cota."
+                >
+                  {painting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ImageIcon className="h-4 w-4" />
+                  )}{" "}
+                  Textura pela foto (sem GPU)
                 </Button>
               </div>
             )}

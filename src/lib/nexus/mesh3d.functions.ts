@@ -256,8 +256,12 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
     };
     // Textura: 2.1 é o motor mais fiel; mantém-no primeiro e usa os outros como reserva.
     const keyRing = rot(tokens, slot);
+    // Textura: Hunyuan 2.1 (mais fiel) e 2.0 de reserva; TRELLIS.2 por último, porque no plano
+    // grátis ele costuma pedir mais GPU do que o máximo permitido.
     const engRing =
-      data.mode === "texture" ? [trellis, hunyuan[0]!] : [trellis, ...rot(hunyuan, slot)];
+      data.mode === "texture"
+        ? [hunyuan[0]!, hunyuan[1]!, trellis]
+        : [trellis, ...rot(hunyuan, slot)];
     const attempts = engRing.flatMap((e) =>
       keyRing.map((t) => ({ ...e, tok: t.tok, label: t.label })),
     );
@@ -267,6 +271,20 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
       Date.now() +
       Math.min(270_000, Math.max(60_000, Number(process.env.MESH3D_CALL_BUDGET_MS || 240_000)));
     const deadEngines = new Set<string>();
+    // Limites do ZeroGPU grátis aprendidos nas últimas 24 h: pula motor/conta que não vai rodar,
+    // para a cota do dia ficar para quem cabe nela.
+    const { blockedFromLogs, isBlocked, classifyHfError, pairKey } =
+      await import("./mesh3d/free-limits");
+    const { data: recent } = await supabaseAdmin
+      .from("request_logs")
+      .select("ts,provider_slug,model,error")
+      .eq("caller", "painel-3d")
+      .eq("success", false)
+      .gte("ts", new Date(Date.now() - 24 * 3600_000).toISOString())
+      .order("ts", { ascending: false })
+      .limit(200);
+    const blocked = blockedFromLogs((recent ?? []) as any[]);
+    let skipped = 0;
     const isQuota = (m: string) =>
       /quota|gpu|exceeded|too many|429|runs limit|queue_join_5|busy|timeout|abort/i.test(m);
     for (const p of attempts) {
@@ -275,6 +293,10 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
         break;
       }
       if (deadEngines.has(p.model)) continue;
+      if (isBlocked(blocked, p.model, p.label)) {
+        skipped++;
+        continue;
+      }
       const started = Date.now();
       const model = p.model;
       try {
@@ -392,6 +414,14 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
         errors.push(`${model}: ${msg}`);
         // Erro que não é de cota (Space fora do ar, API mudou): outra chave não resolve.
         if (!isQuota(msg)) deadEngines.add(model);
+        const kind = classifyHfError(msg);
+        if (kind === "too_long") {
+          blocked.add(pairKey(model, p.label));
+          // Nem a conta com chave cabe no máximo grátis: nenhuma outra conta vai caber.
+          if (p.label !== "anonimo") deadEngines.add(model);
+        } else if (kind === "quota" || kind === "runs_limit") {
+          blocked.add(pairKey(model, p.label));
+        }
         await logActivity(supabaseAdmin, {
           queue: "midia",
           caller: "painel-3d",
@@ -475,6 +505,10 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
       }
     }
 
+    if (skipped && !errors.length)
+      errors.push(
+        "ZeroGPU quota: todos os motores grátis estão sem cota ou acima do limite grátis agora",
+      );
     const joined = errors.join(" | ");
     const wait = joined.match(/Try again in ([\d:]+)/)?.[1] ?? null;
     const waitSeconds = hfQuotaWaitSeconds(joined);
@@ -488,7 +522,9 @@ export const mesh3dGenerate = createServerFn({ method: "POST" })
       retryable,
       waitHint: wait,
       waitSeconds,
-      quota: Boolean(quotaMsg),
+      quota: Boolean(quotaMsg) || skipped > 0,
+      // Sem GPU grátis para textura: o painel oferece a textura pela foto (feita no aparelho).
+      photoPaintable: data.mode === "texture",
     };
   });
 
@@ -504,7 +540,9 @@ export const mesh3dList = createServerFn({ method: "GET" })
     if (error) throw new Error(error.message);
     const rows = data ?? [];
     const paths = rows.flatMap((r: any) =>
-      [r.model_path, r.image_path, r.settings?.preview_path].filter(Boolean),
+      [r.model_path, r.image_path, r.settings?.preview_path, r.settings?.engine_path].filter(
+        Boolean,
+      ),
     );
     const { data: signed } = paths.length
       ? await context.supabase.storage.from("mesh3d").createSignedUrls(paths, 3600)
@@ -515,6 +553,7 @@ export const mesh3dList = createServerFn({ method: "GET" })
       url: map.get(r.model_path) ?? "",
       imageUrl: r.image_path ? (map.get(r.image_path) ?? "") : "",
       previewUrl: r.settings?.preview_path ? (map.get(r.settings.preview_path) ?? "") : "",
+      engineUrl: r.settings?.engine_path ? (map.get(r.settings.engine_path) ?? "") : "",
     }));
   });
 
@@ -618,6 +657,54 @@ export const mesh3dSavePreview = createServerFn({ method: "POST" })
     await mergeSettings(supabaseAdmin, data.id, { preview_path: path });
     const sig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(path, 3600);
     return { ok: true, url: sig.data?.signedUrl ?? "" };
+  });
+
+// Textura pela foto (sem GPU): o aparelho projeta a foto no modelo e manda o GLB pintado.
+// Salva como um modelo novo, ligado ao original; o original fica intacto.
+export const mesh3dSavePainted = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({ fromId: z.string().uuid(), glbBase64: z.string().min(100).max(40_000_000) })
+      .parse(d),
+  )
+  .handler(async ({ data, context }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: src } = await supabaseAdmin
+      .from("mesh3d_models")
+      .select("name,image_path,settings,faces")
+      .eq("id", data.fromId)
+      .single();
+    if (!src) throw new Error("model_not_found");
+    const fileName = "textura-foto.glb";
+    const modelPath = `models/${crypto.randomUUID()}/${fileName}`;
+    const up = await supabaseAdmin.storage
+      .from("mesh3d")
+      .upload(modelPath, b64ToBytes(data.glbBase64), { contentType: "model/gltf-binary" });
+    if (up.error) throw new Error(`save_model: ${up.error.message}`);
+    const { data: row, error } = await supabaseAdmin
+      .from("mesh3d_models")
+      .insert({
+        user_id: context.userId,
+        name: `${String(src.name).replace(/ \((textura|textura pela foto)\)$/, "")} (textura pela foto)`,
+        textured: true,
+        engine: "textura-foto",
+        faces: null,
+        settings: {
+          ...((src.settings as any) ?? {}),
+          preview_path: null,
+          painted_from: data.fromId,
+        },
+        model_path: modelPath,
+        file_name: fileName,
+        image_path: src.image_path,
+        parent_id: data.fromId,
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(`save_row: ${error.message}`);
+    return { ok: true as const, id: row.id, fileName };
   });
 
 // Agente revisor: compara 4 vistas renderizadas do modelo com a foto original (Gemini grátis).
