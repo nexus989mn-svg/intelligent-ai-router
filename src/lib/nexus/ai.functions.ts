@@ -332,6 +332,21 @@ export const aiWakeOmniRoute = createServerFn({ method: "POST" })
     return wakeOmniRoute();
   });
 
+/** Painel do OmniRoute: só o endereço (nunca a chave), só para o admin. */
+export const aiOmniPanel = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { omniConfig, omniDashboardUrl } = await import("./ai/omniroute");
+    const cfg = omniConfig();
+    return {
+      url: cfg.localhost ? null : omniDashboardUrl(cfg.baseUrl),
+      configured: cfg.configured,
+      missing: cfg.missing,
+      localhost: cfg.localhost,
+    };
+  });
+
 /** Skills ligadas a especialidade, modelo gratuito e ferramentas. */
 export const skillBindingsList = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])

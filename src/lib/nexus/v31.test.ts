@@ -138,3 +138,12 @@ describe("mídia do OmniRoute", () => {
     expect(r.ok).toBe(false);
   });
 });
+
+describe("painel do OmniRoute", () => {
+  it("usa o mesmo servidor sem o /v1", async () => {
+    const { omniDashboardUrl, normalizeOmniBase } = await import("./ai/omniroute");
+    expect(omniDashboardUrl(normalizeOmniBase("https://omni.fly.dev"))).toBe("https://omni.fly.dev/");
+    expect(omniDashboardUrl(normalizeOmniBase("https://x.com/proxy/v1/"))).toBe("https://x.com/proxy/");
+    expect(omniDashboardUrl(null)).toBeNull();
+  });
+});

@@ -96,3 +96,4 @@ o OmniRoute desligado; pode rodar mais de uma vez).
 - **Skills ligadas a modelo e ferramentas**: Skills → "Modelo e ferramentas" em cada card (especialidade, modelo preferido, ferramentas, requisitos, limitações). Tabela nova `nexus_skill_bindings` (migração `20261216230000_nexus_skill_bindings.sql`, rodar no SQL do Lovable).
 - **Motor de desenvolvimento** (Automação): ZIP ou GitHub → Arquitetura, Revisão, Corrigir bug (diff + ZIP das correções + pull request se veio do GitHub e houver `GITHUB_TOKEN`), Testes, Documentação, Dependências (npm + OSV). Nenhum código do projeto é executado.
 - Regra mantida: só modelos liberados (gratuitos) podem ser escolhidos — o servidor recusa os outros. Os textos da interface não falam em "grátis".
+- **Painel do OmniRoute** (Gateway IA): botão que abre a interface do OmniRoute numa aba nova (endereço de `NEXUS_AI_BASE_URL` sem o `/v1`) e o acorda. A chave nunca vai para a tela.

@@ -113,6 +113,9 @@ const AiCenterPanel = lazy(() =>
 const DevEnginePanel = lazy(() =>
   import("@/components/nexus/DevEnginePanel").then((m) => ({ default: m.DevEnginePanel })),
 );
+const OmniRoutePanel = lazy(() =>
+  import("@/components/nexus/OmniRoutePanel").then((m) => ({ default: m.OmniRoutePanel })),
+);
 const SecurityLabPanel = lazy(() =>
   import("@/components/nexus/SecurityLabPanel").then((m) => ({ default: m.SecurityLabPanel })),
 );
@@ -353,6 +356,7 @@ function AdminApp() {
             {section === "flows_guide" && <FlowsGuidePanel />}
             {section === "security" && <SecurityPanel />}
             {section === "ai_center" && <AiCenterPanel />}
+            {section === "omniroute_panel" && <OmniRoutePanel />}
             {section === "security_lab" && <SecurityLabPanel />}
             {section === "dev_engine" && <DevEnginePanel />}
             {section === "system" && <SystemSection />}

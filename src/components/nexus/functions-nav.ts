@@ -1,5 +1,6 @@
 // Funções da Nexus (abrem como páginas a partir do chat).
 import {
+  ExternalLink,
   Activity,
   BarChart3,
   Bot,
@@ -46,6 +47,7 @@ export type SectionId =
   | "skills"
   | "security"
   | "ai_center"
+  | "omniroute_panel"
   | "dev_engine"
   | "security_lab"
   | "system";
@@ -100,6 +102,13 @@ export const FUNCTIONS: FunctionItem[] = [
     icon: BrainCircuit,
     group: "Gateway IA",
     hint: "OmniRoute, catálogo e quem faz cada tarefa",
+  },
+  {
+    id: "omniroute_panel",
+    label: "Painel do OmniRoute",
+    icon: ExternalLink,
+    group: "Gateway IA",
+    hint: "Abrir a interface do OmniRoute",
   },
   {
     id: "providers",

@@ -27,6 +27,12 @@ export function normalizeOmniBase(raw: string | undefined | null): string | null
   return `${url.origin}${path}`;
 }
 
+/** Endereço do painel web do OmniRoute (o mesmo servidor, sem o /v1 da API). */
+export function omniDashboardUrl(baseUrl: string | null): string | null {
+  if (!baseUrl) return null;
+  return baseUrl.replace(/\/v1$/, "") + "/";
+}
+
 export function omniConfig(env: Record<string, string | undefined> = process.env) {
   const baseUrl = normalizeOmniBase(env.NEXUS_AI_BASE_URL);
   const hasKey = Boolean(env.NEXUS_AI_API_KEY?.trim());
