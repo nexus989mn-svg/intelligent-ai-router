@@ -76,20 +76,22 @@ export const MEDIA_MODELS: MediaModel[] = [
   {
     provider: "cloudflare",
     kind: "image",
-    model: "@cf/stabilityai/stable-diffusion-xl-base-1.0",
-    label: "SDXL Base 1.0 (Workers AI)",
-    quality: 0.8,
-    speed: 0.7,
+    model: "@cf/black-forest-labs/flux-2-klein-4b",
+    label: "FLUX.2 klein 4B (Workers AI)",
+    quality: 0.82,
+    speed: 0.85,
     free: true,
+    notes: "Cota grátis diária da Cloudflare (Neurons). Rápido, boa qualidade.",
   },
   {
     provider: "cloudflare",
     kind: "image",
-    model: "@cf/bytedance/stable-diffusion-xl-lightning",
-    label: "SDXL Lightning (Workers AI)",
-    quality: 0.75,
-    speed: 0.98,
+    model: "@cf/black-forest-labs/flux-2-klein-9b",
+    label: "FLUX.2 klein 9B (Workers AI)",
+    quality: 0.86,
+    speed: 0.7,
     free: true,
+    notes: "Cota grátis diária da Cloudflare (Neurons). Mais detalhe que o 4B.",
   },
   {
     provider: "gemini",
@@ -150,15 +152,6 @@ export const MEDIA_MODELS: MediaModel[] = [
     speed: 0.5,
     free: true,
   },
-  {
-    provider: "cloudflare",
-    kind: "video",
-    model: "@cf/lightricks/ltx-video",
-    label: "LTX-Video (Workers AI)",
-    quality: 0.7,
-    speed: 0.6,
-    free: true,
-  },
 
   // ---------------- TTS ----------------
   {
@@ -180,15 +173,6 @@ export const MEDIA_MODELS: MediaModel[] = [
     free: true,
     keyless: true,
     notes: "Reserva sem chave, ideal para textos curtos e avisos.",
-  },
-  {
-    provider: "cloudflare",
-    kind: "tts",
-    model: "@cf/myshell-ai/melotts",
-    label: "MeloTTS (Workers AI)",
-    quality: 0.72,
-    speed: 0.95,
-    free: true,
   },
   {
     provider: "deepinfra",

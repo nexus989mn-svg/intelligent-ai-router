@@ -337,7 +337,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
   let state = await loadMediaRotation(admin, queue);
   state = syncMediaRotation(state, queue, new Set(providers.keys())).state;
 
-  const maxAttempts = Math.min(6, Math.max(1, input.maxAttempts ?? 4));
+  const maxAttempts = Math.min(6, Math.max(1, input.maxAttempts ?? 6));
   let candidates = nextAvailable(state, input.kind, maxAttempts).filter((entry) =>
     providers.has(entry.provider),
   );

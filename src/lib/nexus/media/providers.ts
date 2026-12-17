@@ -4,13 +4,7 @@ import type { ProviderRow } from "../adapters";
 import type { MediaModel } from "./catalog";
 
 export type MediaErrorCode =
-  | "auth"
-  | "no_credit"
-  | "rate_limit"
-  | "timeout"
-  | "unavailable"
-  | "bad_request"
-  | "unknown";
+  "auth" | "no_credit" | "rate_limit" | "timeout" | "unavailable" | "bad_request" | "unknown";
 
 export type MediaCallResult =
   | { ok: true; bytes: Uint8Array; mime: string }
@@ -167,22 +161,25 @@ function pickGeneric(json: any): { data?: string; url?: string; mime?: string } 
 async function cloudflareRun(
   key: string,
   model: string,
-  body: Record<string, unknown>,
+  body: Record<string, unknown> | FormData,
 ): Promise<MediaCallResult> {
   const account = process.env.CLOUDFLARE_ACCOUNT_ID;
   if (!account)
     return { ok: false, status: 0, errorCode: "auth", message: "CLOUDFLARE_ACCOUNT_ID ausente" };
+  const multipart = body instanceof FormData;
   const res = await req(
     `https://api.cloudflare.com/client/v4/accounts/${account}/ai/run/${model}`,
     {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify(body),
+      // FormData define sozinho o Content-Type com o boundary.
+      headers: multipart
+        ? { Authorization: `Bearer ${key}` }
+        : { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      body: multipart ? body : JSON.stringify(body),
     },
   );
   return readBinaryOrJson(res, (json) => {
-    if (json?.success === false)
-      return null;
+    if (json?.success === false) return null;
     const r = json?.result;
     const cand = r?.image ?? r?.audio ?? r?.video ?? (typeof r === "string" ? r : null);
     if (typeof cand !== "string") return null;
@@ -223,7 +220,11 @@ async function geminiGenerate(
 }
 
 // ------------------- POLLINATIONS (imagem, sem chave) -------------------
-async function pollinationsImage(model: string, input: MediaInput, apiKey?: string): Promise<MediaCallResult> {
+async function pollinationsImage(
+  model: string,
+  input: MediaInput,
+  apiKey?: string,
+): Promise<MediaCallResult> {
   const prompt = encodeURIComponent((input.prompt ?? "").slice(0, 1500));
   const params = new URLSearchParams({
     model,
@@ -245,11 +246,21 @@ async function pollinationsImage(model: string, input: MediaInput, apiKey?: stri
   if (!res.ok) return classify(res.status, await res.text().catch(() => ""));
   const mime = res.headers.get("content-type") || "";
   if (!mime.startsWith("image/")) {
-    return { ok: false, status: 502, errorCode: "unavailable", message: "O provedor não devolveu uma imagem válida" };
+    return {
+      ok: false,
+      status: 502,
+      errorCode: "unavailable",
+      message: "O provedor não devolveu uma imagem válida",
+    };
   }
   const bytes = new Uint8Array(await res.arrayBuffer());
   if (bytes.length < 40_000)
-    return { ok: false, status: 502, errorCode: "unavailable", message: "Imagem vazia ou de qualidade insuficiente" };
+    return {
+      ok: false,
+      status: 502,
+      errorCode: "unavailable",
+      message: "Imagem vazia ou de qualidade insuficiente",
+    };
   return { ok: true, bytes, mime };
 }
 
@@ -320,7 +331,9 @@ async function openaiImages(
   model: string,
   input: MediaInput,
 ): Promise<MediaCallResult> {
-  const references = (input.referenceImages ?? []).filter((value) => value.startsWith("data:image/") || value.startsWith("https://")).slice(0, 6);
+  const references = (input.referenceImages ?? [])
+    .filter((value) => value.startsWith("data:image/") || value.startsWith("https://"))
+    .slice(0, 6);
   if (references.length) {
     const form = new FormData();
     form.set("model", model);
@@ -369,7 +382,9 @@ async function openaiImages(
       prompt: input.prompt,
       n: 1,
       size: `${input.width ?? 1024}x${input.height ?? 1024}`,
-      ...(model === "openai/gpt-image-2.5-sunburst" ? { quality: "max", output_format: "png" } : {}),
+      ...(model === "openai/gpt-image-2.5-sunburst"
+        ? { quality: "max", output_format: "png" }
+        : {}),
     }),
   });
   return readBinaryOrJson(res, (json) => {
@@ -383,7 +398,8 @@ async function openaiImages(
 async function lovableVideo(key: string, input: MediaInput): Promise<MediaCallResult> {
   const resolution = input.resolution ?? "720p";
   const duration = `${Math.min(10, Math.max(3, input.seconds ?? 5))}s`;
-  const aspectRatio = input.aspectRatio ?? ((input.height ?? 0) > (input.width ?? 0) ? "9:16" : "16:9");
+  const aspectRatio =
+    input.aspectRatio ?? ((input.height ?? 0) > (input.width ?? 0) ? "9:16" : "16:9");
   const create = await fetch("https://ai.gateway.lovable.dev/v1/videos", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
@@ -394,20 +410,44 @@ async function lovableVideo(key: string, input: MediaInput): Promise<MediaCallRe
     }),
   });
   if (!create.ok) return classify(create.status, await create.text().catch(() => ""));
-  const created = await create.json().catch(() => null) as any;
-  if (!created?.id) return { ok: false, status: 502, errorCode: "unavailable", message: "Job de vídeo sem identificador" };
+  const created = (await create.json().catch(() => null)) as any;
+  if (!created?.id)
+    return {
+      ok: false,
+      status: 502,
+      errorCode: "unavailable",
+      message: "Job de vídeo sem identificador",
+    };
   let job = created;
   while (job.status === "queued" || job.status === "in_progress") {
     await new Promise((resolve) => setTimeout(resolve, 7000));
-    const poll = await req(`https://ai.gateway.lovable.dev/v1/videos/${encodeURIComponent(job.id)}`, { headers: { Authorization: `Bearer ${key}` } });
+    const poll = await req(
+      `https://ai.gateway.lovable.dev/v1/videos/${encodeURIComponent(job.id)}`,
+      { headers: { Authorization: `Bearer ${key}` } },
+    );
     if (!poll.ok) return classify(poll.status, await poll.text().catch(() => ""));
     job = await poll.json().catch(() => null);
   }
-  if (job?.status !== "completed") return { ok: false, status: 502, errorCode: "unavailable", message: job?.error?.message ?? "Geração de vídeo falhou" };
-  const content = await req(`https://ai.gateway.lovable.dev/v1/videos/${encodeURIComponent(job.id)}/content`, { headers: { Authorization: `Bearer ${key}` } });
+  if (job?.status !== "completed")
+    return {
+      ok: false,
+      status: 502,
+      errorCode: "unavailable",
+      message: job?.error?.message ?? "Geração de vídeo falhou",
+    };
+  const content = await req(
+    `https://ai.gateway.lovable.dev/v1/videos/${encodeURIComponent(job.id)}/content`,
+    { headers: { Authorization: `Bearer ${key}` } },
+  );
   if (!content.ok) return classify(content.status, await content.text().catch(() => ""));
   const bytes = new Uint8Array(await content.arrayBuffer());
-  if (bytes.length < 50_000) return { ok: false, status: 502, errorCode: "unavailable", message: "Vídeo gerado vazio ou inválido" };
+  if (bytes.length < 50_000)
+    return {
+      ok: false,
+      status: 502,
+      errorCode: "unavailable",
+      message: "Vídeo gerado vazio ou inválido",
+    };
   return { ok: true, bytes, mime: content.headers.get("content-type") || "video/mp4" };
 }
 
@@ -444,12 +484,26 @@ export async function callMedia(
   // Provedores abertos (sem chave): tentados primeiro, nunca exigem segredo.
   try {
     const pollKey = (row as ProviderRow & { apiKey?: string }).apiKey;
-    if (m.provider === "pollinations" && m.kind === "image" && POLLINATIONS_EDIT_MODELS.has(m.model)) {
-      if (!pollKey) return { ok: false, status: 0, errorCode: "auth", message: "Chave do Pollinations ausente na aba Provedores" };
+    if (
+      m.provider === "pollinations" &&
+      m.kind === "image" &&
+      POLLINATIONS_EDIT_MODELS.has(m.model)
+    ) {
+      if (!pollKey)
+        return {
+          ok: false,
+          status: 0,
+          errorCode: "auth",
+          message: "Chave do Pollinations ausente na aba Provedores",
+        };
       return await openaiImages(pollKey, "https://gen.pollinations.ai/v1", m.model, input);
     }
     if (m.provider === "pollinations" && m.kind === "image")
-      return await pollinationsImage(m.model, input, (row as ProviderRow & { apiKey?: string }).apiKey);
+      return await pollinationsImage(
+        m.model,
+        input,
+        (row as ProviderRow & { apiKey?: string }).apiKey,
+      );
     if (m.provider === "gtts" && m.kind === "tts") return await gttsSpeak(input);
   } catch (e: any) {
     const msg = String(e?.message ?? e);
@@ -463,7 +517,12 @@ export async function callMedia(
 
   const key = process.env[row.secret_name];
   if (!key)
-    return { ok: false, status: 0, errorCode: "auth", message: `Segredo ${row.secret_name} ausente` };
+    return {
+      ok: false,
+      status: 0,
+      errorCode: "auth",
+      message: `Segredo ${row.secret_name} ausente`,
+    };
 
   try {
     if (m.provider === "lovable-ai" && m.kind === "image") {
@@ -471,12 +530,19 @@ export async function callMedia(
     }
     if (m.provider === "lovable-ai" && m.kind === "video") return await lovableVideo(key, input);
     if (m.provider === "cloudflare") {
-      if (m.kind === "image")
-        return await cloudflareRun(key, m.model, {
-          prompt: input.prompt,
-          width: input.width ?? 1024,
-          height: input.height ?? 1024,
-        });
+      if (m.kind === "image") {
+        const prompt = String(input.prompt ?? "").slice(0, 2048);
+        // FLUX.2 na Cloudflare só aceita multipart/form-data (mesmo só com o texto).
+        if (/flux-2/.test(m.model)) {
+          const form = new FormData();
+          form.append("prompt", prompt);
+          form.append("width", String(input.width ?? 1024));
+          form.append("height", String(input.height ?? 1024));
+          return await cloudflareRun(key, m.model, form);
+        }
+        // FLUX.1 schnell: só prompt e passos (largura/altura são recusadas).
+        return await cloudflareRun(key, m.model, { prompt, steps: 4 });
+      }
       if (m.kind === "video")
         return await cloudflareRun(key, m.model, {
           prompt: input.prompt,
@@ -515,10 +581,21 @@ export async function callMedia(
     }
 
     if (m.provider === "deepinfra") {
-      if (m.kind === "image") return await openaiImages(key, base || "https://api.deepinfra.com/v1/openai", m.model, input);
+      if (m.kind === "image")
+        return await openaiImages(
+          key,
+          base || "https://api.deepinfra.com/v1/openai",
+          m.model,
+          input,
+        );
       if (m.kind === "tts") {
         if (m.model.includes("Kokoro"))
-          return await openaiSpeech(key, base || "https://api.deepinfra.com/v1/openai", m.model, input);
+          return await openaiSpeech(
+            key,
+            base || "https://api.deepinfra.com/v1/openai",
+            m.model,
+            input,
+          );
         return await deepinfraInference(key, m.model, { text: input.text });
       }
       if (m.kind === "video")
@@ -535,7 +612,11 @@ export async function callMedia(
             message: "Amostra de voz obrigatória",
           };
         const body = m.model.includes("XTTS")
-          ? { text: input.text, speaker_wav: input.sampleUrl, language: (input.language ?? "pt").slice(0, 2) }
+          ? {
+              text: input.text,
+              speaker_wav: input.sampleUrl,
+              language: (input.language ?? "pt").slice(0, 2),
+            }
           : { text: input.text, audio_prompt: input.sampleUrl };
         return await deepinfraInference(key, m.model, body);
       }
