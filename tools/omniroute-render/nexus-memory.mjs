@@ -143,8 +143,15 @@ export async function restore() {
     try {
       const r = await request("GET");
       if (r.status === 404) {
-        log("nenhum backup ainda (primeira vez)");
-        return { state: "empty" };
+        // Só é "primeira vez" se quem respondeu foi a rota da Nexus (JSON "sem backup").
+        // Uma página 404 em HTML quer dizer que a Nexus publicada ainda não tem a rota.
+        const txt = await r.text().catch(() => "");
+        if (/sem backup/.test(txt) && !/<html/i.test(txt)) {
+          log("nenhum backup ainda (primeira vez)");
+          return { state: "empty" };
+        }
+        log("a Nexus publicada ainda não tem a rota de backup (publique a Nexus no Lovable)");
+        return { state: "failed" };
       }
       if (r.ok) {
         const res = restoreInto(DATA_DIR, Buffer.from(await r.arrayBuffer()));
@@ -176,7 +183,7 @@ export async function save(reason) {
         `salvo na Nexus (${reason}): ${snap.count} arquivo(s), ${Math.round(snap.body.length / 1024)} KB`,
       );
     } else {
-      log(`falha ao salvar (${reason}): ${r.status} ${await r.text().catch(() => "")}`);
+      log(`falha ao salvar (${reason}): ${r.status} ${(await r.text().catch(() => "")).slice(0, 160)}`);
     }
   } catch (e) {
     log(`falha ao salvar (${reason}): ${e?.message ?? e}`);
