@@ -25,8 +25,7 @@ const ROLES: { id: Role; label: string; hint: string }[] = [
   { id: "reserve", label: "Reserva", hint: "DeepSeek, Grok, Qwen…" },
 ];
 const usd = (n: number) => `US$ ${n.toFixed(n < 0.01 ? 5 : n < 1 ? 3 : 2)}`;
-/** Nome gerado pelo Puter para conta temporária (ex.: cheerful_shirt_9464): cota quase zero. */
-const looksTemp = (u?: string | null) => Boolean(u && /^[a-z]+_[a-z]+_\d{3,5}$/.test(u));
+
 
 export function PuterTeamPanel() {
   const qc = useQueryClient();
@@ -85,8 +84,7 @@ export function PuterTeamPanel() {
       const token = p.authToken as string | undefined;
       if (!token) throw new Error("O Puter não devolveu o login. Tente de novo.");
       const user = await p.auth.getUser().catch(() => null);
-      if (user?.is_temp || looksTemp(user?.username))
-        toast.warning("O Puter entrou com uma conta temporária (cota quase zero). Se tiver conta com e-mail, conecte de novo e escolha \"Log in\".");
+      if (user?.is_temp) toast.warning("O Puter entrou com uma conta temporária. Se tiver conta com e-mail, conecte de novo e escolha \"Log in\".");
       return connectFn({ data: { token, username: user?.username ?? null } });
     },
     onSuccess: () => {
@@ -207,10 +205,10 @@ export function PuterTeamPanel() {
         ) : (
           <div className="space-y-3 text-xs">
             <div className="flex flex-wrap items-center gap-2 rounded-lg border border-white/[0.07] p-2.5">
-              {d.account && looksTemp(d.account.username) ? (
+              {u?.ok && u.remainingUsd < 0.002 ? (
                 <p className="w-full text-[11px] text-[var(--color-warning)]">
-                  Essa parece uma conta temporária que o Puter cria sozinho (cota quase zero). Toque em Desconectar, depois em Conectar, e na
-                  janela do Puter escolha "Log in" com o seu e-mail.
+                  A cota grátis do Puter desta conta acabou (ou é quase zero). A Nexus pausou o Puter sozinha e segue com os outros provedores até a
+                  cota renovar. Para usar antes disso, só com upgrade no Puter (menu → Billing).
                 </p>
               ) : null}
               {d.account || d.hasKey ? (

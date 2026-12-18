@@ -71,6 +71,7 @@ export function resetPuterCache() {
   cache = null;
   settingsCache = null;
   tokenCache = null;
+  quotaCache = null;
 }
 
 async function puterProvider(admin: any) {
@@ -130,10 +131,39 @@ async function withOverrides(admin: any, c: NonNullable<typeof cache>) {
   return { ...c, team, enabled: st.enabled };
 }
 
+let quotaCache: { at: number; ok: boolean; remainingUsd: number | null } | null = null;
+export function resetQuotaCache() {
+  quotaCache = null;
+}
+/** Cota do mês no Puter. Sem saldo, o Puter sai do time sozinho até renovar (checa a cada 30 min). */
+export async function puterQuota(admin: any) {
+  if (quotaCache && Date.now() - quotaCache.at < 30 * 60_000) return quotaCache;
+  let ok = true;
+  let remainingUsd: number | null = null;
+  try {
+    const token = await ensurePuterToken(admin);
+    if (token) {
+      const r = await fetch("https://api.puter.com/metering/usage", { headers: { Authorization: `Bearer ${token}` } });
+      if (r.ok) {
+        const u = parsePuterUsage(await r.json());
+        if (u) {
+          remainingUsd = u.remainingUsd;
+          ok = u.remainingUsd >= 0.002; // menos que isso não paga nem uma resposta
+        }
+      }
+    }
+  } catch {
+    /* sem leitura da cota: segue tentando (o 402 do Puter também pausa) */
+  }
+  quotaCache = { at: Date.now(), ok, remainingUsd };
+  return quotaCache;
+}
+
 /** Destinos no Puter para um papel. Vazio se não há chave, se o Puter está desligado ou sem cota no mês. */
 export async function puterTargets(admin: any, role: PuterRole): Promise<Target[]> {
   if (!(await ensurePuterToken(admin))) return [];
   if (!(await puterSettings(admin)).enabled) return [];
+  if (!(await puterQuota(admin)).ok) return [];
   try {
     const p = await puterProvider(admin);
     if (p && p.enabled === false) return [];

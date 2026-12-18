@@ -180,3 +180,7 @@ Cada filme leva uns 10 a 20 minutos e gasta bastante token da IA. Os guias de es
 - Workflows do GitHub (projeto e segurança) avisam a Nexus quando falham no preparo, com o número da execução.
 - Chat: aviso quando a máquina do GitHub não começa em 6 minutos.
 - Time do Puter: "Conectar/Reconectar" sempre abre o login de novo (não reaproveita a conta temporária que o Puter cria sozinho) e avisa quando a conta conectada é temporária. Valores pequenos da cota com mais casas.
+
+## V26 — Puter sem cota
+- A Nexus lê a cota do Puter (a cada 30 min) e, sem saldo, tira o Puter do time sozinha (chat, criar projeto, mídia) até renovar.
+- O aviso de "conta temporária" pelo nome saiu (contas do Google também têm nome automático); agora o aviso é pela cota.

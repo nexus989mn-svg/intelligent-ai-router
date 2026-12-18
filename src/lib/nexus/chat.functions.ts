@@ -532,8 +532,9 @@ export const chatSend = createServerFn({ method: "POST" })
       }
     }
     // Pedido com skill: o Claude do Puter (servidor, PUTER_API_KEY) vem primeiro; se falhar, segue a fila.
+    // pedido com skill: o time do Puter (plano/visual) primeiro, se houver cota
     const skillTargets = skills.some((sk) => sk.slug !== "ponytail")
-      ? [{ provider_slug: "puter", model_id: process.env.PUTER_SKILL_MODEL?.trim() || "claude-sonnet-5" }]
+      ? await (await import("./puter-team.server")).puterTargets(db, "design")
       : [];
     // Placar: o modelo que mais acertou neste tipo de tarefa vem antes do resto da fila.
     const learned = fixedTargets.length ? null : await bestModel(db, String(specialty ?? "chat"));
