@@ -34,7 +34,7 @@ export function mimeOf(path: string) {
 
 /** Arquivos sem extensão são rotas SPA e usam o index.html como fallback. */
 export function shouldFallbackToIndex(file: string) {
-  return file !== "index.html" && !/\\.[a-z0-9]{1,6}$/i.test(file);
+  return file !== "index.html" && !/\.[a-z0-9]{1,6}$/i.test(file);
 }
 
 /** Caminho pedido → arquivo guardado. Sem extensão = rota do app (index.html). */
