@@ -337,10 +337,16 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
         const { runGateway, runGatewayStream } = await import("@/lib/nexus/gateway");
 
         // Skills só quando o app pede explicitamente: apps existentes não mudam.
+        // Agentes da CODFAX (cabeçalho X-Nexus-Agente) recebem sempre as skills marcadas para eles.
         {
-          const { wantsApiSkills, withApiSkills } = await import("@/lib/nexus/skills.server");
-          if (wantsApiSkills(request, body))
-            body.messages = (await withApiSkills(supabaseAdmin, body.messages)).messages;
+          const { wantsApiSkills, withApiSkills, markSkillsUsed } = await import("@/lib/nexus/skills.server");
+          const { agentFromHeader } = await import("@/lib/nexus/codfax-agents");
+          const agent = agentFromHeader(request.headers.get("x-nexus-agente"));
+          if (agent || wantsApiSkills(request, body)) {
+            const r = await withApiSkills(supabaseAdmin, body.messages, { agent });
+            body.messages = r.messages;
+            if (r.used.length) void markSkillsUsed(supabaseAdmin, r.used);
+          }
         }
 
         // Streaming real: as palavras chegam conforme o provedor gera (sem tools).

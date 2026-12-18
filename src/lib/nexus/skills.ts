@@ -52,6 +52,26 @@ export function pickSkills(
   return [...forced, ...auto].slice(0, opts.max ?? 2);
 }
 
+/** Skills de um agente da CODFAX: as marcadas para ele (ou para todos) entram sempre,
+ *  mais as da API que o texto acionar. Poucas e curtas, para gastar poucos tokens. */
+export function pickAgentSkills(skills: SkillRow[], text: string, agent: string, max = 2) {
+  const mine = (s: SkillRow) =>
+    (s.applies_to ?? []).includes(`codfax:${agent}`) || (s.applies_to ?? []).includes("codfax:*");
+  const usable = skills.filter((s) => s.enabled);
+  const own = usable
+    .filter(mine)
+    .map((s) => ({ s, score: scoreSkill(s, text) + ((s.applies_to ?? []).includes(`codfax:${agent}`) ? 1 : 0) }))
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.s);
+  const api = usable
+    .filter((s) => !mine(s) && (s.applies_to ?? []).includes("api"))
+    .map((s) => ({ s, score: scoreSkill(s, text) }))
+    .filter((x) => x.score >= 2)
+    .sort((a, b) => b.score - a.score)
+    .map((x) => x.s);
+  return [...own, ...api].slice(0, max);
+}
+
 /** Corta instruções longas sem quebrar no meio de uma linha. */
 export function clip(text: string, max: number) {
   if (text.length <= max) return text;

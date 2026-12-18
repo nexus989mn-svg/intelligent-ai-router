@@ -14,6 +14,7 @@ import {
 import { skillsImportUrl, skillsWebSearch, skillsWriteAI } from "@/lib/nexus/agents.functions";
 import { SkillBindingEditor, useSkillBindings } from "./SkillBindingEditor";
 import { Globe, Link2, Loader2, Sparkles } from "lucide-react";
+import { CODFAX_AGENTS, CODFAX_ALL, codfaxScope } from "@/lib/nexus/codfax-agents";
 
 type Skill = {
   id?: string;
@@ -23,7 +24,7 @@ type Skill = {
   category: string;
   triggers: string[];
   instructions: string;
-  applies_to: ("chat" | "api" | "designer")[];
+  applies_to: string[];
   enabled: boolean;
   origin?: string;
   uses?: number;
@@ -40,7 +41,14 @@ const EMPTY: Skill = {
   enabled: true,
 };
 
-const SCOPES: { id: Skill["applies_to"][number]; label: string; hint: string }[] = [
+/** Nome legível de um escopo ("codfax:sdr" vira "Rafael"). */
+function scopeLabel(a: string) {
+  if (a === CODFAX_ALL) return "Todos os agentes CODFAX";
+  if (a.startsWith("codfax:")) return CODFAX_AGENTS.find((g) => codfaxScope(g.slug) === a)?.name ?? a;
+  return a;
+}
+
+const SCOPES: { id: string; label: string; hint: string }[] = [
   { id: "chat", label: "Chat da Nexus", hint: "ativa no chat do painel" },
   { id: "api", label: "API (opcional)", hint: 'só quando o app envia nexus_skills: "auto"' },
   { id: "designer", label: "Designer", hint: "orienta o Design Studio" },
@@ -247,7 +255,7 @@ export function SkillsPanel() {
                       key={a}
                       className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary"
                     >
-                      {a}
+                      {scopeLabel(a)}
                     </span>
                   ))}
                   {s.triggers.slice(0, 4).map((t) => (
@@ -440,6 +448,34 @@ function SkillEditor({
                   {sc.label}
                 </label>
               ))}
+            </div>
+          </fieldset>
+          <fieldset>
+            <legend className="text-xs text-muted-foreground">
+              Agentes da CODFAX (recebem esta skill em toda chamada pela Nexus)
+            </legend>
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {[{ slug: "*", name: "Todos", role: "toda a equipe" }, ...CODFAX_AGENTS].map((g) => {
+                const id = g.slug === "*" ? CODFAX_ALL : codfaxScope(g.slug);
+                const on = s.applies_to.includes(id);
+                return (
+                  <button
+                    type="button"
+                    key={id}
+                    title={g.role}
+                    aria-pressed={on}
+                    onClick={() =>
+                      setS({
+                        ...s,
+                        applies_to: on ? s.applies_to.filter((a) => a !== id) : [...s.applies_to, id],
+                      })
+                    }
+                    className={`rounded-full border px-2.5 py-1 text-xs transition ${on ? "border-primary bg-primary/15 text-primary" : "border-border text-muted-foreground hover:text-foreground"}`}
+                  >
+                    {g.name}
+                  </button>
+                );
+              })}
             </div>
           </fieldset>
           <label className="block">

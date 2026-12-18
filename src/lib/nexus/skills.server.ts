@@ -61,8 +61,9 @@ export function wantsApiSkills(request: Request, body: any) {
 export async function withApiSkills(
   admin: any,
   messages: any[],
+  opts: { agent?: string | null } = {},
 ): Promise<{ messages: any[]; used: string[] }> {
-  const { buildSkillSystemPrompt } = await import("./skills");
+  const { buildSkillSystemPrompt, pickAgentSkills } = await import("./skills");
   const text = messages
     .filter((m) => m?.role === "user")
     .slice(-2)
@@ -74,11 +75,15 @@ export async function withApiSkills(
           : "",
     )
     .join("\n");
-  const picked = await selectSkills(admin, text, "api");
+  const picked = opts.agent
+    ? pickAgentSkills(await loadSkills(admin), text, opts.agent)
+    : await selectSkills(admin, text, "api");
   if (!picked.length) return { messages, used: [] };
-  const sys = {
-    role: "system",
-    content: buildSkillSystemPrompt(picked, { persona: false, budget: 6000 }),
-  };
-  return { messages: [sys, ...messages], used: picked.map((s) => s.slug) };
+  // agente da CODFAX: texto curto (cada token conta); app comum: como antes
+  const content = buildSkillSystemPrompt(picked, { persona: false, budget: opts.agent ? 1600 : 6000 });
+  const used = picked.map((s) => s.slug);
+  const first = messages[0];
+  if (opts.agent && first?.role === "system" && typeof first.content === "string")
+    return { messages: [{ ...first, content: `${first.content}\n\n${content}` }, ...messages.slice(1)], used };
+  return { messages: [{ role: "system", content }, ...messages], used };
 }

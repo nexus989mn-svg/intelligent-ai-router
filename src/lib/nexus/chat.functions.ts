@@ -537,7 +537,14 @@ const SkillInput = z.object({
   category: z.string().max(40).default("geral"),
   triggers: z.array(z.string().min(1).max(60)).max(30).default([]),
   instructions: z.string().min(10).max(60_000),
-  applies_to: z.array(z.enum(["chat", "api", "designer"])).min(1),
+  applies_to: z
+    .array(
+      z.union([
+        z.enum(["chat", "api", "designer"]),
+        z.string().regex(/^codfax:(\*|[a-z0-9-]{2,40})$/),
+      ]),
+    )
+    .min(1),
   enabled: z.boolean().default(true),
 });
 
