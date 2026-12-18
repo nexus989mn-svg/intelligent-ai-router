@@ -8,7 +8,7 @@ export const Route = createFileRoute("/api/public/preview/$")({
       GET: async ({ params }) => {
         const [id, key, ...rest] = String(params._splat ?? "").split("/");
         if (!/^[0-9a-f-]{36}$/i.test(id ?? "") || !/^[0-9a-f]{24}$/.test(key ?? "")) return new Response("Não encontrado", { status: 404 });
-        const { mimeOf, previewFile, PREVIEW_HEADERS } = await import("@/lib/nexus/preview");
+        const { mimeOf, previewFile, shouldFallbackToIndex, PREVIEW_HEADERS } = await import("@/lib/nexus/preview");
         const file = previewFile(rest.join("/"));
         if (!file) return new Response("Não encontrado", { status: 404 });
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -19,7 +19,7 @@ export const Route = createFileRoute("/api/public/preview/$")({
         let dl = await db.storage.from("nexus-media").download(`builds/${id}/site/${servedFile}`);
         // Rotas SPA (ex.: /dashboard) são servidas pelo index.html.
         // O MIME precisa refletir o arquivo realmente entregue, não a URL pedida.
-        if ((dl.error || !dl.data) && servedFile !== "index.html" && !/\.[a-z0-9]{1,6}$/i.test(servedFile)) {
+        if ((dl.error || !dl.data) && shouldFallbackToIndex(servedFile)) {
           servedFile = "index.html";
           dl = await db.storage.from("nexus-media").download(`builds/${id}/site/${servedFile}`);
         }
