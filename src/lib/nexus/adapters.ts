@@ -267,6 +267,8 @@ export interface ProviderRow {
 export const KEYLESS = "KEYLESS";
 export function getProviderSecret(secret_name: string): string | undefined {
   if (secret_name === KEYLESS) return "";
+  // Puter conectado pela conta (login com e-mail na aba "Time do Puter"): token guardado pela Nexus
+  if (secret_name === "PUTER_ACCOUNT") return process.env.PUTER_API_KEY || (globalThis as any).__nexusPuterToken || undefined;
   return process.env[secret_name];
 }
 

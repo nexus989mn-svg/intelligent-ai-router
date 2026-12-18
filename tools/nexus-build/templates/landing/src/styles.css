@@ -1,0 +1,38 @@
+:root {
+  --bg: #0b0b0f;
+  --surface: #15151c;
+  --text: #f4f2ee;
+  --muted: #a9a6a0;
+  --accent: #e0b25a;
+  --radius: 14px;
+  --font-display: "Georgia", "Times New Roman", serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-body); line-height: 1.6; }
+img { max-width: 100%; display: block; }
+a { color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.1; margin: 0 0 0.5em; }
+h1 { font-size: clamp(2.4rem, 7vw, 5rem); }
+h2 { font-size: clamp(1.8rem, 4vw, 2.8rem); }
+.nav { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 0.9rem clamp(1rem, 4vw, 3rem); background: rgba(11, 11, 15, 0.8); backdrop-filter: blur(8px); }
+.brand { font-family: var(--font-display); font-size: 1.2rem; text-decoration: none; }
+.hero { min-height: 88vh; display: grid; place-items: center; text-align: center; padding: 4rem clamp(1rem, 5vw, 4rem); }
+.lead { color: var(--muted); font-size: clamp(1.05rem, 2.2vw, 1.35rem); max-width: 40ch; margin: 0 auto 2rem; }
+.section { padding: clamp(3rem, 8vw, 7rem) clamp(1rem, 5vw, 4rem); max-width: 1200px; margin: 0 auto; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1.25rem; }
+.card { background: var(--surface); border-radius: var(--radius); padding: 1.5rem; height: 100%; }
+.card p { color: var(--muted); margin: 0; }
+.btn { display: inline-block; background: var(--accent); color: #111; font-weight: 700; padding: 0.9rem 1.6rem; border-radius: 999px; text-decoration: none; transition: transform 0.2s; }
+.btn:hover { transform: translateY(-2px); }
+.btn-small { padding: 0.55rem 1rem; font-size: 0.9rem; }
+.footer { padding: 2rem; text-align: center; color: var(--muted); font-size: 0.9rem; }
+.reveal { opacity: 0; transform: translateY(24px); transition: opacity 0.8s ease, transform 0.8s ease; }
+.reveal.is-in { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .reveal { opacity: 1; transform: none; transition: none; }
+}

@@ -1,5 +1,6 @@
 // Nexus 3D — foto → modelo 3D → textura da foto, com visualização e exportação em vários formatos.
 import { useEffect, useRef, useState } from "react";
+import { MediaRefsPanel } from "./MediaRefsPanel";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import {
@@ -577,6 +578,7 @@ export function Mesh3DPanel() {
   const [model, setModel] = useState<Model | null>(null);
   return (
     <div className="space-y-4">
+      <MediaRefsPanel target="3d" compact />
       <div className="nx-glass flex flex-wrap items-center gap-4 p-4">
         <NexoMascot size={56} state="idle" />
         <div className="min-w-0 flex-1">

@@ -50,43 +50,47 @@ export const knowledgeList = createServerFn({ method: "GET" })
   });
 
 /** Sobe um arquivo (texto, PDF, Word…) ou um ZIP de projeto para a biblioteca. */
+export const knowledgeAddInput = z.object({ name: z.string().min(1).max(200), mime: z.string().max(120).default(""), base64: z.string().max(14_000_000) });
+
+export async function knowledgeAddCore(data: z.infer<typeof knowledgeAddInput>, userId: string | null = null) {
+  const db = await admin();
+  const { indexDoc, fileToText } = await import("./study.server");
+  const { looksSecret } = await import("./study");
+  const bytes = Uint8Array.from(atob(data.base64.replace(/^data:[^,]+,/, "")), (c) => c.charCodeAt(0));
+  const files: { name: string; text: string }[] = [];
+  if (/\.zip$/i.test(data.name)) {
+    const { unzipSync, strFromU8 } = await import("fflate");
+    const all = unzipSync(bytes);
+    for (const [path, b] of Object.entries(all)) {
+      if (SKIP_PATH.test(`/${path}`) || !TEXT_EXT.test(path) || b.length > 400_000 || /(^|\/)\.env/.test(path)) continue;
+      files.push({ name: `${data.name}/${path}`, text: strFromU8(b) });
+      if (files.length >= 120) break;
+    }
+  } else if (TEXT_EXT.test(data.name) || data.mime.startsWith("text/")) {
+    files.push({ name: data.name, text: new TextDecoder().decode(bytes) });
+  } else {
+    const t = await fileToText(data.name, bytes, data.mime);
+    if (!t) throw new Error("Não consegui ler esse arquivo. Tente PDF, Word, texto ou ZIP.");
+    files.push({ name: data.name, text: t });
+  }
+  let chunks = 0;
+  let skipped = 0;
+  for (const f of files) {
+    if (looksSecret(f.text)) {
+      skipped++; // arquivo com chave/senha não entra
+      continue;
+    }
+    chunks += (await indexDoc(db, { source: "upload", ref: f.name, title: f.name, text: f.text })).chunks;
+  }
+  return { files: files.length - skipped, skipped, chunks };
+}
+
 export const knowledgeAdd = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
-    z.object({ name: z.string().min(1).max(200), mime: z.string().max(120).default(""), base64: z.string().max(14_000_000) }).parse(d),
-  )
+  .inputValidator((d: unknown) => knowledgeAddInput.parse(d))
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
-    const db = await admin();
-    const { indexDoc, fileToText } = await import("./study.server");
-    const { looksSecret } = await import("./study");
-    const bytes = Uint8Array.from(atob(data.base64.replace(/^data:[^,]+,/, "")), (c) => c.charCodeAt(0));
-    const files: { name: string; text: string }[] = [];
-    if (/\.zip$/i.test(data.name)) {
-      const { unzipSync, strFromU8 } = await import("fflate");
-      const all = unzipSync(bytes);
-      for (const [path, b] of Object.entries(all)) {
-        if (SKIP_PATH.test(`/${path}`) || !TEXT_EXT.test(path) || b.length > 400_000 || /(^|\/)\.env/.test(path)) continue;
-        files.push({ name: `${data.name}/${path}`, text: strFromU8(b) });
-        if (files.length >= 120) break;
-      }
-    } else if (TEXT_EXT.test(data.name) || data.mime.startsWith("text/")) {
-      files.push({ name: data.name, text: new TextDecoder().decode(bytes) });
-    } else {
-      const t = await fileToText(data.name, bytes, data.mime);
-      if (!t) throw new Error("Não consegui ler esse arquivo. Tente PDF, Word, texto ou ZIP.");
-      files.push({ name: data.name, text: t });
-    }
-    let chunks = 0;
-    let skipped = 0;
-    for (const f of files) {
-      if (looksSecret(f.text)) {
-        skipped++; // arquivo com chave/senha não entra
-        continue;
-      }
-      chunks += (await indexDoc(db, { source: "upload", ref: f.name, title: f.name, text: f.text })).chunks;
-    }
-    return { files: files.length - skipped, skipped, chunks };
+    return knowledgeAddCore(data, ((context as any)?.userId as string) ?? null);
   });
 
 export const knowledgeDelete = createServerFn({ method: "POST" })

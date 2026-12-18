@@ -9,6 +9,7 @@ import {
   Bug,
   Clapperboard,
   Code2,
+  Hammer,
   FileText,
   Image as ImageIcon,
   KeyRound,
@@ -17,6 +18,7 @@ import {
   Package,
   Palette,
   PlugZap,
+  Users,
   RefreshCw,
   Rocket,
   Settings,
@@ -52,6 +54,9 @@ export type SectionId =
   | "ai_center"
   | "omniroute_panel"
   | "dev_engine"
+  | "build"
+  | "api_hub"
+  | "puter_team"
   | "security_lab"
   | "system";
 
@@ -100,6 +105,8 @@ export const FUNCTIONS: FunctionItem[] = [
     hint: "Superpoderes da Nexus",
   },
   { id: "knowledge", label: "Biblioteca", icon: BrainCircuit, group: "Inteligência", hint: "O que a Nexus estudou e aprendeu" },
+  { id: "puter_team", label: "Time do Puter", icon: Users, group: "Inteligência", hint: "Claude, Codex, Gemini: quem faz o quê e a cota do mês" },
+  { id: "api_hub", label: "API", icon: PlugZap, group: "Gateway IA", hint: "Todas as APIs, exemplos e chaves" },
   {
     id: "ai_center",
     label: "Modelos e especialidades",
@@ -164,6 +171,13 @@ export const FUNCTIONS: FunctionItem[] = [
     hint: "Objetivos em etapas",
   },
   { id: "nexus_bolt", label: "Nexus Bolt", icon: Zap, group: "Automação", hint: "Ações rápidas" },
+  {
+    id: "build",
+    label: "Criar projeto",
+    icon: Hammer,
+    group: "Automação",
+    hint: "Landing pages e sistemas do pedido à entrega",
+  },
   {
     id: "dev_engine",
     label: "Motor de desenvolvimento",

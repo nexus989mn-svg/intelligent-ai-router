@@ -1,0 +1,41 @@
+# "Criar projeto" da Nexus: constrói, testa, audita e devolve o ZIP.
+# Sem segredo no GitHub: a Nexus manda um token que só vale para este projeto.
+name: Nexus Projeto
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Projeto da Nexus
+        required: true
+      job_token:
+        description: Token do pedido (só vale para este projeto)
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: nexus-build-${{ inputs.job_id }}
+jobs:
+  projeto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Esconder o token nos logs
+        run: echo "::add-mask::${{ inputs.job_token }}"
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            tools/nexus-build
+            src/lib/nexus/security-lab
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Ferramentas (navegador para os prints e tsx para a auditoria)
+        working-directory: tools/nexus-build
+        run: |
+          npm install --no-audit --no-fund --no-save playwright-core@1.49.1 tsx@4.19.2
+          node node_modules/playwright-core/cli.js install --with-deps chromium-headless-shell
+      - name: Construir
+        env:
+          JOB_TOKEN: ${{ inputs.job_token }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: node tools/nexus-build/build.mjs

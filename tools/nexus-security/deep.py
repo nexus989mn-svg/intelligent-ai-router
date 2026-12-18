@@ -354,6 +354,39 @@ def strix(url):
     return {"ran": True, "summary": text}
 
 
+def nexus_scanner(root):
+    """Mesmo scanner do Security Lab (achados, rotas, barreiras) + revisão por IA com segunda conferência."""
+    here = Path(__file__).resolve().parent.parent
+    tsx = here / "nexus-build" / "node_modules" / ".bin" / "tsx"
+    cmd = [str(tsx)] if tsx.exists() else ["npx", "--yes", "tsx"]
+    r = run(cmd + [str(here / "nexus-build" / "audit.ts"), str(root), "--ai"], timeout=600)
+    data = json.loads(r.stdout[r.stdout.index("{"):])
+    res = {"findings": data.get("findings", []), "surface": data.get("surface", []), "defenses": data.get("defenses", []),
+           "files": data.get("files", 0), "ai": [], "aiModel": None}
+    tools["scanner"] = f"{len(res['findings'])} achado(s) · {len(res['surface'])} rota(s)"
+    files = data.get("aiFiles") or []
+    if files:
+        stage("IA revisando o código")
+        try:
+            ai = json.loads(call(API, "POST", json.dumps({"op": "sec_ai", "files": files[:10]}).encode(), {"Content-Type": "application/json"}, timeout=600))
+            res["ai"] = [dict(f, id=f"a{i+1}") for i, f in enumerate(ai.get("findings") or [])]
+            res["aiModel"] = ai.get("model")
+            tools["ia"] = f"{len(res['ai'])} achado(s) confirmados pela segunda IA" + (f" ({ai.get('model')})" if ai.get("model") else "")
+        except Exception as e:
+            tools["ia"] = f"falhou: {str(e)[:120]}"
+    return res
+
+
+def scanner_routes(found):
+    out = []
+    for f in found:
+        if f.get("rule") in ("route-no-auth", "admin-open"):
+            m = re.match(r"^([A-Z,]+)\s+(\S+)", f.get("evidence", ""))
+            if m:
+                out.append({"methods": m.group(1).split(","), "path": m.group(2), "needs_auth": True})
+    return out[:80]
+
+
 def main():
     info = json.loads(call(API))
     stage("abrindo o projeto")
@@ -370,6 +403,14 @@ def main():
         out["rls"] = rls(root)
     except Exception as e:
         tools["postgres"] = f"falhou: {str(e)[:120]}"
+    if info.get("scanner"):
+        stage("scanner da Nexus")
+        try:
+            out["scanner"] = nexus_scanner(root)
+            if not info.get("routes"):
+                info["routes"] = scanner_routes(out["scanner"]["findings"])
+        except Exception as e:
+            tools["scanner"] = f"falhou: {str(e)[:120]}"
     if info.get("url"):
         stage("testando o site")
         try:

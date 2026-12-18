@@ -1,6 +1,7 @@
 // Media Queue — painel isolado da 3ª fila (imagem + vídeo).
 // Aditivo: não altera Gateway, Project Queue, n8n ou Nexus IA.
 import { useState } from "react";
+import { CopyCheck, MediaRefsPanel } from "./MediaRefsPanel";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -130,6 +131,7 @@ export function MediaQueuePanel() {
 
   return (
     <div className="flex flex-col gap-4">
+      {tab === "run" && <MediaRefsPanel target={kind} compact />}
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
         {TABS.map((t) => (
           <button
@@ -253,6 +255,7 @@ export function MediaQueuePanel() {
                       className="w-full rounded-md border border-border"
                     />
                   )}
+                  {(result.kind === "image" || result.kind === "video") && <CopyCheck url={result.url} kind={result.kind} />}
                   <div className="flex items-center gap-2">
                     <a
                       href={result.url}

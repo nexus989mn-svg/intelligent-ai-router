@@ -515,6 +515,14 @@ export async function callMedia(
     };
   }
 
+  if (m.provider === "puter") {
+    const P = await import("../puter-media.server");
+    const model = m.model === "auto" ? undefined : m.model;
+    if (m.kind === "image") return await P.puterImage(String(input.prompt ?? ""), model);
+    if (m.kind === "video") return await P.puterVideo(String(input.prompt ?? ""), input.seconds, model);
+    if (m.kind === "tts") return await P.puterSpeech(String(input.text ?? ""), input.language, input.voice);
+    return { ok: false, status: 400, errorCode: "bad_request", message: "O Puter não clona voz" };
+  }
   const key = process.env[row.secret_name];
   if (!key)
     return {

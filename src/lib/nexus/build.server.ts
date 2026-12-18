@@ -1,0 +1,250 @@
+// "Criar projeto": memória do que deu certo. Projeto aprovado vira modelo; erro corrigido vira lição.
+// Tudo fica em mq_jobs (kind "build"), sem tabela nova.
+export type BuildType = "landing" | "sistema";
+
+const words = (s: string) =>
+  new Set(
+    s
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length > 3),
+  );
+
+export function jaccard(a: string, b: string) {
+  const A = words(a);
+  const B = words(b);
+  if (!A.size || !B.size) return 0;
+  let n = 0;
+  for (const w of A) if (B.has(w)) n++;
+  return n / (A.size + B.size - n);
+}
+
+export function cosine(a: number[], b: number[]) {
+  let d = 0;
+  let x = 0;
+  let y = 0;
+  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+    d += a[i]! * b[i]!;
+    x += a[i]! ** 2;
+    y += b[i]! ** 2;
+  }
+  return x && y ? d / Math.sqrt(x * y) : 0;
+}
+
+/** Melhor projeto aprovado parecido com o pedido (mesmo tipo). Abaixo do mínimo, nenhum. */
+export function bestModel(
+  brief: string,
+  emb: number[] | null,
+  approved: { id: string; prompt: string; meta: any }[],
+) {
+  let best: { id: string; title: string; score: number } | null = null;
+  for (const a of approved) {
+    const e = Array.isArray(a.meta?.emb) ? (a.meta.emb as number[]) : null;
+    const score = emb && e ? cosine(emb, e) : jaccard(brief, a.meta?.brief ?? a.prompt);
+    const min = emb && e ? 0.6 : 0.12;
+    if (score >= min && (!best || score > best.score)) best = { id: a.id, title: a.meta?.plan?.name ?? a.prompt.slice(0, 60), score };
+  }
+  return best;
+}
+
+export async function approvedBuilds(db: any, type: BuildType) {
+  const { data } = await db
+    .from("mq_jobs")
+    .select("id, prompt, meta")
+    .eq("kind", "build")
+    .eq("status", "succeeded")
+    .order("created_at", { ascending: false })
+    .limit(200);
+  return ((data ?? []) as any[]).filter((j) => j.meta?.approved === true && j.meta?.type === type && j.meta?.zip_path);
+}
+
+export async function briefEmbedding(brief: string) {
+  try {
+    const { embed } = await import("./study.server");
+    return (await embed([brief.slice(0, 2000)]))?.[0] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Lições aprendidas nos projetos do mesmo tipo (mais novas primeiro, sem repetir). */
+export async function lessonsFor(db: any, type: BuildType, max = 20) {
+  const { data } = await db
+    .from("mq_jobs")
+    .select("meta")
+    .eq("kind", "build")
+    .order("created_at", { ascending: false })
+    .limit(150);
+  return mergeLessons(((data ?? []) as any[]).filter((j) => j.meta?.type === type).map((j) => j.meta?.lessons ?? []), max);
+}
+
+export function mergeLessons(lists: unknown[][], max = 20) {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const list of lists)
+    for (const l of list) {
+      const s = String(l ?? "").trim().slice(0, 240);
+      const k = s.toLowerCase().replace(/\W+/g, " ").trim();
+      if (s.length < 8 || seen.has(k)) continue;
+      seen.add(k);
+      out.push(s);
+      if (out.length >= max) return out;
+    }
+  return out;
+}
+
+/** Plano devolvido pela IA → formato fixo (ou null). */
+export function parsePlan(text: string) {
+  const m = /\{[\s\S]*\}/.exec(text ?? "");
+  if (!m) return null;
+  let p: any;
+  try {
+    p = JSON.parse(m[0]);
+  } catch {
+    return null;
+  }
+  const list = (x: unknown, n = 20) =>
+    (Array.isArray(x) ? x : [])
+      .map((v) => (typeof v === "string" ? v : (v?.name ?? v?.title ?? JSON.stringify(v))))
+      .map((v) => String(v).slice(0, 300))
+      .filter(Boolean)
+      .slice(0, n);
+  const steps = (Array.isArray(p.steps) ? p.steps : [])
+    .map((s: any) => ({
+      title: String(s?.title ?? s ?? "").slice(0, 80),
+      detail: String(s?.detail ?? "").slice(0, 1200),
+      who: (s?.who === "logic" ? "logic" : "design") as "design" | "logic",
+    }))
+    .filter((s: any) => s.title)
+    .slice(0, 8);
+  if (!p.name || !steps.length) return null;
+  return {
+    name: String(p.name).slice(0, 80),
+    summary: String(p.summary ?? "").slice(0, 600),
+    pages: list(p.pages),
+    features: list(p.features, 30),
+    data: list(p.data),
+    outOfScope: list(p.outOfScope ?? p.out_of_scope),
+    questions: list(p.questions, 6),
+    steps,
+  };
+}
+export type BuildPlan = NonNullable<ReturnType<typeof parsePlan>>;
+
+// ---------- skills na criação ----------
+/** Seções "## N. Título" de uma skill, dentro do orçamento de caracteres. */
+export function skillSections(text: string, wanted: string[], budget: number) {
+  const parts = text.split(/\n(?=## )/);
+  const keep = parts.filter((p) => wanted.some((w) => p.startsWith(`## ${w}`)));
+  let out = "";
+  for (const p of keep.length ? keep : parts) {
+    if (out.length + p.length > budget) {
+      out += p.slice(0, Math.max(0, budget - out.length));
+      break;
+    }
+    out += `${p}\n`;
+  }
+  return out.trim();
+}
+
+/** Skills que entram em cada fase: plano (grill-me + direção) e construção (premium, cinematográfica, Ponytail). */
+export async function buildSkills(admin: any, phase: "plan" | "build", type: BuildType) {
+  const { loadSkills } = await import("./skills.server");
+  const rows = (await loadSkills(admin)).filter((s: any) => s.enabled !== false);
+  const get = (slug: string) => rows.find((s: any) => s.slug === slug)?.instructions as string | undefined;
+  const picks: { slug: string; text: string }[] = [];
+  const add = (slug: string, wanted: string[], budget: number) => {
+    const t = get(slug);
+    if (t) picks.push({ slug, text: wanted.length ? skillSections(t, wanted, budget) : t.slice(0, budget) });
+  };
+  if (phase === "plan") {
+    add("grill-me", [], 1900);
+    if (type === "landing") add("premium-business-websites", ["2.", "4.", "7.", "8.", "10."], 5000);
+    else add("planejamento-de-projeto", [], 800);
+  } else {
+    if (type === "landing") {
+      add("premium-business-websites", ["7.", "8.", "10.", "11.", "12."], 5500);
+      add("cinematic-web-studio", ["Creative direction", "Motion and 3D", "Performance and accessibility"], 2600);
+    } else {
+      add("revisao-de-codigo", [], 600);
+    }
+    add("ponytail", ["The smallest complete change"], 1200);
+  }
+  if (picks.length) {
+    const { markSkillsUsed } = await import("./skills.server");
+    await markSkillsUsed(admin, picks.map((p) => p.slug)).catch(() => undefined);
+  }
+  return picks.map((p) => `### Skill: ${p.slug}\n${p.text}`).join("\n\n");
+}
+
+// ---------- estudos de técnica (referências e projetos aprovados) ----------
+export type Study = { id: string; name: string; type: BuildType; study: string; fingerprint: string[]; emb: number[] | null; source: "referencia" | "aprovado" };
+
+export async function allStudies(db: any, type: BuildType): Promise<Study[]> {
+  const { data } = await db
+    .from("mq_jobs")
+    .select("id, kind, prompt, meta")
+    .in("kind", ["build_ref", "build"])
+    .order("created_at", { ascending: false })
+    .limit(300);
+  return ((data ?? []) as any[])
+    .filter((j) => j.meta?.type === type && j.meta?.study && (j.kind === "build_ref" ? j.meta?.active !== false : j.meta?.approved === true))
+    .map((j) => ({
+      id: j.id,
+      name: j.kind === "build_ref" ? j.prompt : (j.meta?.plan?.name ?? j.prompt),
+      type,
+      study: String(j.meta.study),
+      fingerprint: Array.isArray(j.meta.fingerprint) ? j.meta.fingerprint : [],
+      emb: Array.isArray(j.meta.emb) ? j.meta.emb : null,
+      source: j.kind === "build_ref" ? "referencia" : "aprovado",
+    }));
+}
+
+/** Os 3 estudos mais parecidos com o pedido + a impressão digital de TODOS (a trava contra cópia vale para todos). */
+export async function studiesFor(db: any, type: BuildType, brief: string, emb: number[] | null) {
+  const all = await allStudies(db, type);
+  const ranked = all
+    .map((s) => ({ s, score: emb && s.emb ? cosine(emb, s.emb) : jaccard(brief, `${s.name} ${s.study.slice(0, 1500)}`) }))
+    .sort((a, b) => b.score - a.score);
+  const fp = new Set<string>();
+  for (const s of all) for (const h of s.fingerprint) if (fp.size < 20_000) fp.add(h);
+  return { top: ranked.slice(0, 3).map((x) => x.s), fingerprint: [...fp], total: all.length };
+}
+
+/** IA forte (Claude pelo Puter, se houver) escreve o estudo de técnica. */
+export async function writeStudy(admin: any, name: string, files: { path: string; content: string }[]) {
+  const { STUDY_SYSTEM, pickStudyFiles } = await import("./build-ref");
+  const pick = pickStudyFiles(files);
+  if (!pick.length) throw new Error("Não achei arquivos de código para estudar (CSS, componentes, páginas).");
+  const { runGateway } = await import("./gateway");
+  const r = await runGateway(
+    admin,
+    {
+      messages: [
+        { role: "system", content: STUDY_SYSTEM },
+        { role: "user", content: `Projeto: ${name}\n\n${pick.map((f) => `=== ${f.path} ===\n${f.content}`).join("\n\n")}`.slice(0, 70_000) },
+      ],
+      temperature: 0.2,
+      max_tokens: 2500,
+    },
+    { specialty: "code" as any, targets: await (await import("./puter-team.server")).puterTargets(admin, "design") },
+  );
+  if (!r.ok) throw new Error(r.error ?? "IA indisponível");
+  return { study: r.text.slice(0, 12_000), model: `${r.provider_slug} · ${r.model}` };
+}
+
+/** Projeto aprovado: abre o próprio ZIP e vira estudo + impressão digital. */
+export async function studyFromBuild(admin: any, zipPath: string, name: string) {
+  const dl = await admin.storage.from("nexus-media").download(zipPath);
+  if (dl.error || !dl.data) throw new Error("ZIP do projeto indisponível");
+  const { unzipSync, strFromU8 } = await import("fflate");
+  const entries = unzipSync(new Uint8Array(await dl.data.arrayBuffer()), {
+    filter: (f) => !f.name.endsWith("/") && f.originalSize < 200_000 && !/node_modules|dist\/|shots\/|\.png$|\.jpe?g$|\.webp$|lock/i.test(f.name),
+  });
+  const files = Object.entries(entries).map(([path, b]) => ({ path, content: strFromU8(b) }));
+  const { fingerprint } = await import("./build-ref");
+  const w = await writeStudy(admin, name, files);
+  return { ...w, fingerprint: fingerprint(files) };
+}

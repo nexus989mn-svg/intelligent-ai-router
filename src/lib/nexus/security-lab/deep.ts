@@ -7,6 +7,8 @@ import type { Finding } from "./scan";
 
 export interface DeepResult {
   findings: Finding[];
+  /** pedido pela API: o scanner da Nexus rodou na máquina do GitHub (achados, rotas, barreiras, IA) */
+  scanner?: { findings: Finding[]; surface?: unknown[]; defenses?: unknown[]; files?: number; ai?: Finding[]; aiModel?: string | null };
   tools?: Record<string, string>;
   rls?: { checked: boolean; applied: number; failed: number; tables_without_rls: string[]; tables_with_rls: string[] };
   probe?: {
@@ -24,6 +26,7 @@ const routeKey = (evidence: string) => {
 
 export function mergeDeepResults(current: Finding[], res: DeepResult) {
   let findings = current.filter((f) => f.source !== "deep"); // nova varredura substitui a anterior
+  if (res.scanner && !findings.length) findings = [...(res.scanner.findings ?? []), ...(res.scanner.ai ?? [])].slice(0, 1500);
   const rls = res.rls;
   if (rls?.checked && rls.applied > 0) {
     const withRls = new Set(rls.tables_with_rls.map((t) => t.toLowerCase()));
@@ -50,6 +53,9 @@ export function mergeDeepResults(current: Finding[], res: DeepResult) {
     findings.push({ ...f, id: `d${++n}`, source: "deep", confirmed: f.confirmed !== false });
   }
   return {
+    extra: res.scanner
+      ? { surface: res.scanner.surface ?? [], defenses: res.scanner.defenses ?? [], files: res.scanner.files ?? 0, aiModel: res.scanner.aiModel ?? null }
+      : {},
     findings: findings.map((f, i) => ({ ...f, id: f.id || `f${i + 1}` })),
     deep: {
       status: "pronto",

@@ -20,16 +20,26 @@ import { Route as ApiPublicExecutorSplatRouteImport } from './routes/api/public/
 import { Route as ApiPublicFilmJobRouteImport } from './routes/api/public/film/job'
 import { Route as ApiPublicOmnirouteBackupRouteImport } from './routes/api/public/omniroute/backup'
 import { Route as ApiPublicSecurityRunnerRouteImport } from './routes/api/public/security/runner'
+import { Route as ApiPublicV1EmbeddingsRouteImport } from './routes/api/public/v1/embeddings'
 import { Route as ApiPublicV1MessagesRouteImport } from './routes/api/public/v1/messages'
 import { Route as ApiPublicV1MissionsRouteImport } from './routes/api/public/v1/missions'
 import { Route as ApiPublicV1ModelsRouteImport } from './routes/api/public/v1/models'
+import { Route as ApiPublicV1OpenapiRouteImport } from './routes/api/public/v1/openapi'
+import { Route as ApiPublicV13dSplatRouteImport } from './routes/api/public/v1/3d/$'
 import { Route as ApiPublicV1AudioSpeechRouteImport } from './routes/api/public/v1/audio.speech'
+import { Route as ApiPublicV1AudioTranscriptionsRouteImport } from './routes/api/public/v1/audio.transcriptions'
 import { Route as ApiPublicV1ChatCompletionsRouteImport } from './routes/api/public/v1/chat.completions'
 import { Route as ApiPublicV1DesignJobsRouteImport } from './routes/api/public/v1/design/jobs'
 import { Route as ApiPublicV1DesignProcessRouteImport } from './routes/api/public/v1/design/process'
+import { Route as ApiPublicV1DevSplatRouteImport } from './routes/api/public/v1/dev/$'
+import { Route as ApiPublicV1FilmsSplatRouteImport } from './routes/api/public/v1/films/$'
 import { Route as ApiPublicV1ImagesGenerationsRouteImport } from './routes/api/public/v1/images.generations'
+import { Route as ApiPublicV1JobsSplatRouteImport } from './routes/api/public/v1/jobs/$'
+import { Route as ApiPublicV1KnowledgeSplatRouteImport } from './routes/api/public/v1/knowledge/$'
 import { Route as ApiPublicV1MediaGenerationsRouteImport } from './routes/api/public/v1/media/generations'
 import { Route as ApiPublicV1MediaModelsRouteImport } from './routes/api/public/v1/media/models'
+import { Route as ApiPublicV1ProjectsSplatRouteImport } from './routes/api/public/v1/projects/$'
+import { Route as ApiPublicV1SecuritySplatRouteImport } from './routes/api/public/v1/security/$'
 import { Route as ApiPublicV1SmartModelsRouteImport } from './routes/api/public/v1/smart/models'
 import { Route as ApiPublicV1VideosGenerationsRouteImport } from './routes/api/public/v1/videos.generations'
 import { Route as ApiPublicV1DesignRenderIdRouteImport } from './routes/api/public/v1/design/render/$id'
@@ -92,6 +102,11 @@ const ApiPublicSecurityRunnerRoute = ApiPublicSecurityRunnerRouteImport.update({
   path: '/api/public/security/runner',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicV1EmbeddingsRoute = ApiPublicV1EmbeddingsRouteImport.update({
+  id: '/api/public/v1/embeddings',
+  path: '/api/public/v1/embeddings',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicV1MessagesRoute = ApiPublicV1MessagesRouteImport.update({
   id: '/api/public/v1/messages',
   path: '/api/public/v1/messages',
@@ -107,11 +122,27 @@ const ApiPublicV1ModelsRoute = ApiPublicV1ModelsRouteImport.update({
   path: '/api/public/v1/models',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicV1OpenapiRoute = ApiPublicV1OpenapiRouteImport.update({
+  id: '/api/public/v1/openapi',
+  path: '/api/public/v1/openapi',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicV13dSplatRoute = ApiPublicV13dSplatRouteImport.update({
+  id: '/api/public/v1/3d/$',
+  path: '/api/public/v1/3d/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicV1AudioSpeechRoute = ApiPublicV1AudioSpeechRouteImport.update({
   id: '/api/public/v1/audio/speech',
   path: '/api/public/v1/audio/speech',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicV1AudioTranscriptionsRoute =
+  ApiPublicV1AudioTranscriptionsRouteImport.update({
+    id: '/api/public/v1/audio/transcriptions',
+    path: '/api/public/v1/audio/transcriptions',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicV1ChatCompletionsRoute =
   ApiPublicV1ChatCompletionsRouteImport.update({
     id: '/api/public/v1/chat/completions',
@@ -129,10 +160,31 @@ const ApiPublicV1DesignProcessRoute =
     path: '/api/public/v1/design/process',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicV1DevSplatRoute = ApiPublicV1DevSplatRouteImport.update({
+  id: '/api/public/v1/dev/$',
+  path: '/api/public/v1/dev/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicV1FilmsSplatRoute = ApiPublicV1FilmsSplatRouteImport.update({
+  id: '/api/public/v1/films/$',
+  path: '/api/public/v1/films/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicV1ImagesGenerationsRoute =
   ApiPublicV1ImagesGenerationsRouteImport.update({
     id: '/api/public/v1/images/generations',
     path: '/api/public/v1/images/generations',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicV1JobsSplatRoute = ApiPublicV1JobsSplatRouteImport.update({
+  id: '/api/public/v1/jobs/$',
+  path: '/api/public/v1/jobs/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicV1KnowledgeSplatRoute =
+  ApiPublicV1KnowledgeSplatRouteImport.update({
+    id: '/api/public/v1/knowledge/$',
+    path: '/api/public/v1/knowledge/$',
     getParentRoute: () => rootRouteImport,
   } as any)
 const ApiPublicV1MediaGenerationsRoute =
@@ -146,6 +198,18 @@ const ApiPublicV1MediaModelsRoute = ApiPublicV1MediaModelsRouteImport.update({
   path: '/api/public/v1/media/models',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiPublicV1ProjectsSplatRoute =
+  ApiPublicV1ProjectsSplatRouteImport.update({
+    id: '/api/public/v1/projects/$',
+    path: '/api/public/v1/projects/$',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const ApiPublicV1SecuritySplatRoute =
+  ApiPublicV1SecuritySplatRouteImport.update({
+    id: '/api/public/v1/security/$',
+    path: '/api/public/v1/security/$',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const ApiPublicV1SmartModelsRoute = ApiPublicV1SmartModelsRouteImport.update({
   id: '/api/public/v1/smart/models',
   path: '/api/public/v1/smart/models',
@@ -193,16 +257,26 @@ export interface FileRoutesByFullPath {
   '/api/public/film/job': typeof ApiPublicFilmJobRoute
   '/api/public/omniroute/backup': typeof ApiPublicOmnirouteBackupRoute
   '/api/public/security/runner': typeof ApiPublicSecurityRunnerRoute
+  '/api/public/v1/embeddings': typeof ApiPublicV1EmbeddingsRoute
   '/api/public/v1/messages': typeof ApiPublicV1MessagesRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
+  '/api/public/v1/openapi': typeof ApiPublicV1OpenapiRoute
+  '/api/public/v1/3d/$': typeof ApiPublicV13dSplatRoute
   '/api/public/v1/audio/speech': typeof ApiPublicV1AudioSpeechRoute
+  '/api/public/v1/audio/transcriptions': typeof ApiPublicV1AudioTranscriptionsRoute
   '/api/public/v1/chat/completions': typeof ApiPublicV1ChatCompletionsRoute
   '/api/public/v1/design/jobs': typeof ApiPublicV1DesignJobsRoute
   '/api/public/v1/design/process': typeof ApiPublicV1DesignProcessRoute
+  '/api/public/v1/dev/$': typeof ApiPublicV1DevSplatRoute
+  '/api/public/v1/films/$': typeof ApiPublicV1FilmsSplatRoute
   '/api/public/v1/images/generations': typeof ApiPublicV1ImagesGenerationsRoute
+  '/api/public/v1/jobs/$': typeof ApiPublicV1JobsSplatRoute
+  '/api/public/v1/knowledge/$': typeof ApiPublicV1KnowledgeSplatRoute
   '/api/public/v1/media/generations': typeof ApiPublicV1MediaGenerationsRoute
   '/api/public/v1/media/models': typeof ApiPublicV1MediaModelsRoute
+  '/api/public/v1/projects/$': typeof ApiPublicV1ProjectsSplatRoute
+  '/api/public/v1/security/$': typeof ApiPublicV1SecuritySplatRoute
   '/api/public/v1/smart/models': typeof ApiPublicV1SmartModelsRoute
   '/api/public/v1/videos/generations': typeof ApiPublicV1VideosGenerationsRoute
   '/api/public/v1/design/render/$id': typeof ApiPublicV1DesignRenderIdRoute
@@ -220,16 +294,26 @@ export interface FileRoutesByTo {
   '/api/public/film/job': typeof ApiPublicFilmJobRoute
   '/api/public/omniroute/backup': typeof ApiPublicOmnirouteBackupRoute
   '/api/public/security/runner': typeof ApiPublicSecurityRunnerRoute
+  '/api/public/v1/embeddings': typeof ApiPublicV1EmbeddingsRoute
   '/api/public/v1/messages': typeof ApiPublicV1MessagesRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
+  '/api/public/v1/openapi': typeof ApiPublicV1OpenapiRoute
+  '/api/public/v1/3d/$': typeof ApiPublicV13dSplatRoute
   '/api/public/v1/audio/speech': typeof ApiPublicV1AudioSpeechRoute
+  '/api/public/v1/audio/transcriptions': typeof ApiPublicV1AudioTranscriptionsRoute
   '/api/public/v1/chat/completions': typeof ApiPublicV1ChatCompletionsRoute
   '/api/public/v1/design/jobs': typeof ApiPublicV1DesignJobsRoute
   '/api/public/v1/design/process': typeof ApiPublicV1DesignProcessRoute
+  '/api/public/v1/dev/$': typeof ApiPublicV1DevSplatRoute
+  '/api/public/v1/films/$': typeof ApiPublicV1FilmsSplatRoute
   '/api/public/v1/images/generations': typeof ApiPublicV1ImagesGenerationsRoute
+  '/api/public/v1/jobs/$': typeof ApiPublicV1JobsSplatRoute
+  '/api/public/v1/knowledge/$': typeof ApiPublicV1KnowledgeSplatRoute
   '/api/public/v1/media/generations': typeof ApiPublicV1MediaGenerationsRoute
   '/api/public/v1/media/models': typeof ApiPublicV1MediaModelsRoute
+  '/api/public/v1/projects/$': typeof ApiPublicV1ProjectsSplatRoute
+  '/api/public/v1/security/$': typeof ApiPublicV1SecuritySplatRoute
   '/api/public/v1/smart/models': typeof ApiPublicV1SmartModelsRoute
   '/api/public/v1/videos/generations': typeof ApiPublicV1VideosGenerationsRoute
   '/api/public/v1/design/render/$id': typeof ApiPublicV1DesignRenderIdRoute
@@ -250,16 +334,26 @@ export interface FileRoutesById {
   '/api/public/film/job': typeof ApiPublicFilmJobRoute
   '/api/public/omniroute/backup': typeof ApiPublicOmnirouteBackupRoute
   '/api/public/security/runner': typeof ApiPublicSecurityRunnerRoute
+  '/api/public/v1/embeddings': typeof ApiPublicV1EmbeddingsRoute
   '/api/public/v1/messages': typeof ApiPublicV1MessagesRoute
   '/api/public/v1/missions': typeof ApiPublicV1MissionsRoute
   '/api/public/v1/models': typeof ApiPublicV1ModelsRoute
+  '/api/public/v1/openapi': typeof ApiPublicV1OpenapiRoute
+  '/api/public/v1/3d/$': typeof ApiPublicV13dSplatRoute
   '/api/public/v1/audio/speech': typeof ApiPublicV1AudioSpeechRoute
+  '/api/public/v1/audio/transcriptions': typeof ApiPublicV1AudioTranscriptionsRoute
   '/api/public/v1/chat/completions': typeof ApiPublicV1ChatCompletionsRoute
   '/api/public/v1/design/jobs': typeof ApiPublicV1DesignJobsRoute
   '/api/public/v1/design/process': typeof ApiPublicV1DesignProcessRoute
+  '/api/public/v1/dev/$': typeof ApiPublicV1DevSplatRoute
+  '/api/public/v1/films/$': typeof ApiPublicV1FilmsSplatRoute
   '/api/public/v1/images/generations': typeof ApiPublicV1ImagesGenerationsRoute
+  '/api/public/v1/jobs/$': typeof ApiPublicV1JobsSplatRoute
+  '/api/public/v1/knowledge/$': typeof ApiPublicV1KnowledgeSplatRoute
   '/api/public/v1/media/generations': typeof ApiPublicV1MediaGenerationsRoute
   '/api/public/v1/media/models': typeof ApiPublicV1MediaModelsRoute
+  '/api/public/v1/projects/$': typeof ApiPublicV1ProjectsSplatRoute
+  '/api/public/v1/security/$': typeof ApiPublicV1SecuritySplatRoute
   '/api/public/v1/smart/models': typeof ApiPublicV1SmartModelsRoute
   '/api/public/v1/videos/generations': typeof ApiPublicV1VideosGenerationsRoute
   '/api/public/v1/design/render/$id': typeof ApiPublicV1DesignRenderIdRoute
@@ -280,16 +374,26 @@ export interface FileRouteTypes {
     | '/api/public/film/job'
     | '/api/public/omniroute/backup'
     | '/api/public/security/runner'
+    | '/api/public/v1/embeddings'
     | '/api/public/v1/messages'
     | '/api/public/v1/missions'
     | '/api/public/v1/models'
+    | '/api/public/v1/openapi'
+    | '/api/public/v1/3d/$'
     | '/api/public/v1/audio/speech'
+    | '/api/public/v1/audio/transcriptions'
     | '/api/public/v1/chat/completions'
     | '/api/public/v1/design/jobs'
     | '/api/public/v1/design/process'
+    | '/api/public/v1/dev/$'
+    | '/api/public/v1/films/$'
     | '/api/public/v1/images/generations'
+    | '/api/public/v1/jobs/$'
+    | '/api/public/v1/knowledge/$'
     | '/api/public/v1/media/generations'
     | '/api/public/v1/media/models'
+    | '/api/public/v1/projects/$'
+    | '/api/public/v1/security/$'
     | '/api/public/v1/smart/models'
     | '/api/public/v1/videos/generations'
     | '/api/public/v1/design/render/$id'
@@ -307,16 +411,26 @@ export interface FileRouteTypes {
     | '/api/public/film/job'
     | '/api/public/omniroute/backup'
     | '/api/public/security/runner'
+    | '/api/public/v1/embeddings'
     | '/api/public/v1/messages'
     | '/api/public/v1/missions'
     | '/api/public/v1/models'
+    | '/api/public/v1/openapi'
+    | '/api/public/v1/3d/$'
     | '/api/public/v1/audio/speech'
+    | '/api/public/v1/audio/transcriptions'
     | '/api/public/v1/chat/completions'
     | '/api/public/v1/design/jobs'
     | '/api/public/v1/design/process'
+    | '/api/public/v1/dev/$'
+    | '/api/public/v1/films/$'
     | '/api/public/v1/images/generations'
+    | '/api/public/v1/jobs/$'
+    | '/api/public/v1/knowledge/$'
     | '/api/public/v1/media/generations'
     | '/api/public/v1/media/models'
+    | '/api/public/v1/projects/$'
+    | '/api/public/v1/security/$'
     | '/api/public/v1/smart/models'
     | '/api/public/v1/videos/generations'
     | '/api/public/v1/design/render/$id'
@@ -336,16 +450,26 @@ export interface FileRouteTypes {
     | '/api/public/film/job'
     | '/api/public/omniroute/backup'
     | '/api/public/security/runner'
+    | '/api/public/v1/embeddings'
     | '/api/public/v1/messages'
     | '/api/public/v1/missions'
     | '/api/public/v1/models'
+    | '/api/public/v1/openapi'
+    | '/api/public/v1/3d/$'
     | '/api/public/v1/audio/speech'
+    | '/api/public/v1/audio/transcriptions'
     | '/api/public/v1/chat/completions'
     | '/api/public/v1/design/jobs'
     | '/api/public/v1/design/process'
+    | '/api/public/v1/dev/$'
+    | '/api/public/v1/films/$'
     | '/api/public/v1/images/generations'
+    | '/api/public/v1/jobs/$'
+    | '/api/public/v1/knowledge/$'
     | '/api/public/v1/media/generations'
     | '/api/public/v1/media/models'
+    | '/api/public/v1/projects/$'
+    | '/api/public/v1/security/$'
     | '/api/public/v1/smart/models'
     | '/api/public/v1/videos/generations'
     | '/api/public/v1/design/render/$id'
@@ -363,16 +487,26 @@ export interface RootRouteChildren {
   ApiPublicFilmJobRoute: typeof ApiPublicFilmJobRoute
   ApiPublicOmnirouteBackupRoute: typeof ApiPublicOmnirouteBackupRoute
   ApiPublicSecurityRunnerRoute: typeof ApiPublicSecurityRunnerRoute
+  ApiPublicV1EmbeddingsRoute: typeof ApiPublicV1EmbeddingsRoute
   ApiPublicV1MessagesRoute: typeof ApiPublicV1MessagesRoute
   ApiPublicV1MissionsRoute: typeof ApiPublicV1MissionsRoute
   ApiPublicV1ModelsRoute: typeof ApiPublicV1ModelsRoute
+  ApiPublicV1OpenapiRoute: typeof ApiPublicV1OpenapiRoute
+  ApiPublicV13dSplatRoute: typeof ApiPublicV13dSplatRoute
   ApiPublicV1AudioSpeechRoute: typeof ApiPublicV1AudioSpeechRoute
+  ApiPublicV1AudioTranscriptionsRoute: typeof ApiPublicV1AudioTranscriptionsRoute
   ApiPublicV1ChatCompletionsRoute: typeof ApiPublicV1ChatCompletionsRoute
   ApiPublicV1DesignJobsRoute: typeof ApiPublicV1DesignJobsRoute
   ApiPublicV1DesignProcessRoute: typeof ApiPublicV1DesignProcessRoute
+  ApiPublicV1DevSplatRoute: typeof ApiPublicV1DevSplatRoute
+  ApiPublicV1FilmsSplatRoute: typeof ApiPublicV1FilmsSplatRoute
   ApiPublicV1ImagesGenerationsRoute: typeof ApiPublicV1ImagesGenerationsRoute
+  ApiPublicV1JobsSplatRoute: typeof ApiPublicV1JobsSplatRoute
+  ApiPublicV1KnowledgeSplatRoute: typeof ApiPublicV1KnowledgeSplatRoute
   ApiPublicV1MediaGenerationsRoute: typeof ApiPublicV1MediaGenerationsRoute
   ApiPublicV1MediaModelsRoute: typeof ApiPublicV1MediaModelsRoute
+  ApiPublicV1ProjectsSplatRoute: typeof ApiPublicV1ProjectsSplatRoute
+  ApiPublicV1SecuritySplatRoute: typeof ApiPublicV1SecuritySplatRoute
   ApiPublicV1SmartModelsRoute: typeof ApiPublicV1SmartModelsRoute
   ApiPublicV1VideosGenerationsRoute: typeof ApiPublicV1VideosGenerationsRoute
   ApiPublicV1DesignRenderIdRoute: typeof ApiPublicV1DesignRenderIdRoute
@@ -460,6 +594,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicSecurityRunnerRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/v1/embeddings': {
+      id: '/api/public/v1/embeddings'
+      path: '/api/public/v1/embeddings'
+      fullPath: '/api/public/v1/embeddings'
+      preLoaderRoute: typeof ApiPublicV1EmbeddingsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/v1/messages': {
       id: '/api/public/v1/messages'
       path: '/api/public/v1/messages'
@@ -481,11 +622,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicV1ModelsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/v1/openapi': {
+      id: '/api/public/v1/openapi'
+      path: '/api/public/v1/openapi'
+      fullPath: '/api/public/v1/openapi'
+      preLoaderRoute: typeof ApiPublicV1OpenapiRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/3d/$': {
+      id: '/api/public/v1/3d/$'
+      path: '/api/public/v1/3d/$'
+      fullPath: '/api/public/v1/3d/$'
+      preLoaderRoute: typeof ApiPublicV13dSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/v1/audio/speech': {
       id: '/api/public/v1/audio/speech'
       path: '/api/public/v1/audio/speech'
       fullPath: '/api/public/v1/audio/speech'
       preLoaderRoute: typeof ApiPublicV1AudioSpeechRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/audio/transcriptions': {
+      id: '/api/public/v1/audio/transcriptions'
+      path: '/api/public/v1/audio/transcriptions'
+      fullPath: '/api/public/v1/audio/transcriptions'
+      preLoaderRoute: typeof ApiPublicV1AudioTranscriptionsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/v1/chat/completions': {
@@ -509,11 +671,39 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicV1DesignProcessRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/v1/dev/$': {
+      id: '/api/public/v1/dev/$'
+      path: '/api/public/v1/dev/$'
+      fullPath: '/api/public/v1/dev/$'
+      preLoaderRoute: typeof ApiPublicV1DevSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/films/$': {
+      id: '/api/public/v1/films/$'
+      path: '/api/public/v1/films/$'
+      fullPath: '/api/public/v1/films/$'
+      preLoaderRoute: typeof ApiPublicV1FilmsSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/v1/images/generations': {
       id: '/api/public/v1/images/generations'
       path: '/api/public/v1/images/generations'
       fullPath: '/api/public/v1/images/generations'
       preLoaderRoute: typeof ApiPublicV1ImagesGenerationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/jobs/$': {
+      id: '/api/public/v1/jobs/$'
+      path: '/api/public/v1/jobs/$'
+      fullPath: '/api/public/v1/jobs/$'
+      preLoaderRoute: typeof ApiPublicV1JobsSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/knowledge/$': {
+      id: '/api/public/v1/knowledge/$'
+      path: '/api/public/v1/knowledge/$'
+      fullPath: '/api/public/v1/knowledge/$'
+      preLoaderRoute: typeof ApiPublicV1KnowledgeSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/v1/media/generations': {
@@ -528,6 +718,20 @@ declare module '@tanstack/react-router' {
       path: '/api/public/v1/media/models'
       fullPath: '/api/public/v1/media/models'
       preLoaderRoute: typeof ApiPublicV1MediaModelsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/projects/$': {
+      id: '/api/public/v1/projects/$'
+      path: '/api/public/v1/projects/$'
+      fullPath: '/api/public/v1/projects/$'
+      preLoaderRoute: typeof ApiPublicV1ProjectsSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/v1/security/$': {
+      id: '/api/public/v1/security/$'
+      path: '/api/public/v1/security/$'
+      fullPath: '/api/public/v1/security/$'
+      preLoaderRoute: typeof ApiPublicV1SecuritySplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/v1/smart/models': {
@@ -611,16 +815,26 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicFilmJobRoute: ApiPublicFilmJobRoute,
   ApiPublicOmnirouteBackupRoute: ApiPublicOmnirouteBackupRoute,
   ApiPublicSecurityRunnerRoute: ApiPublicSecurityRunnerRoute,
+  ApiPublicV1EmbeddingsRoute: ApiPublicV1EmbeddingsRoute,
   ApiPublicV1MessagesRoute: ApiPublicV1MessagesRoute,
   ApiPublicV1MissionsRoute: ApiPublicV1MissionsRoute,
   ApiPublicV1ModelsRoute: ApiPublicV1ModelsRoute,
+  ApiPublicV1OpenapiRoute: ApiPublicV1OpenapiRoute,
+  ApiPublicV13dSplatRoute: ApiPublicV13dSplatRoute,
   ApiPublicV1AudioSpeechRoute: ApiPublicV1AudioSpeechRoute,
+  ApiPublicV1AudioTranscriptionsRoute: ApiPublicV1AudioTranscriptionsRoute,
   ApiPublicV1ChatCompletionsRoute: ApiPublicV1ChatCompletionsRoute,
   ApiPublicV1DesignJobsRoute: ApiPublicV1DesignJobsRoute,
   ApiPublicV1DesignProcessRoute: ApiPublicV1DesignProcessRoute,
+  ApiPublicV1DevSplatRoute: ApiPublicV1DevSplatRoute,
+  ApiPublicV1FilmsSplatRoute: ApiPublicV1FilmsSplatRoute,
   ApiPublicV1ImagesGenerationsRoute: ApiPublicV1ImagesGenerationsRoute,
+  ApiPublicV1JobsSplatRoute: ApiPublicV1JobsSplatRoute,
+  ApiPublicV1KnowledgeSplatRoute: ApiPublicV1KnowledgeSplatRoute,
   ApiPublicV1MediaGenerationsRoute: ApiPublicV1MediaGenerationsRoute,
   ApiPublicV1MediaModelsRoute: ApiPublicV1MediaModelsRoute,
+  ApiPublicV1ProjectsSplatRoute: ApiPublicV1ProjectsSplatRoute,
+  ApiPublicV1SecuritySplatRoute: ApiPublicV1SecuritySplatRoute,
   ApiPublicV1SmartModelsRoute: ApiPublicV1SmartModelsRoute,
   ApiPublicV1VideosGenerationsRoute: ApiPublicV1VideosGenerationsRoute,
   ApiPublicV1DesignRenderIdRoute: ApiPublicV1DesignRenderIdRoute,

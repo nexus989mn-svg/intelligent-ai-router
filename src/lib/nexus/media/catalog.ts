@@ -204,6 +204,37 @@ export const MEDIA_MODELS: MediaModel[] = [
     speed: 0.75,
     free: true,
   },
+  // ---------------- PUTER (conta conectada na aba "Time do Puter"; gasta a cota mensal grátis) ----------------
+  {
+    provider: "puter",
+    kind: "image",
+    model: "auto",
+    label: "Imagem pelo Puter (GPT Image / Gemini)",
+    quality: 0.95,
+    speed: 0.55,
+    free: true,
+    notes: "Usa a cota mensal do Puter. Sem referências visuais.",
+  },
+  {
+    provider: "puter",
+    kind: "video",
+    model: "auto",
+    label: "Vídeo pelo Puter",
+    quality: 0.9,
+    speed: 0.2,
+    free: true,
+    notes: "Usa a cota mensal do Puter (vídeo gasta bastante).",
+  },
+  {
+    provider: "puter",
+    kind: "tts",
+    model: "auto",
+    label: "Narração pelo Puter",
+    quality: 0.85,
+    speed: 0.8,
+    free: true,
+    notes: "Usa a cota mensal do Puter.",
+  },
 ];
 
 export function modelsFor(kind: MediaKind): MediaModel[] {

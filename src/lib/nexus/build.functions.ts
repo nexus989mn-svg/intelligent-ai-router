@@ -1,0 +1,345 @@
+// Criar projeto: plano → aprovação → máquina do GitHub constrói, testa, audita e entrega o ZIP.
+// A Nexus aprende: projeto aprovado ("Ficou bom") vira ponto de partida dos próximos parecidos;
+// erro corrigido vira lição. O Claude (Puter) só entra quando não há modelo aprovado ou a correção travou.
+import { createServerFn } from "@tanstack/react-start";
+import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { z } from "zod";
+
+async function ensureAdmin(context: any) {
+  const { requireAdmin } = await import("./security.server");
+  await requireAdmin(context);
+}
+async function db() {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  return supabaseAdmin as any;
+}
+const Type = z.enum(["landing", "sistema"]);
+const Step = z.object({
+  title: z.string().min(1).max(80),
+  detail: z.string().max(1200).default(""),
+  who: z.enum(["design", "logic"]).default("design"),
+});
+const Plan = z.object({
+  name: z.string().min(1).max(80),
+  summary: z.string().max(600).default(""),
+  pages: z.array(z.string().max(300)).max(20).default([]),
+  features: z.array(z.string().max(300)).max(30).default([]),
+  data: z.array(z.string().max(300)).max(20).default([]),
+  outOfScope: z.array(z.string().max(300)).max(20).default([]),
+  questions: z.array(z.string().max(300)).max(6).default([]),
+  steps: z.array(Step).min(1).max(8),
+});
+
+const PLAN_SYSTEM = (type: "landing" | "sistema") => `Você planeja projetos web que uma equipe de IA vai construir e testar automaticamente.
+Tipo: ${type === "landing" ? "landing page (Vite + React + TypeScript, CSS puro, gsap)" : "sistema com login e painel (Vite + React + TypeScript + react-router-dom + Supabase com RLS)"}.
+Regras:
+- Use só o que o cliente pediu. Não invente preços, avaliações, endereços, telefones ou números.
+- Siga a skill grill-me: toda decisão que ficou em aberto vira uma pergunta em "questions" no formato "Pergunta? → resposta recomendada" (no máximo 5). O que não entra vai em "outOfScope".
+- "steps": de 2 a 6 etapas de construção, cada uma pequena o bastante para uma IA fazer de uma vez (uma seção, uma tela ou uma função), na ordem certa.
+- Cada etapa tem "who": "design" (visual, texto, animação, layout) ou "logic" (dados, banco, formulários, regras, integrações). Duas IAs dividem o trabalho por isso.
+${type === "sistema" ? '- "data": cada tabela com suas colunas principais e quem pode ver/alterar (RLS).' : '- "pages": as seções da página, em ordem, com o que cada uma mostra.'}
+Responda APENAS com JSON:
+{"name":"...","summary":"2 frases","pages":["..."],"features":["..."],"data":["..."],"outOfScope":["..."],"questions":["..."],"steps":[{"title":"...","detail":"o que fazer, arquivos envolvidos","who":"design|logic"}]}`;
+
+/** Monta (ou refaz) o plano. Com projeto aprovado parecido, a Nexus resolve sozinha; sem, chama o Claude. */
+export const buildPlanInput = z
+      .object({
+        type: Type,
+        brief: z.string().min(10).max(6000),
+        feedback: z.string().max(3000).default(""),
+        previous: Plan.nullable().default(null),
+      });
+
+export async function buildPlanCore(data: z.infer<typeof buildPlanInput>, userId: string | null = null) {
+  const admin = await db();
+  const { briefEmbedding, parsePlan, studiesFor, buildSkills } = await import("./build.server");
+  const emb = await briefEmbedding(data.brief);
+  const studies = await studiesFor(admin, data.type, data.brief, emb);
+  const model = studies.top[0] ? { id: studies.top[0].id, title: studies.top[0].name } : null;
+  const skills = await buildSkills(admin, "plan", data.type);
+  const example = studies.top.length
+    ? `\n\nEstudos de técnica de projetos de referência (aprenda a FORMA de fazer; o plano deste cliente tem de ser próprio, sem repetir estrutura nem conteúdo):\n${studies.top.map((x) => `## ${x.name}\n${x.study.slice(0, 3000)}`).join("\n\n")}`
+    : "";
+  const user = data.previous
+    ? `Pedido:\n${data.brief}\n\nPlano atual:\n${JSON.stringify(data.previous)}\n\nAjustes pedidos pelo dono:\n${data.feedback || "(nenhum)"}\n\nDevolva o plano completo já ajustado.`
+    : `Pedido:\n${data.brief}${example}`;
+  const { runGateway } = await import("./gateway");
+  const { puterTargets } = await import("./puter-team.server");
+  const targets = model ? [] : await puterTargets(admin, "design");
+  let plan = null;
+  let used = "";
+  for (let i = 0; i < 2 && !plan; i++) {
+    const r = await runGateway(
+      admin,
+      {
+        messages: [
+          { role: "system", content: `${PLAN_SYSTEM(data.type)}${skills ? `\n\n${skills}` : ""}` },
+          { role: "user", content: user },
+        ],
+        temperature: 0.2,
+        max_tokens: 3000,
+      },
+      { specialty: "code" as any, targets },
+    );
+    if (!r.ok) throw new Error(r.error ?? "IA indisponível");
+    plan = parsePlan(r.text);
+    used = `${r.provider_slug} · ${r.model}`;
+  }
+  if (!plan) throw new Error("A IA não devolveu um plano válido. Tente de novo ou detalhe mais o pedido.");
+  return { plan, model, ai: used };
+}
+
+export const buildPlan = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => buildPlanInput.parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    return buildPlanCore(data, ((context as any)?.userId as string) ?? null);
+  });
+
+/** Lugares para enviar logo e fotos (vão direto do aparelho para o armazenamento). */
+export const buildAssetsPrepare = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z.object({ names: z.array(z.string().regex(/^[\w.-]{1,80}\.(png|jpe?g|webp|svg|gif|mp4|webm)$/i)).min(1).max(10) }).parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const folder = `builds/assets/${crypto.randomUUID()}`;
+    const out: { name: string; path: string; uploadUrl: string }[] = [];
+    for (const name of data.names) {
+      const path = `${folder}/${name}`;
+      const { data: up, error } = await admin.storage.from("nexus-media").createSignedUploadUrl(path);
+      if (error || !up) throw new Error(error?.message ?? "não consegui preparar o envio");
+      out.push({ name, path, uploadUrl: up.signedUrl });
+    }
+    return { files: out };
+  });
+
+/** Plano aprovado → dispara a construção. Também serve para "pedir ajuste" num projeto entregue. */
+export const buildStartInput = z
+      .object({
+        type: Type,
+        brief: z.string().min(10).max(6000),
+        plan: Plan,
+        assets: z
+          .array(z.object({ name: z.string().max(80), path: z.string().regex(/^builds\/assets\/[0-9a-f-]{36}\/[\w.-]{1,80}$/i) }))
+          .max(10)
+          .default([]),
+        adjustOf: z.string().uuid().nullable().default(null),
+        changes: z.string().max(4000).default(""),
+      });
+
+export async function buildStartCore(data: z.infer<typeof buildStartInput>, userId: string | null = null) {
+  if (!process.env.GITHUB_FILM_TOKEN) throw new Error("Falta o GITHUB_FILM_TOKEN para usar a máquina do GitHub.");
+  const admin = await db();
+  const { studiesFor, briefEmbedding } = await import("./build.server");
+  let studyIds: string[] = [];
+  let baseId: string | null = null;
+  let modelId: string | null = null;
+  let assets = data.assets;
+  if (data.adjustOf) {
+    const { data: prev } = await admin.from("mq_jobs").select("id, kind, meta").eq("id", data.adjustOf).single();
+    if (prev?.kind !== "build" || !prev.meta?.zip_path) throw new Error("Projeto anterior não encontrado.");
+    if (!data.changes.trim()) throw new Error("Escreva o que ajustar.");
+    baseId = prev.id;
+    if (!assets.length) assets = prev.meta?.assets ?? [];
+  } else {
+    // V22: projeto novo nunca parte do código de outro; usa os estudos de técnica
+    const studies = await studiesFor(admin, data.type, data.brief, await briefEmbedding(data.brief));
+    studyIds = studies.top.map((x) => x.id);
+    modelId = studyIds[0] ?? null;
+  }
+  const { createGhJob } = await import("./gh-jobs.server");
+  const job = await createGhJob(admin, {
+    kind: "build",
+    prompt: data.adjustOf ? `Ajuste: ${data.plan.name}` : data.plan.name,
+    model: "nexus-auto",
+    source: "build",
+    workflow: "nexus-build.yml",
+    createdBy: userId,
+    meta: {
+      type: data.type,
+      brief: data.brief,
+      plan: data.plan,
+      assets,
+      base_job_id: baseId,
+      model_job_id: modelId,
+      adjust_of: data.adjustOf,
+      changes: data.adjustOf ? data.changes : null,
+      study_ids: studyIds,
+      // Claude e Codex só quando ainda não existe estudo desse tipo (ou quando as correções travam)
+      strong: !data.adjustOf && studyIds.length === 0,
+    },
+  });
+  return { id: job.id, fromModel: Boolean(modelId) };
+}
+
+export const buildStart = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => buildStartInput.parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    return buildStartCore(data, ((context as any)?.userId as string) ?? null);
+  });
+
+export const buildList = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const { data } = await admin
+      .from("mq_jobs")
+      .select("id, prompt, status, error, output_url, meta, created_at, finished_at")
+      .eq("kind", "build")
+      .order("created_at", { ascending: false })
+      .limit(30);
+    return {
+      rows: ((data ?? []) as any[]).map((j) => ({
+        id: j.id,
+        name: j.prompt,
+        status: j.status as string,
+        error: j.error as string | null,
+        zipUrl: j.output_url as string | null,
+        stage: j.meta?.stage ?? null,
+        type: j.meta?.type,
+        brief: j.meta?.brief ?? "",
+        plan: j.meta?.plan ?? null,
+        shots: (j.meta?.shots ?? {}) as Record<string, string>,
+        buildOk: j.meta?.build_ok ?? null,
+        approved: j.meta?.approved === true,
+        fromModel: Boolean(j.meta?.model_job_id),
+        adjustOf: j.meta?.adjust_of ?? null,
+        lessons: (j.meta?.lessons ?? []) as string[],
+        copy: (j.meta?.copy ?? null) as { same: number; total: number; ratio: number } | null,
+        auditId: j.meta?.audit_id ?? null,
+        audit: j.meta?.audit_summary ?? null,
+        createdAt: j.created_at,
+      })),
+    };
+  });
+
+/** "Ficou bom": vira modelo para os próximos parecidos. Desmarcar tira da memória. */
+export const buildApproveInput = z.object({ id: z.string().uuid(), approved: z.boolean() });
+
+export async function buildApproveCore(data: z.infer<typeof buildApproveInput>, userId: string | null = null) {
+  const admin = await db();
+  const { data: j } = await admin.from("mq_jobs").select("kind, status, prompt, meta").eq("id", data.id).single();
+  if (j?.kind !== "build" || j.status !== "succeeded") throw new Error("Só projeto entregue pode ser aprovado.");
+  if (data.approved && j.meta?.build_ok === false) throw new Error("Esse projeto não compilou; peça um ajuste antes de aprovar.");
+  const { briefEmbedding, studyFromBuild } = await import("./build.server");
+  const emb = data.approved ? await briefEmbedding(j.meta?.brief ?? "") : null;
+  // aprovado vira estudo de técnica (o código dele não é reaproveitado em outro cliente)
+  let study: { study: string; fingerprint: string[] } | null = null;
+  if (data.approved && !j.meta?.study && j.meta?.zip_path) {
+    try {
+      const s = await studyFromBuild(admin, j.meta.zip_path, j.meta?.plan?.name ?? j.prompt);
+      study = { study: s.study, fingerprint: s.fingerprint };
+    } catch {
+      study = null; // aprova mesmo assim; o estudo pode ser feito depois
+    }
+  }
+  await admin
+    .from("mq_jobs")
+    .update({ meta: { ...j.meta, approved: data.approved, ...(emb ? { emb } : {}), ...(study ?? {}) } })
+    .eq("id", data.id);
+  return { ok: true, studied: Boolean(study || j.meta?.study) };
+}
+
+export const buildApprove = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => buildApproveInput.parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    return buildApproveCore(data, ((context as any)?.userId as string) ?? null);
+  });
+
+/** Lições que a Nexus já aprendeu (para mostrar na tela). */
+export const buildLessons = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ type: Type }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const { lessonsFor, allStudies } = await import("./build.server");
+    return { lessons: await lessonsFor(admin, data.type, 40), models: (await allStudies(admin, data.type)).length };
+  });
+
+// ---------- referências (projeto pronto para a Nexus estudar a técnica) ----------
+const RefFile = z.object({ path: z.string().min(1).max(400), content: z.string().max(40_000) });
+
+/** O navegador abre o ZIP, escolhe os arquivos que mostram a técnica e manda com a impressão digital. */
+export const buildRefCreate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        name: z.string().trim().min(1).max(120),
+        type: Type,
+        files: z.array(RefFile).min(1).max(14),
+        fingerprint: z.array(z.string().regex(/^[0-9a-f]{8}$/)).max(6000),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const { writeStudy, briefEmbedding } = await import("./build.server");
+    const w = await writeStudy(admin, data.name, data.files);
+    const emb = await briefEmbedding(`${data.name}\n${w.study.slice(0, 1500)}`);
+    const { data: row, error } = await admin
+      .from("mq_jobs")
+      .insert({
+        kind: "build_ref",
+        prompt: data.name,
+        status: "succeeded",
+        model: w.model,
+        source: "build",
+        created_by: (context as any).userId ?? null,
+        finished_at: new Date().toISOString(),
+        meta: { type: data.type, study: w.study, fingerprint: data.fingerprint, emb, active: true },
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+    return { id: row.id as string, study: w.study, model: w.model };
+  });
+
+export const buildRefList = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { data } = await (await db())
+      .from("mq_jobs")
+      .select("id, kind, prompt, meta, created_at")
+      .in("kind", ["build_ref", "build"])
+      .order("created_at", { ascending: false })
+      .limit(200);
+    return {
+      refs: ((data ?? []) as any[])
+        .filter((j) => j.kind === "build_ref" || (j.meta?.approved === true && j.meta?.study))
+        .map((j) => ({
+          id: j.id,
+          name: j.kind === "build_ref" ? j.prompt : (j.meta?.plan?.name ?? j.prompt),
+          type: j.meta?.type as "landing" | "sistema",
+          source: j.kind === "build_ref" ? "referencia" : "aprovado",
+          active: j.kind === "build_ref" ? j.meta?.active !== false : true,
+          study: String(j.meta?.study ?? ""),
+          createdAt: j.created_at,
+        })),
+    };
+  });
+
+export const buildRefUpdate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), active: z.boolean().optional(), remove: z.boolean().optional() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const { data: j } = await admin.from("mq_jobs").select("kind, meta").eq("id", data.id).single();
+    if (j?.kind !== "build_ref") throw new Error("Referência não encontrada.");
+    if (data.remove) await admin.from("mq_jobs").delete().eq("id", data.id);
+    else await admin.from("mq_jobs").update({ meta: { ...j.meta, active: data.active !== false } }).eq("id", data.id);
+    return { ok: true };
+  });

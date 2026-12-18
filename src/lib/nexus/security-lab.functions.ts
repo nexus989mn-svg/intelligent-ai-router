@@ -123,114 +123,124 @@ Ajuste a severidade quando a outra IA exagerou ou subestimou.
 Responda APENAS com JSON: {"verdicts":[{"id":"a1","real":true,"severity":"critica|alta|media|baixa","reason":"curto"}]}`;
 
 /** Revisão pela IA gratuita (especialidade "Segurança"). Achados ficam como "não confirmado". */
-export const secAiReview = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
-    z
+export const secAiReviewInput = z
       .object({
         files: z
           .array(z.object({ path: z.string().max(400), content: z.string().max(10_000) }))
           .max(10),
-      })
-      .parse(d),
-  )
+      });
+
+export async function secAiReviewCore(data: z.infer<typeof secAiReviewInput>, userId: string | null = null) {
+  if (!data.files.length) return { findings: [] as Finding[], model: null, error: null };
+  const admin = await db();
+  const { runGateway } = await import("./gateway");
+  const numbered = data.files
+    .map(
+      (f) =>
+        `=== ${f.path} ===\n${f.content
+          .split("\n")
+          .map((l, i) => `${i + 1}: ${l}`)
+          .join("\n")}`,
+    )
+    .join("\n\n");
+  const r = await runGateway(
+    admin,
+    {
+      messages: [
+        { role: "system", content: SECURITY_SYSTEM },
+        { role: "user", content: numbered.slice(0, 60_000) },
+      ],
+      temperature: 0.1,
+      max_tokens: 2500,
+    },
+    { specialty: "security" },
+  );
+  if (!r.ok) return { findings: [] as Finding[], model: null, error: r.error };
+  const { parseAiFindings, applyVerdicts } = await import("./security-lab/ai-findings");
+  const found = parseAiFindings(r.text, new Set(data.files.map((f) => f.path)));
+  // evidência tem que existir de verdade no arquivo (senão é invenção)
+  const real = found.filter((f) => {
+    const file = data.files.find((x) => x.path === f.file);
+    const ev = f.evidence.replace(/^\d+:\s*/, "").trim().slice(0, 60);
+    return !!file && (!ev || file.content.includes(ev));
+  });
+  if (!real.length) return { findings: [] as Finding[], model: `${r.provider_slug} · ${r.model}`, error: null };
+  // segunda IA confere cada achado; o que ela derruba sai do relatório
+  const v = await runGateway(
+    admin,
+    {
+      messages: [
+        { role: "system", content: VERIFY_SYSTEM },
+        {
+          role: "user",
+          content: `${JSON.stringify(real.map((f) => ({ id: f.id, severity: f.severity, title: f.title, file: f.file, line: f.line, evidence: f.evidence })))}\n\n${numbered.slice(0, 50_000)}`,
+        },
+      ],
+      temperature: 0,
+      max_tokens: 1500,
+    },
+    {
+      specialty: "reasoning",
+      // segunda opinião de outra família de IA (Gemini no Puter), se houver
+      targets: await (await import("./puter-team.server")).puterTargets(admin, "review"),
+    },
+  );
+  const findings = applyVerdicts(real, v.ok ? v.text : "");
+  return {
+    findings,
+    model: `${r.provider_slug} · ${r.model}${v.ok ? ` + conferido por ${v.provider_slug} · ${v.model}` : ""}`,
+    error: null,
+  };
+}
+
+export const secAiReview = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => secAiReviewInput.parse(d))
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
-    if (!data.files.length) return { findings: [] as Finding[], model: null, error: null };
-    const admin = await db();
-    const { runGateway } = await import("./gateway");
-    const numbered = data.files
-      .map(
-        (f) =>
-          `=== ${f.path} ===\n${f.content
-            .split("\n")
-            .map((l, i) => `${i + 1}: ${l}`)
-            .join("\n")}`,
-      )
-      .join("\n\n");
-    const r = await runGateway(
-      admin,
-      {
-        messages: [
-          { role: "system", content: SECURITY_SYSTEM },
-          { role: "user", content: numbered.slice(0, 60_000) },
-        ],
-        temperature: 0.1,
-        max_tokens: 2500,
-      },
-      { specialty: "security" },
-    );
-    if (!r.ok) return { findings: [] as Finding[], model: null, error: r.error };
-    const { parseAiFindings, applyVerdicts } = await import("./security-lab/ai-findings");
-    const found = parseAiFindings(r.text, new Set(data.files.map((f) => f.path)));
-    // evidência tem que existir de verdade no arquivo (senão é invenção)
-    const real = found.filter((f) => {
-      const file = data.files.find((x) => x.path === f.file);
-      const ev = f.evidence.replace(/^\d+:\s*/, "").trim().slice(0, 60);
-      return !!file && (!ev || file.content.includes(ev));
-    });
-    if (!real.length) return { findings: [] as Finding[], model: `${r.provider_slug} · ${r.model}`, error: null };
-    // segunda IA confere cada achado; o que ela derruba sai do relatório
-    const v = await runGateway(
-      admin,
-      {
-        messages: [
-          { role: "system", content: VERIFY_SYSTEM },
-          {
-            role: "user",
-            content: `${JSON.stringify(real.map((f) => ({ id: f.id, severity: f.severity, title: f.title, file: f.file, line: f.line, evidence: f.evidence })))}\n\n${numbered.slice(0, 50_000)}`,
-          },
-        ],
-        temperature: 0,
-        max_tokens: 1500,
-      },
-      {
-        specialty: "reasoning",
-        targets: process.env.PUTER_API_KEY ? [{ provider_slug: "puter", model_id: process.env.PUTER_SKILL_MODEL?.trim() || "claude-sonnet-5" }] : [],
-      },
-    );
-    const findings = applyVerdicts(real, v.ok ? v.text : "");
-    return {
-      findings,
-      model: `${r.provider_slug} · ${r.model}${v.ok ? ` + conferido por ${v.provider_slug} · ${v.model}` : ""}`,
-      error: null,
-    };
+    return secAiReviewCore(data, ((context as any)?.userId as string) ?? null);
   });
 
 /** Baixa o ZIP de um repositório do GitHub (público; privado precisa de GITHUB_TOKEN). */
+export const secFetchGithubInput = z.object({ url: z.string().min(5).max(300) });
+
+export async function secFetchGithubCore(data: z.infer<typeof secFetchGithubInput>, userId: string | null = null) {
+  const m = data.url.match(
+    /github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/tree\/([\w./-]+))?\/?$/i,
+  );
+  if (!m) throw new Error("Use um link do tipo https://github.com/dono/repositorio");
+  const [, owner, repo, ref] = m;
+  const token = process.env.GITHUB_TOKEN?.trim();
+  const url = `https://api.github.com/repos/${owner}/${repo}/zipball${ref ? `/${ref}` : ""}`;
+  const r = await fetch(url, {
+    headers: {
+      "User-Agent": "nexus-security-lab",
+      Accept: "application/vnd.github+json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  if (r.status === 404)
+    throw new Error(
+      token
+        ? "Repositório não encontrado (confira o link e o acesso do GITHUB_TOKEN)."
+        : "Repositório não encontrado ou privado. Para privado, cadastre o secret GITHUB_TOKEN.",
+    );
+  if (!r.ok) throw new Error(`GitHub respondeu ${r.status}`);
+  const buf = new Uint8Array(await r.arrayBuffer());
+  if (buf.length > 15 * 1024 * 1024)
+    throw new Error("Repositório grande demais (mais de 15 MB). Envie um ZIP só com o código.");
+  let bin = "";
+  for (let i = 0; i < buf.length; i += 0x8000)
+    bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return { name: `${owner}/${repo}`, zipBase64: btoa(bin) };
+}
+
 export const secFetchGithub = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => z.object({ url: z.string().min(5).max(300) }).parse(d))
+  .inputValidator((d: unknown) => secFetchGithubInput.parse(d))
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
-    const m = data.url.match(
-      /github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/tree\/([\w./-]+))?\/?$/i,
-    );
-    if (!m) throw new Error("Use um link do tipo https://github.com/dono/repositorio");
-    const [, owner, repo, ref] = m;
-    const token = process.env.GITHUB_TOKEN?.trim();
-    const url = `https://api.github.com/repos/${owner}/${repo}/zipball${ref ? `/${ref}` : ""}`;
-    const r = await fetch(url, {
-      headers: {
-        "User-Agent": "nexus-security-lab",
-        Accept: "application/vnd.github+json",
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-    });
-    if (r.status === 404)
-      throw new Error(
-        token
-          ? "Repositório não encontrado (confira o link e o acesso do GITHUB_TOKEN)."
-          : "Repositório não encontrado ou privado. Para privado, cadastre o secret GITHUB_TOKEN.",
-      );
-    if (!r.ok) throw new Error(`GitHub respondeu ${r.status}`);
-    const buf = new Uint8Array(await r.arrayBuffer());
-    if (buf.length > 15 * 1024 * 1024)
-      throw new Error("Repositório grande demais (mais de 15 MB). Envie um ZIP só com o código.");
-    let bin = "";
-    for (let i = 0; i < buf.length; i += 0x8000)
-      bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-    return { name: `${owner}/${repo}`, zipBase64: btoa(bin) };
+    return secFetchGithubCore(data, ((context as any)?.userId as string) ?? null);
   });
 
 const FindingZ = z.object({

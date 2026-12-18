@@ -43,48 +43,51 @@ export async function dispatchFilm(
   return { ok: false, error: last };
 }
 
-export const filmCreate = createServerFn({ method: "POST" })
-  .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) =>
-    z
+export const filmCreateInput = z
       .object({
         style: z.string().refine((s) => STYLE_SLUGS.has(s), "Estilo desconhecido"),
         topic: z.string().trim().min(5).max(1500),
         seconds: z.number().int().min(10).max(90).default(30),
-      })
-      .parse(d),
-  )
+      });
+
+export async function filmCreateCore(data: z.infer<typeof filmCreateInput>, userId: string | null = null) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const db = supabaseAdmin as any;
+  // token só deste filme: o GitHub usa ele para falar com a Nexus (lá não precisa de segredo)
+  const jobToken = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const { sha256Hex } = await import("@/routes/api/public/film/job");
+  const { data: job, error } = await db
+    .from("mq_jobs")
+    .insert({
+      kind: "film",
+      prompt: data.topic,
+      status: "queued",
+      provider_slug: "github-actions",
+      model: `lemo-opuscar/${data.style}`,
+      source: "film",
+      created_by: userId,
+      meta: { style: data.style, seconds: data.seconds, stage: "na fila", token_hash: await sha256Hex(jobToken) },
+    })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+  const d = await dispatchFilm(job.id, jobToken);
+  if (!d.ok) {
+    await db
+      .from("mq_jobs")
+      .update({ status: "failed", error: d.error, finished_at: new Date().toISOString() })
+      .eq("id", job.id);
+    throw new Error(d.error);
+  }
+  return { id: job.id as string };
+}
+
+export const filmCreate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => filmCreateInput.parse(d))
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const db = supabaseAdmin as any;
-    // token só deste filme: o GitHub usa ele para falar com a Nexus (lá não precisa de segredo)
-    const jobToken = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    const { sha256Hex } = await import("@/routes/api/public/film/job");
-    const { data: job, error } = await db
-      .from("mq_jobs")
-      .insert({
-        kind: "film",
-        prompt: data.topic,
-        status: "queued",
-        provider_slug: "github-actions",
-        model: `lemo-opuscar/${data.style}`,
-        source: "film",
-        created_by: context.userId,
-        meta: { style: data.style, seconds: data.seconds, stage: "na fila", token_hash: await sha256Hex(jobToken) },
-      })
-      .select("id")
-      .single();
-    if (error) throw new Error(error.message);
-    const d = await dispatchFilm(job.id, jobToken);
-    if (!d.ok) {
-      await db
-        .from("mq_jobs")
-        .update({ status: "failed", error: d.error, finished_at: new Date().toISOString() })
-        .eq("id", job.id);
-      throw new Error(d.error);
-    }
-    return { id: job.id as string };
+    return filmCreateCore(data, ((context as any)?.userId as string) ?? null);
   });
 
 export const filmList = createServerFn({ method: "GET" })

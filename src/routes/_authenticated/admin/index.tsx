@@ -117,6 +117,13 @@ const AgentsPanel = lazy(() =>
 const AiCenterPanel = lazy(() =>
   import("@/components/nexus/AiCenterPanel").then((m) => ({ default: m.AiCenterPanel })),
 );
+const ApiPanel = lazy(() => import("@/components/nexus/ApiPanel").then((m) => ({ default: m.ApiPanel })));
+const PuterTeamPanel = lazy(() =>
+  import("@/components/nexus/PuterTeamPanel").then((m) => ({ default: m.PuterTeamPanel })),
+);
+const BuildPanel = lazy(() =>
+  import("@/components/nexus/BuildPanel").then((m) => ({ default: m.BuildPanel })),
+);
 const DevEnginePanel = lazy(() =>
   import("@/components/nexus/DevEnginePanel").then((m) => ({ default: m.DevEnginePanel })),
 );
@@ -369,6 +376,9 @@ function AdminApp() {
             {section === "omniroute_panel" && <OmniRoutePanel />}
             {section === "security_lab" && <SecurityLabPanel />}
             {section === "dev_engine" && <DevEnginePanel />}
+            {section === "build" && <BuildPanel />}
+            {section === "api_hub" && <ApiPanel />}
+            {section === "puter_team" && <PuterTeamPanel />}
             {section === "system" && <SystemSection />}
           </Suspense>
         </main>

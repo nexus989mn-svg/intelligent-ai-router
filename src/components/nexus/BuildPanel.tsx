@@ -1,0 +1,538 @@
+// Criar projeto: você descreve, a Nexus planeja, você aprova, a máquina do GitHub constrói, testa,
+// audita e entrega o ZIP com prints. "Ficou bom" ensina a Nexus a fazer igual nos próximos.
+import { useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import {
+  BookOpen,
+  CheckCircle2,
+  FileArchive,
+  Github,
+  Trash2,
+  Download,
+  GraduationCap,
+  Hammer,
+  ImagePlus,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  ThumbsUp,
+  TriangleAlert,
+  Wand2,
+} from "lucide-react";
+import {
+  buildApprove,
+  buildAssetsPrepare,
+  buildLessons,
+  buildList,
+  buildPlan,
+  buildRefCreate,
+  buildRefList,
+  buildRefUpdate,
+  buildStart,
+} from "@/lib/nexus/build.functions";
+import { fingerprint, pickStudyFiles } from "@/lib/nexus/build-ref";
+import { base64ToBytes, unzipToFiles } from "@/lib/nexus/project-zip";
+import { secFetchGithub } from "@/lib/nexus/security-lab.functions";
+import type { BuildPlan } from "@/lib/nexus/build.server";
+import { EmptyState, Panel } from "./ui-kit";
+
+type BuildType = "landing" | "sistema";
+const TYPES: { id: BuildType; label: string; hint: string }[] = [
+  { id: "landing", label: "Landing page", hint: "Site de uma página, cinematográfico, com WhatsApp" },
+  { id: "sistema", label: "Sistema com login e painel", hint: "Login, telas do painel e banco com RLS (Supabase)" },
+];
+
+const safeName = (n: string) =>
+  n
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^\w.-]+/g, "-")
+    .slice(-80);
+
+async function uploadAssets(prepare: (a: any) => Promise<any>, files: File[]) {
+  if (!files.length) return [];
+  const names = files.map((f) => safeName(f.name));
+  const r = await prepare({ data: { names } });
+  for (const [i, f] of files.entries()) {
+    const form = new FormData();
+    form.append("cacheControl", "3600");
+    form.append("", f);
+    const up = await fetch(r.files[i].uploadUrl, { method: "PUT", body: form, headers: { "x-upsert": "true" } });
+    if (!up.ok) throw new Error(`envio de ${f.name} falhou (${up.status})`);
+  }
+  return r.files.map((x: any) => ({ name: x.name, path: x.path }));
+}
+
+export function BuildPanel() {
+  const qc = useQueryClient();
+  const listFn = useServerFn(buildList);
+  const list = useQuery({
+    queryKey: ["builds"],
+    queryFn: () => listFn(),
+    refetchInterval: (q) => ((q.state.data as any)?.rows?.some((r: any) => ["queued", "running"].includes(r.status)) ? 8000 : false),
+  });
+  return (
+    <div className="space-y-4">
+      <NewBuild onStarted={() => qc.invalidateQueries({ queryKey: ["builds"] })} />
+      <Learned />
+      <References />
+      <Panel title="Projetos" icon={Hammer}>
+        {list.isLoading ? (
+          <Loader2 className="size-4 animate-spin text-muted-foreground" />
+        ) : !list.data?.rows.length ? (
+          <EmptyState icon={Hammer} title="Nenhum projeto ainda" hint="Descreva um projeto acima para começar." />
+        ) : (
+          <ul className="grid gap-3 lg:grid-cols-2">
+            {list.data.rows.map((r) => (
+              <BuildCard key={r.id} r={r} onChange={() => qc.invalidateQueries({ queryKey: ["builds"] })} />
+            ))}
+          </ul>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function NewBuild({ onStarted }: { onStarted: () => void }) {
+  const [type, setType] = useState<BuildType>("landing");
+  const [brief, setBrief] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [res, setRes] = useState<{ plan: BuildPlan; model: { title: string } | null; ai: string } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const planFn = useServerFn(buildPlan);
+  const prepare = useServerFn(buildAssetsPrepare);
+  const start = useServerFn(buildStart);
+
+  const plan = useMutation({
+    mutationFn: (redo: boolean) =>
+      planFn({ data: { type, brief: brief.trim(), feedback: redo ? feedback.trim() : "", previous: redo ? (res?.plan ?? null) : null } }),
+    onSuccess: (r) => {
+      setRes(r as any);
+      setFeedback("");
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
+  const go = useMutation({
+    mutationFn: async () => {
+      const assets = await uploadAssets(prepare, files);
+      return start({ data: { type, brief: brief.trim(), plan: res!.plan, assets } });
+    },
+    onSuccess: (r) => {
+      toast.success(r.fromModel ? "Construindo a partir de um projeto que você aprovou." : "Construindo na máquina do GitHub.");
+      setRes(null);
+      setBrief("");
+      setFiles([]);
+      onStarted();
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
+  const busy = plan.isPending || go.isPending;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Panel title="Novo projeto" icon={Wand2}>
+        <div className="flex flex-wrap gap-2">
+          {TYPES.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => {
+                setType(t.id);
+                setRes(null);
+              }}
+              className={`rounded-lg border px-3 py-2 text-left text-xs ${type === t.id ? "border-primary/40 bg-primary/10 text-primary" : "border-white/10 text-muted-foreground"}`}
+            >
+              <b className="block">{t.label}</b>
+              <span className="text-[10.5px]">{t.hint}</span>
+            </button>
+          ))}
+        </div>
+        <textarea
+          value={brief}
+          onChange={(e) => setBrief(e.target.value)}
+          rows={6}
+          placeholder={
+            type === "landing"
+              ? "Ex.: landing page cinematográfica para a barbearia X em Santo André. Serviços: corte, barba, sobrancelha. WhatsApp 11 9xxxx-xxxx. Clima escuro, dourado."
+              : "Ex.: sistema de agendamento: cliente escolhe serviço e horário, o dono vê a agenda do dia, cadastra serviços e preços."
+          }
+          className="mt-3 w-full rounded-lg border border-white/10 bg-black/30 p-3 text-xs outline-none"
+        />
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <input
+            ref={fileRef}
+            type="file"
+            multiple
+            accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif,video/mp4,video/webm"
+            className="hidden"
+            onChange={(e) => setFiles([...(e.target.files ?? [])].slice(0, 10))}
+          />
+          <button
+            onClick={() => fileRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 text-xs"
+          >
+            <ImagePlus className="size-3.5" /> Logo e fotos {files.length ? `(${files.length})` : ""}
+          </button>
+          <button
+            onClick={() => plan.mutate(false)}
+            disabled={busy || brief.trim().length < 10}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+          >
+            {plan.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Sparkles className="size-3.5" />}
+            Montar plano
+          </button>
+        </div>
+        <p className="mt-2 text-[10.5px] text-muted-foreground">
+          Nada é construído antes de você aprovar o plano. Só use dados reais do cliente: o que faltar, a Nexus pergunta.
+        </p>
+      </Panel>
+
+      <Panel title="Plano" icon={CheckCircle2}>
+        {!res ? (
+          <p className="text-xs text-muted-foreground">O plano aparece aqui para você conferir e aprovar.</p>
+        ) : (
+          <div className="space-y-2 text-xs">
+            <p className="text-sm font-semibold">{res.plan.name}</p>
+            <p className="text-muted-foreground">{res.plan.summary}</p>
+            <p className="text-[10.5px] text-primary">
+              {res.model
+                ? `Aprendendo com o estudo "${res.model.title}" (e outros parecidos): os modelos da Nexus constroem; Claude e Codex só se travar.`
+                : "Ainda sem estudos desse tipo: Claude (visual) e Codex (lógica) dividem a construção. Suba referências ou aprove o resultado para os próximos saírem sem eles."}
+            </p>
+            <PlanList title={type === "landing" ? "Seções" : "Telas"} items={res.plan.pages} />
+            <PlanList title="Funções" items={res.plan.features} />
+            <PlanList title="Banco de dados" items={res.plan.data} />
+            <PlanList title="Fora do escopo" items={res.plan.outOfScope} />
+            <PlanList title="Etapas" items={res.plan.steps.map((s: { title: string; detail: string }) => `${s.title}: ${s.detail}`)} ordered />
+            {res.plan.questions.length > 0 && (
+              <div className="rounded-lg border border-[var(--color-warning)]/30 p-2">
+                <p className="font-semibold text-[var(--color-warning)]">Falta saber</p>
+                <ul className="mt-1 list-disc pl-4">
+                  {res.plan.questions.map((q) => (
+                    <li key={q}>{q}</li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-[10.5px] text-muted-foreground">Responda no campo abaixo e refaça o plano.</p>
+              </div>
+            )}
+            <textarea
+              value={feedback}
+              onChange={(e) => setFeedback(e.target.value)}
+              rows={3}
+              placeholder="O que mudar no plano? (respostas às perguntas, seções a tirar ou incluir…)"
+              className="w-full rounded-lg border border-white/10 bg-black/30 p-2 text-xs outline-none"
+            />
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => plan.mutate(true)}
+                disabled={busy || !feedback.trim()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-2 disabled:opacity-50"
+              >
+                <RefreshCw className="size-3.5" /> Refazer plano
+              </button>
+              <button
+                onClick={() => go.mutate()}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 font-semibold text-primary-foreground disabled:opacity-50"
+              >
+                {go.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Hammer className="size-3.5" />}
+                Aprovar e construir
+              </button>
+            </div>
+            <p className="text-[10.5px] text-muted-foreground">Plano feito por {res.ai}.</p>
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function PlanList({ title, items, ordered }: { title: string; items: string[]; ordered?: boolean }) {
+  if (!items.length) return null;
+  const L = ordered ? "ol" : "ul";
+  return (
+    <div>
+      <p className="font-semibold">{title}</p>
+      <L className={`mt-0.5 space-y-0.5 pl-4 text-muted-foreground ${ordered ? "list-decimal" : "list-disc"}`}>
+        {items.map((x, i) => (
+          <li key={i}>{x}</li>
+        ))}
+      </L>
+    </div>
+  );
+}
+
+function Learned() {
+  const fn = useServerFn(buildLessons);
+  const [type, setType] = useState<BuildType>("landing");
+  const q = useQuery({ queryKey: ["build-lessons", type], queryFn: () => fn({ data: { type } }) });
+  return (
+    <Panel
+      title="O que a Nexus já aprendeu"
+      icon={GraduationCap}
+      action={
+        <div className="flex gap-1 text-[10.5px]">
+          {TYPES.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => setType(t.id)}
+              className={`rounded px-2 py-0.5 ${type === t.id ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}
+            >
+              {t.id === "landing" ? "Landing" : "Sistema"}
+            </button>
+          ))}
+        </div>
+      }
+    >
+      <p className="text-xs">
+        <b>{q.data?.models ?? 0}</b> estudo(s) de técnica · <b>{q.data?.lessons.length ?? 0}</b> lição(ões)
+      </p>
+      {q.data?.lessons.length ? (
+        <ul className="mt-2 max-h-40 list-disc space-y-0.5 overflow-auto pl-4 text-[11px] text-muted-foreground">
+          {q.data.lessons.map((l) => (
+            <li key={l}>{l}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1 text-[11px] text-muted-foreground">
+          Cada erro que a Nexus corrige vira uma lição; cada referência que você sobe e cada projeto que você marca como "Ficou bom" vira estudo de técnica.
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+function BuildCard({ r, onChange }: { r: any; onChange: () => void }) {
+  const approve = useServerFn(buildApprove);
+  const start = useServerFn(buildStart);
+  const [adjust, setAdjust] = useState("");
+  const [showAdjust, setShowAdjust] = useState(false);
+  const ap = useMutation({
+    mutationFn: (v: boolean) => approve({ data: { id: r.id, approved: v } }),
+    onSuccess: (_d, v) => {
+      toast.success(v ? "Virou estudo de técnica: os próximos aprendem com ele (sem copiar o código)." : "Tirado dos estudos.");
+      onChange();
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
+  const adj = useMutation({
+    mutationFn: () =>
+      start({ data: { type: r.type, brief: r.brief, plan: r.plan, assets: [], adjustOf: r.id, changes: adjust.trim() } }),
+    onSuccess: () => {
+      toast.success("Ajuste em construção.");
+      setAdjust("");
+      setShowAdjust(false);
+      onChange();
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
+  const running = ["queued", "running"].includes(r.status);
+  const done = r.status === "succeeded";
+  return (
+    <li className="rounded-xl border border-white/[0.07] bg-black/25 p-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-semibold">{r.name}</p>
+        <span className="text-[10px] text-muted-foreground">
+          {r.type === "landing" ? "Landing" : "Sistema"} · {new Date(r.createdAt).toLocaleString("pt-BR")}
+        </span>
+        {r.fromModel && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary">com estudos</span>}
+        {r.approved && <span className="rounded-full bg-[oklch(0.74_0.17_150/0.15)] px-2 py-0.5 text-[10px] text-[oklch(0.8_0.16_150)]">estudo</span>}
+      </div>
+      {running && (
+        <p className="mt-2 flex items-center gap-2 text-primary">
+          <Loader2 className="size-3.5 animate-spin" /> {r.stage ?? "na fila"}
+        </p>
+      )}
+      {r.status === "failed" && (
+        <p className="mt-2 flex items-center gap-1.5 text-destructive">
+          <TriangleAlert className="size-3.5" /> {r.error ?? "falhou"}
+        </p>
+      )}
+      {done && (
+        <>
+          <p className={`mt-2 ${r.buildOk ? "text-[oklch(0.8_0.16_150)]" : "text-[var(--color-warning)]"}`}>
+            {r.buildOk ? "Compilou e passou nos testes." : "Entregue, mas ainda não compila: veja LEIA-ME-ERRO-DE-BUILD.md no ZIP ou peça ajuste."}
+          </p>
+          {r.audit && (
+            <p className="mt-1 text-muted-foreground">
+              Segurança: {r.audit.critica ?? 0} crítica · {r.audit.alta ?? 0} alta · {r.audit.media ?? 0} média
+              {r.auditId ? " (relatório e PDF no Security Lab)" : ""}
+            </p>
+          )}
+          {r.copy && (
+            <p className="mt-1 text-muted-foreground">
+              Trava contra cópia: {r.copy.ratio}% das linhas iguais às referências{r.copy.ratio <= 12 ? " (ok)" : ""}
+            </p>
+          )}
+          {(r.shots.desktop || r.shots.celular) && (
+            <div className="mt-2 grid grid-cols-[3fr_1fr] gap-2">
+              {r.shots.desktop && (
+                <a href={r.shots.desktop} target="_blank" rel="noopener noreferrer">
+                  <img src={r.shots.desktop} alt={`Print no computador de ${r.name}`} className="max-h-64 w-full rounded-lg object-cover object-top" />
+                </a>
+              )}
+              {r.shots.celular && (
+                <a href={r.shots.celular} target="_blank" rel="noopener noreferrer">
+                  <img src={r.shots.celular} alt={`Print no celular de ${r.name}`} className="max-h-64 w-full rounded-lg object-cover object-top" />
+                </a>
+              )}
+            </div>
+          )}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {r.zipUrl && (
+              <a href={r.zipUrl} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 font-semibold text-primary-foreground">
+                <Download className="size-3.5" /> Baixar ZIP
+              </a>
+            )}
+            <button
+              onClick={() => ap.mutate(!r.approved)}
+              disabled={ap.isPending}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5"
+            >
+              <ThumbsUp className="size-3.5" /> {r.approved ? "Tirar dos estudos" : "Ficou bom"}
+            </button>
+            <button onClick={() => setShowAdjust(!showAdjust)} className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5">
+              <RefreshCw className="size-3.5" /> Pedir ajuste
+            </button>
+          </div>
+          {showAdjust && (
+            <div className="mt-2 space-y-2">
+              <textarea
+                value={adjust}
+                onChange={(e) => setAdjust(e.target.value)}
+                rows={3}
+                placeholder="O que mudar? Ex.: hero mais escuro, trocar a fonte, adicionar seção de preços com os valores X…"
+                className="w-full rounded-lg border border-white/10 bg-black/30 p-2 outline-none"
+              />
+              <button
+                onClick={() => adj.mutate()}
+                disabled={adj.isPending || adjust.trim().length < 5}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 font-semibold text-primary-foreground disabled:opacity-50"
+              >
+                {adj.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Hammer className="size-3.5" />} Construir ajuste
+              </button>
+            </div>
+          )}
+          {r.lessons.length > 0 && (
+            <p className="mt-2 text-[10.5px] text-muted-foreground">Aprendeu: {r.lessons.join(" · ")}</p>
+          )}
+        </>
+      )}
+    </li>
+  );
+}
+
+function References() {
+  const qc = useQueryClient();
+  const listFn = useServerFn(buildRefList);
+  const create = useServerFn(buildRefCreate);
+  const update = useServerFn(buildRefUpdate);
+  const fetchGh = useServerFn(secFetchGithub);
+  const list = useQuery({ queryKey: ["build-refs"], queryFn: () => listFn() });
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState("");
+  const [gh, setGh] = useState("");
+  const [type, setType] = useState<BuildType>("landing");
+  const [open, setOpen] = useState<string | null>(null);
+  const add = useMutation({
+    mutationFn: async () => {
+      let bytes: Uint8Array;
+      let label = name.trim();
+      const f = fileRef.current?.files?.[0];
+      if (f) {
+        bytes = new Uint8Array(await f.arrayBuffer());
+        label ||= f.name.replace(/\.zip$/i, "");
+      } else if (gh.trim()) {
+        const r = await fetchGh({ data: { url: gh.trim() } });
+        bytes = base64ToBytes(r.zipBase64);
+        label ||= r.name;
+      } else throw new Error("Escolha o ZIP ou cole o link do GitHub.");
+      const { files } = await unzipToFiles(bytes);
+      const pick = pickStudyFiles(files);
+      if (!pick.length) throw new Error("Não achei arquivos de código para estudar.");
+      return create({ data: { name: label.slice(0, 120), type, files: pick, fingerprint: fingerprint(files) } });
+    },
+    onSuccess: () => {
+      toast.success("Estudado. Os próximos projetos desse tipo aprendem com ele.");
+      setName("");
+      setGh("");
+      if (fileRef.current) fileRef.current.value = "";
+      qc.invalidateQueries({ queryKey: ["build-refs"] });
+      qc.invalidateQueries({ queryKey: ["build-lessons"] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
+  const upd = useMutation({
+    mutationFn: (v: { id: string; active?: boolean; remove?: boolean }) => update({ data: v }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["build-refs"] }),
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
+  const refs = list.data?.refs ?? [];
+  return (
+    <Panel title="Referências (a Nexus estuda a técnica, não copia)" icon={BookOpen}>
+      <p className="text-[11px] text-muted-foreground">
+        Suba projetos prontos e bem feitos. A Nexus guarda só o estudo de como foram feitos (organização, visual, movimento,
+        desempenho) e uma impressão digital do código para a trava contra cópia. Use projetos seus ou que você tem direito de estudar.
+      </p>
+      <div className="mt-2 grid gap-2 lg:grid-cols-[1fr_1fr_auto]">
+        <div className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+          <FileArchive className="size-3.5 shrink-0 text-muted-foreground" />
+          <input ref={fileRef} type="file" accept=".zip,application/zip" className="min-w-0 flex-1 text-xs" />
+        </div>
+        <label className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-3 py-2">
+          <Github className="size-3.5 shrink-0 text-muted-foreground" />
+          <input value={gh} onChange={(e) => setGh(e.target.value)} placeholder="ou https://github.com/dono/repo" className="w-full bg-transparent text-xs outline-none" />
+        </label>
+        <div className="flex gap-2">
+          <select value={type} onChange={(e) => setType(e.target.value as BuildType)} className="rounded-lg border border-white/10 bg-black/30 px-2 text-xs">
+            <option value="landing">Landing</option>
+            <option value="sistema">Sistema</option>
+          </select>
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome (opcional)" className="w-32 rounded-lg border border-white/10 bg-black/30 px-2 text-xs outline-none" />
+          <button
+            onClick={() => add.mutate()}
+            disabled={add.isPending}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+          >
+            {add.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <BookOpen className="size-3.5" />} Estudar
+          </button>
+        </div>
+      </div>
+      {refs.length > 0 && (
+        <ul className="mt-3 space-y-1.5">
+          {refs.map((r) => (
+            <li key={r.id} className="rounded-lg border border-white/[0.07] p-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <b>{r.name}</b>
+                <span className="text-[10px] text-muted-foreground">
+                  {r.type === "landing" ? "Landing" : "Sistema"} · {r.source === "referencia" ? "referência" : "projeto aprovado"}
+                  {!r.active ? " · desativada" : ""}
+                </span>
+                <div className="ml-auto flex gap-2">
+                  <button onClick={() => setOpen(open === r.id ? null : r.id)} className="text-primary">
+                    {open === r.id ? "Esconder estudo" : "Ver estudo"}
+                  </button>
+                  {r.source === "referencia" && (
+                    <>
+                      <button onClick={() => upd.mutate({ id: r.id, active: !r.active })} className="text-muted-foreground">
+                        {r.active ? "Desativar" : "Ativar"}
+                      </button>
+                      <button onClick={() => upd.mutate({ id: r.id, remove: true })} aria-label={`Apagar ${r.name}`} className="text-destructive">
+                        <Trash2 className="size-3.5" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              {open === r.id && (
+                <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-black/40 p-2 text-[10.5px]">{r.study}</pre>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}

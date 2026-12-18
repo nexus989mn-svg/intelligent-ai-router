@@ -34,7 +34,15 @@ export async function geminiJson(
   maxTokens = 600,
 ): Promise<any> {
   const g = await geminiKey(admin);
-  if (!g) throw new Error("gemini_unavailable");
+  if (!g) {
+    // sem chave do Google: usa o Gemini do Puter (conta conectada na aba "Time do Puter")
+    const T = await import("../puter-team.server");
+    const targets = await T.puterTargets(admin, "vision");
+    if (!targets.length) throw new Error("gemini_unavailable");
+    const { puterVision } = await import("../puter-media.server");
+    const text = await puterVision(`${prompt}\n\nResponda só com JSON.`, images, targets[0]!.model_id, maxTokens + 400);
+    return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
+  }
   const r = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${g.model}:generateContent?key=${g.key}`,
     {

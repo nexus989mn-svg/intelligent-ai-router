@@ -23,6 +23,8 @@ export interface MediaRunInput extends MediaInput {
   kind: MediaKind;
   source?: string;
   createdBy?: string | null;
+  /** estudo de estilo (referência) a aplicar: id, "none" para nenhum; vazio = automático */
+  styleRef?: string;
   /** força um modelo específico "provider|model" */
   forceKey?: string;
   maxAttempts?: number;
@@ -89,8 +91,16 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
     .select("slug, base_url, default_model, secret_name, enabled, status")
     .eq("enabled", true);
   const map = new Map<string, ProviderRow>();
+  let puterOk: boolean | null = null;
   for (const p of data ?? []) {
-    if (!process.env[p.secret_name]) continue;
+    if (p.slug === "puter") {
+      // conta do Puter conectada na aba "Time do Puter" (e o time ligado)
+      if (puterOk === null) {
+        const T = await import("../puter-team.server");
+        puterOk = Boolean(await T.ensurePuterToken(admin)) && (await T.puterSettings(admin)).enabled;
+      }
+      if (!puterOk || p.status === "no_credit") continue;
+    } else if (!process.env[p.secret_name]) continue;
     if (p.status === "error") continue;
     map.set(p.slug, {
       slug: p.slug,
@@ -164,6 +174,20 @@ async function bumpStats(
 
 /** Executa um job de mídia com rotação circular e fallback automático. */
 export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaRunResult> {
+  // V22: estilo aprendido das referências (imagem/vídeo): aplica a forma, nunca o conteúdo
+  let styleName: string | null = null;
+  if ((input.kind === "image" || input.kind === "video") && input.prompt && input.styleRef !== "none") {
+    try {
+      const { styleForPrompt } = await import("../media-ref.server");
+      const st = await styleForPrompt(admin, input.kind, input.prompt, input.styleRef || null);
+      if (st) {
+        styleName = st.name;
+        input = { ...input, prompt: `${input.prompt}\n\nVisual style: ${st.style}${st.negative ? `. Avoid: ${st.negative}` : ""}`.slice(0, 3800) };
+      }
+    } catch {
+      /* sem estilo: segue normal */
+    }
+  }
   const queue = queueOf(input.kind);
   const started = Date.now();
   const tried: string[] = [];
@@ -185,6 +209,7 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
         resolution: input.resolution ?? null,
         aspect_ratio: input.aspectRatio ?? null,
         queue,
+        style_ref: styleName,
       },
     })
     .select("id")

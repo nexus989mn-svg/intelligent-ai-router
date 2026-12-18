@@ -40,7 +40,7 @@ async function load(request: Request) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: json({ error: "id inválido" }, 400) };
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as any;
-  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep", "sec_deep"]).maybeSingle();
+  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep", "sec_deep", "build"]).maybeSingle();
   const header = request.headers.get("authorization");
   const ok = filmAuthorized(header, process.env.NEXUS_GATEWAY_TOKEN) || (job && (await jobTokenOk(header, job)));
   if (!ok) return { error: json({ error: "unauthorized" }, 401) };
@@ -54,6 +54,25 @@ export const Route = createFileRoute("/api/public/film/job")({
       GET: async ({ request }) => {
         const r = await load(request);
         if (r.error) return r.error;
+        // Criar projeto: projeto aprovado que serve de ponto de partida, e imagens do cliente
+        const asset = new URL(request.url).searchParams.get("asset");
+        if (r.job.kind === "build" && (asset === "base" || asset === "file")) {
+          let path: string | null = null;
+          if (asset === "base") {
+            const baseId = r.job.meta?.base_job_id;
+            if (baseId) {
+              const { data: b } = await r.db.from("mq_jobs").select("kind, meta").eq("id", baseId).maybeSingle();
+              path = b?.kind === "build" ? (b.meta?.zip_path ?? null) : null;
+            }
+          } else {
+            const name = new URL(request.url).searchParams.get("name") ?? "";
+            path = ((r.job.meta?.assets ?? []) as { name: string; path: string }[]).find((a) => a.name === name)?.path ?? null;
+          }
+          if (!path) return json({ error: "arquivo não encontrado" }, 404);
+          const dl = await r.db.storage.from(BUCKET).download(path);
+          if (dl.error || !dl.data) return json({ error: "arquivo indisponível" }, 502);
+          return new Response(dl.data, { headers: { "Content-Type": "application/octet-stream" } });
+        }
         // ZIP do projeto auditado (varredura profunda)
         if (new URL(request.url).searchParams.get("asset") === "zip") {
           if (r.job.kind !== "sec_deep" || !r.job.meta?.zip_path) return json({ error: "sem ZIP" }, 404);
@@ -74,6 +93,29 @@ export const Route = createFileRoute("/api/public/film/job")({
           .update({ status: "running", started_at: new Date().toISOString(), meta: { ...r.job.meta, stage: "começando" } })
           .eq("id", r.job.id);
         if (r.job.kind === "voice_prep") return json({ id: r.job.id, mode: "prep" });
+        if (r.job.kind === "build") {
+          const { lessonsFor, buildSkills, allStudies } = await import("@/lib/nexus/build.server");
+          const type = r.job.meta?.type;
+          const all = await allStudies(r.db, type);
+          const ids: string[] = r.job.meta?.study_ids ?? [];
+          const fp = new Set<string>();
+          for (const st of all) for (const h of st.fingerprint) if (fp.size < 20_000) fp.add(h);
+          return json({
+            skills: await buildSkills(r.db, "build", type),
+            studies: all.filter((st) => ids.includes(st.id)).map((st) => ({ name: st.name, study: st.study.slice(0, 5000) })),
+            fingerprint: [...fp],
+            id: r.job.id,
+            mode: "build",
+            type: r.job.meta?.type,
+            brief: r.job.meta?.brief ?? r.job.prompt,
+            plan: r.job.meta?.plan ?? null,
+            changes: r.job.meta?.changes ?? null,
+            base: Boolean(r.job.meta?.base_job_id),
+            strong: Boolean(r.job.meta?.strong),
+            assets: ((r.job.meta?.assets ?? []) as { name: string }[]).map((a) => a.name),
+            lessons: await lessonsFor(r.db, r.job.meta?.type),
+          });
+        }
         if (r.job.kind === "sec_deep")
           return json({
             id: r.job.id,
@@ -82,6 +124,7 @@ export const Route = createFileRoute("/api/public/film/job")({
             exposed: Boolean(r.job.meta?.exposed),
             ai_attack: Boolean(r.job.meta?.ai_attack),
             routes: r.job.meta?.routes ?? [],
+            scanner: Boolean(r.job.meta?.scanner),
           });
         if (r.job.kind === "voice_gh")
           return json({
@@ -109,12 +152,69 @@ export const Route = createFileRoute("/api/public/film/job")({
           if (!Array.isArray(b.messages) || !b.messages.length || b.messages.length > 20)
             return json({ error: "mensagens inválidas" }, 400);
           const { runGateway } = await import("@/lib/nexus/gateway");
+          // "strong": a etapa precisa do Claude (projeto de tipo novo ou correção que as outras IAs não resolveram)
+          // "claude" (visual, plano, texto) ou "codex" (lógica, dados, correção de build); true = claude
+          // time do Puter: "claude" = design, "codex" = lógica, "review" = Gemini revisando
+          const want = (b as any).strong === true ? "claude" : (b as any).strong;
+          const role = { claude: "design", codex: "logic", review: "review" }[String(want)] as "design" | "logic" | "review" | undefined;
+          const { puterTargets } = await import("@/lib/nexus/puter-team.server");
+          const teamTargets = r.job.kind === "build" && role ? await puterTargets(r.db, role) : [];
           const res = await runGateway(
             r.db,
-            { messages: b.messages, max_tokens: 12000, temperature: 0.4 },
-            { specialty: "code" as any },
+            { messages: b.messages, max_tokens: 12000, temperature: r.job.kind === "build" ? 0.2 : 0.4 },
+            {
+              specialty: "code" as any,
+              targets: teamTargets,
+            },
           );
-          return res.ok ? json({ content: res.text }) : json({ error: res.error ?? "IA indisponível" }, 502);
+          return res.ok ? json({ content: res.text, model: `${res.provider_slug} · ${res.model}` }) : json({ error: res.error ?? "IA indisponível" }, 502);
+        }
+        // pedido pela API: a revisão por IA (com segunda conferência) roda aqui, com os arquivos que o runner escolheu
+        if (r.job.kind === "sec_deep" && b.op === "sec_ai") {
+          const { secAiReviewCore, secAiReviewInput } = await import("@/lib/nexus/security-lab.functions");
+          const parsed = secAiReviewInput.safeParse({ files: (b as any).files });
+          if (!parsed.success) return json({ error: "arquivos inválidos" }, 400);
+          const res = await secAiReviewCore(parsed.data);
+          return json(res);
+        }
+        if (r.job.kind === "build" && (b.op === "lessons" || b.op === "audit")) {
+          const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
+          const meta = { ...(fresh?.meta ?? r.job.meta) };
+          if (b.op === "lessons") {
+            const { mergeLessons } = await import("@/lib/nexus/build.server");
+            meta.lessons = mergeLessons([Array.isArray((b as any).lessons) ? (b as any).lessons : []], 4);
+          } else {
+            // auditoria do projeto pronto entra no Security Lab (com PDF)
+            const a = b as any;
+            const findings = Array.isArray(a.findings) ? a.findings.slice(0, 1500) : [];
+            const { summarize } = await import("@/lib/nexus/security-lab/scan");
+            const { data: row } = await r.db
+              .from("nexus_security_audits")
+              .insert({
+                kind: "leve",
+                source: "zip",
+                target: `Projeto: ${meta.plan?.name ?? r.job.prompt}`.slice(0, 300),
+                status: "concluido",
+                findings,
+                summary: {
+                  ...summarize(findings),
+                  files: Number(a.files) || 0,
+                  deps: 0,
+                  aiModel: null,
+                  surface: Array.isArray(a.surface) ? a.surface.slice(0, 600) : [],
+                  defenses: Array.isArray(a.defenses) ? a.defenses.slice(0, 40) : [],
+                },
+                finished_at: new Date().toISOString(),
+              })
+              .select("id")
+              .single()
+              .then((x: any) => x, () => ({ data: null }));
+            meta.audit_id = row?.id ?? null;
+            meta.audit_summary = summarize(findings);
+            if (a.copy && typeof a.copy === "object") meta.copy = { same: Number(a.copy.same) || 0, total: Number(a.copy.total) || 0, ratio: Number(a.copy.ratio) || 0 };
+          }
+          await r.db.from("mq_jobs").update({ meta }).eq("id", r.job.id);
+          return json({ ok: true });
         }
         const stage = String(b.stage ?? "").slice(0, 40);
         const failed = stage === "falhou";
@@ -126,6 +226,12 @@ export const Route = createFileRoute("/api/public/film/job")({
             .eq("id", r.job.id);
           return json({ ok: true });
         }
+        if (failed && r.job.meta?.api?.callback_url) {
+          const { notifyApiJob } = await import("@/lib/nexus/api/keys.server");
+          await notifyApiJob(r.job, { status: "falhou", error: String(b.error ?? "falhou").slice(0, 300) });
+        }
+        if (failed && r.job.kind === "sec_deep" && r.job.meta?.audit_id && r.job.meta?.api)
+          await r.db.from("nexus_security_audits").update({ status: "falhou" }).eq("id", r.job.meta.audit_id);
         if (failed && r.job.kind === "sec_deep" && r.job.meta?.zip_path)
           await r.db.storage.from(BUCKET).remove([r.job.meta.zip_path]); // não guarda o código do cliente
         if (failed && r.job.meta?.callback_url) {
@@ -162,8 +268,23 @@ export const Route = createFileRoute("/api/public/film/job")({
             const { summarize } = await import("@/lib/nexus/security-lab/scan");
             await r.db
               .from("nexus_security_audits")
-              .update({ findings: merged.findings, summary: { ...(audit.summary ?? {}), ...summarize(merged.findings), deep: merged.deep } })
+              .update({
+                status: "concluido",
+                finished_at: new Date().toISOString(),
+                findings: merged.findings,
+                summary: { ...(audit.summary ?? {}), ...summarize(merged.findings), ...merged.extra, deep: merged.deep },
+              })
               .eq("id", audit.id);
+            const { notifyApiJob } = await import("@/lib/nexus/api/keys.server");
+            const { securityScore } = await import("@/lib/nexus/security-lab/group");
+            await notifyApiJob(r.job, {
+              status: "pronto",
+              audit_id: audit.id,
+              score: securityScore(merged.findings as any),
+              counts: summarize(merged.findings),
+              result: `/api/public/v1/security/audits/${audit.id}`,
+              pdf: `/api/public/v1/security/audits/${audit.id}?format=pdf`,
+            });
           }
           if (r.job.meta?.zip_path) await r.db.storage.from(BUCKET).remove([r.job.meta.zip_path]); // não guarda o código do cliente
           await r.db
@@ -175,6 +296,47 @@ export const Route = createFileRoute("/api/public/film/job")({
         const bytes = new Uint8Array(await request.arrayBuffer());
         if (bytes.length < 1000) return json({ error: "arquivo vazio" }, 400);
         if (bytes.length > MAX_BYTES) return json({ error: "arquivo grande demais" }, 413);
+        if (r.job.kind === "build") {
+          const part = new URL(request.url).searchParams.get("part");
+          const { data: fresh } = await r.db.from("mq_jobs").select("meta, started_at").eq("id", r.job.id).single();
+          const meta = { ...(fresh?.meta ?? r.job.meta) };
+          if (part && /^shot-(desktop|celular)$/.test(part)) {
+            const shotPath = `builds/${r.job.id}/${part}.png`;
+            const up = await r.db.storage.from(BUCKET).upload(shotPath, bytes, { contentType: "image/png", upsert: true });
+            if (up.error) return json({ error: up.error.message }, 500);
+            const signed = await r.db.storage.from(BUCKET).createSignedUrl(shotPath, SIGNED_TTL);
+            meta.shots = { ...(meta.shots ?? {}), [part.slice(5)]: signed.data?.signedUrl ?? null };
+            await r.db.from("mq_jobs").update({ meta }).eq("id", r.job.id);
+            return json({ ok: true });
+          }
+          if (part) return json({ error: "parte inválida" }, 400);
+          const zipPath = `builds/${r.job.id}.zip`;
+          const up = await r.db.storage.from(BUCKET).upload(zipPath, bytes, { contentType: "application/zip", upsert: true });
+          if (up.error) return json({ error: up.error.message }, 500);
+          const signed = await r.db.storage.from(BUCKET).createSignedUrl(zipPath, SIGNED_TTL);
+          const started = fresh?.started_at ? new Date(fresh.started_at).getTime() : Date.now();
+          await r.db
+            .from("mq_jobs")
+            .update({
+              status: "succeeded",
+              output_url: signed.data?.signedUrl ?? null,
+              output_mime: "application/zip",
+              finished_at: new Date().toISOString(),
+              latency_ms: Math.min(2_000_000_000, Date.now() - started),
+              meta: { ...meta, stage: "pronto", zip_path: zipPath, build_ok: request.headers.get("x-build-ok") === "1" },
+            })
+            .eq("id", r.job.id);
+          const { notifyApiJob } = await import("@/lib/nexus/api/keys.server");
+          await notifyApiJob({ ...r.job, meta }, {
+            status: "pronto",
+            zip_url: signed.data?.signedUrl ?? null,
+            build_ok: request.headers.get("x-build-ok") === "1",
+            screenshots: meta.shots ?? {},
+            security: meta.audit_summary ?? null,
+            result: `/api/public/v1/projects/${r.job.id}`,
+          });
+          return json({ ok: true });
+        }
         const prep = r.job.kind === "voice_prep";
         const voice = r.job.kind === "voice_gh";
         const mime = prep ? "audio/wav" : voice ? "audio/mpeg" : "video/mp4";
@@ -199,6 +361,10 @@ export const Route = createFileRoute("/api/public/film/job")({
         // amostra limpa passa a ser a da voz (a original fica guardada no pedido)
         if (prep && r.job.meta?.voice_id && signed.data?.signedUrl)
           await r.db.from("mq_voices").update({ sample_url: signed.data.signedUrl }).eq("id", r.job.meta.voice_id);
+        if (r.job.meta?.api?.callback_url) {
+          const { notifyApiJob } = await import("@/lib/nexus/api/keys.server");
+          await notifyApiJob(r.job, { status: "pronto", url: signed.data?.signedUrl ?? null, mime });
+        }
         // pedido do app (n8n): entrega direto, sem aviso no meio
         if (voice && r.job.meta?.callback_url) {
           const { deliverCallback } = await import("@/lib/nexus/gh-jobs.server");

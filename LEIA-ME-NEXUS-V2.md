@@ -146,3 +146,20 @@ Cada filme leva uns 10 a 20 minutos e gasta bastante token da IA. Os guias de es
 - IA atacante + **segunda IA confere**; o que ela derruba sai. Evidência precisa existir no arquivo.
 - **Varredura profunda** (workflow `nexus-security.yml`, usa o mesmo GITHUB_FILM_TOKEN): gitleaks, semgrep, osv-scanner, trivy, Postgres de teste com as migrações (RLS real), teste do site publicado sem gravar nada, e Strix opcional usando a Nexus como IA. O ZIP é apagado no fim.
 - **Baixar PDF**: capa com cliente e SHA-256 do ZIP, nota, problemas agrupados com locais e correção, superfície de ataque, barreiras, metodologia, limites e assinaturas.
+
+## V21 — Criar projeto
+- Nova área **Automação → Criar projeto**: landing page ou sistema com login e painel.
+- Fluxo: pedido (+ logo e fotos) → plano → você aprova ou pede ajuste → máquina do GitHub (`nexus-build.yml`) constrói por etapas, instala, compila e testa (corrige até 6 vezes) → auditoria com o scanner do Security Lab (corrige o que for crítico/alto) → prints no computador e no celular → ZIP.
+- Modelos base testados em `tools/nexus-build/templates` (cabeçalhos de segurança, RLS, login Supabase).
+- **Aprendizado:** "Ficou bom" transforma o projeto em modelo; pedidos parecidos partem dele, sem o Claude. Cada erro corrigido vira lição para os próximos do mesmo tipo.
+- O Claude (Puter) só entra no primeiro projeto de cada tipo ou quando as correções travam.
+- "Pedir ajuste" refaz em cima do projeto entregue. A auditoria do projeto aparece no Security Lab com PDF.
+
+## V22 — APIs em todo lugar, referências e Time do Puter
+- **Aba API** (Gateway IA → API): todas as APIs num lugar, exemplos curl/JavaScript/n8n, "Testar agora", `GET /api/public/v1/openapi`. O token de sempre (`NEXUS_GATEWAY_TOKEN`) vale para todas.
+- **APIs novas:** `/v1/security/audits` (+ `/{id}` e `?format=pdf`), `/v1/projects/plan|build|{id}|{id}/approve|{id}/adjust`, `/v1/dev/explain|review|fix|tests|docs|deps`, `/v1/3d/generations`, `/v1/films/generations`, `/v1/audio/transcriptions`, `/v1/embeddings`, `/v1/knowledge/search|documents`, `/v1/jobs/{id}`. Demoradas respondem 202 com id; `callback_url` recebe o resultado assinado (`X-Nexus-Signature`).
+- **Chaves por sistema (opcional):** SQL em `supabase-v22-api-keys.sql`.
+- **Criar projeto:** referências de código (a Nexus estuda a técnica, não copia), projetos aprovados viram estudo (não são mais ponto de partida), trava contra cópia, skills (grill-me no plano; premium, cinematográfica e Ponytail na construção), revisão de qualidade por outra IA.
+- **Time do Puter** (Inteligência → Time do Puter): conectar a conta (login com e-mail), Claude no visual, Codex na lógica, Gemini na revisão e visão, reservas; troca de modelos, teste, cota do mês em %. O Puter só é usado quando chamado pelo nome (nunca na fila comum).
+- **Puter na mídia:** imagem, vídeo e narração pelo Puter entram na fila de mídia; no 3D, o Gemini do Puter analisa e revisa quando não há chave do Google.
+- **Referências de imagem, vídeo e 3D:** estudo de estilo aplicado nas gerações e aviso quando o resultado fica parecido demais com uma referência.

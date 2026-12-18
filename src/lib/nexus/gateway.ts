@@ -184,6 +184,12 @@ export async function runGateway(
   const tried: string[] = [];
 
   const omniDefault = process.env.NEXUS_AI_DEFAULT_MODEL?.trim();
+  // Puter só entra quando foi chamado pelo nome (time do Puter, skills); nunca na fila comum
+  ordered = ordered.filter((p) => p.slug !== "puter" || routeModels.has("puter"));
+  if (ordered.some((p) => p.slug === "puter")) {
+    const { ensurePuterToken } = await import("./puter-team.server");
+    await ensurePuterToken(admin);
+  }
   for (const p of ordered) {
     if (!isRetryable(p)) continue; // sem crédito recente: pula, mas continua na rotação
     // OmniRoute só entra com modelo gratuito definido (rota de especialidade ou padrão).
@@ -491,6 +497,11 @@ export async function runGatewayStream(
     }
   }
 
+  streamOrder = streamOrder.filter((p) => p.slug !== "puter" || streamModels.has("puter"));
+  if (streamOrder.some((p) => p.slug === "puter")) {
+    const { ensurePuterToken } = await import("./puter-team.server");
+    await ensurePuterToken(admin);
+  }
   let attempts = 0;
   const tried: string[] = [];
   for (const p of streamOrder) {
