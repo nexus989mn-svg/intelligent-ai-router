@@ -188,3 +188,7 @@ Cada filme leva uns 10 a 20 minutos e gasta bastante token da IA. Os guias de es
 ## V27 — Máquina do GitHub
 - Corrigido o preparo do "Criar projeto" e da varredura de segurança: as ferramentas da máquina (playwright-core, tsx) têm `tools/nexus-build/package.json` próprio. Antes o npm subia até o package.json da Nexus e falhava.
 - Botão "Tentar de novo" na conversa quando a construção falha.
+
+## V28 — Prévia que não fica em branco
+- A prévia é publicada autossuficiente (JS e CSS dentro do index.html), com armazenamento em memória (o site roda isolado, sem localStorage) e um aviso vermelho na tela se o site der erro, em vez de ficar branco.
+- Se a auditoria do projeto não rodar, a conversa mostra o motivo.

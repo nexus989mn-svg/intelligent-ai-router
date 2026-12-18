@@ -306,9 +306,11 @@ async function audit() {
     ? await sh(local, [path.join(HERE, "audit.ts"), WORK], { timeout: 300_000 })
     : await sh("npx", ["--yes", "tsx", path.join(HERE, "audit.ts"), WORK], { timeout: 300_000 });
   try {
-    return JSON.parse(r.out.slice(r.out.indexOf("{")));
+    const start = r.out.indexOf('{"findings"');
+    return JSON.parse(r.out.slice(start >= 0 ? start : r.out.indexOf("{")));
   } catch {
     console.error("auditoria:", r.out.slice(-500));
+    event("info", `A auditoria de segurança não rodou: ${r.out.split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 200)}`);
     return null;
   }
 }
@@ -371,6 +373,7 @@ async function publishPreview(job, label) {
     const b = await sh("npx", ["vite", "build", "--base", job.preview_base, "--outDir", "dist-preview", "--emptyOutDir"]);
     if (!b.ok) return false;
     const dir = path.join(WORK, "dist-preview");
+    previewHtml(dir);
     let total = 0;
     let sent = 0;
     const files = listFiles(dir).slice(0, 400);
@@ -393,6 +396,47 @@ async function publishPreview(job, label) {
     console.error("prévia:", e.message);
     return false;
   }
+}
+
+/** Script que entra na prévia: o site roda isolado (sem localStorage) e, se der erro, mostra na tela em vez de ficar branco. */
+export const PREVIEW_GUARD = `<script>(function(){
+function mem(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}
+["localStorage","sessionStorage"].forEach(function(n){try{window[n].getItem("x")}catch(e){try{Object.defineProperty(window,n,{value:mem(),configurable:true})}catch(_){}}});
+var errs=[];function show(){var b=document.getElementById("nexus-preview-error");if(!b){b=document.createElement("div");b.id="nexus-preview-error";b.style.cssText="position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483647;background:#2b0b0b;color:#ffd7d7;font:12px/1.4 monospace;padding:10px;border-radius:8px;border:1px solid #ff6b6b;max-height:40vh;overflow:auto;white-space:pre-wrap";(document.body||document.documentElement).appendChild(b)}b.textContent="Erro na prévia (copie e mande para a Nexus):\\n"+errs.join("\\n")}
+window.addEventListener("error",function(e){errs.push(String(e.message||e.error||"erro")+(e.filename?" @ "+e.filename.split("/").pop()+":"+e.lineno:""));show()});
+window.addEventListener("unhandledrejection",function(e){errs.push("Promise: "+String(e.reason&&e.reason.message||e.reason));show()});
+setTimeout(function(){var r=document.getElementById("root");if(r&&!r.children.length&&!errs.length){errs.push("A página não desenhou nada em 6 s (o app não montou).");show()}},6000);
+})();</script>`;
+
+/** Prévia autossuficiente: JS e CSS dentro do index.html (não depende de carregar módulos de outra origem) + o guarda. */
+export function previewHtml(dir) {
+  const file = path.join(dir, "index.html");
+  if (!fs.existsSync(file)) return;
+  let html = fs.readFileSync(file, "utf8");
+  const local = (href) => {
+    const rel = decodeURIComponent(href.replace(/^https?:\/\/[^/]+/, "")).split("?")[0];
+    const parts = rel.split("/").filter(Boolean);
+    const i = parts.indexOf("assets");
+    const f = i >= 0 ? path.join(dir, ...parts.slice(i)) : null;
+    return f && fs.existsSync(f) ? f : null;
+  };
+  html = html.replace(/<link[^>]+rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g, (m, href) => {
+    const f = local(href);
+    return f ? `<style>${fs.readFileSync(f, "utf8")}</style>` : m;
+  });
+  html = html.replace(/<script type="module"[^>]*src="([^"]+)"[^>]*><\/script>/g, (m, src) => {
+    const f = local(src);
+    return f ? `<script type="module">${fs.readFileSync(f, "utf8").replace(/<\/script/gi, "<\\/script")}</script>` : m;
+  });
+  html = html.replace(/<head>/i, `<head>${PREVIEW_GUARD}`);
+  // o módulo precisa vir depois do <div id="root">: move os scripts do <head> para o fim do <body>
+  const mods = [];
+  html = html.replace(/<script type="module">[\s\S]*?<\/script>/g, (m) => {
+    mods.push(m);
+    return "";
+  });
+  html = html.replace(/<\/body>/i, `${mods.join("\n")}</body>`);
+  fs.writeFileSync(file, html);
 }
 
 async function generateImages(job) {
