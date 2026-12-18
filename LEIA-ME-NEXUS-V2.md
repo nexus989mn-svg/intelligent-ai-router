@@ -131,3 +131,8 @@ Cada filme leva uns 10 a 20 minutos e gasta bastante token da IA. Os guias de es
 - **Ponytail** entra sozinha em todo pedido de código.
 - SQL: `supabase/migrations/20261218030000_nexus_v16_estudo.sql` (colar no Lovable).
 - **Voz em português (OmniVoice pt-BR)**: em Voz → Clonar, o botão "Gerar em português" roda o modelo `edwixx/omnivoice-brpt-v15` (Apache-2.0) numa máquina do GitHub (`.github/workflows/nexus-voice.yml` + `tools/nexus-voice/clone.py`). Usa o mesmo `GITHUB_FILM_TOKEN` dos filmes. A primeira vez demora mais (baixa o modelo; depois fica em cache).
+
+## V18/V19 — Voz mais fiel e entrega direta no app
+- Toda voz nova passa por uma conferência automática (máquina do GitHub): se a amostra tem música, ruído ou som de fundo (quase sem pausas), a voz é separada (Demucs), o volume é ajustado e a amostra limpa vira a da voz. Vale para todos os motores. Botão "Conferir e limpar todas as vozes" para as que já existem.
+- OmniVoice com dois motores: Original (timbre mais fiel) e pt-BR (pronúncia). Escolhe sozinho o melhor trecho de 10 s de fala.
+- API assíncrona: `POST /api/public/v1/audio/speech` com `voice_id`, `input` e `callback_url` (ex.: `{{$execution.resumeUrl}}` de um nó Wait do n8n). Responde 202 `{ id }` na hora; quando fica pronto, faz POST no callback com `{ id, status: "succeeded", audio_url, mime, voice_id, text }` (ou `status: "failed"`). Sem `callback_url`, continua igual (resposta na hora).

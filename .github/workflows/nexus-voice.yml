@@ -34,12 +34,12 @@ jobs:
           path: |
             ~/.cache/pip
             ~/.cache/huggingface
-          key: nexus-voice-v1
+          key: nexus-voice-v2
       - name: Instalar
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
           pip install -q --index-url https://download.pytorch.org/whl/cpu torch torchaudio
-          pip install -q omnivoice soundfile numpy
+          pip install -q omnivoice soundfile numpy demucs
       - name: Clonar a voz
         env:
           JOB_TOKEN: ${{ inputs.job_token }}

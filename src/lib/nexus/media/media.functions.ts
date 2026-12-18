@@ -311,6 +311,11 @@ export const mqCreateVoice = createServerFn({ method: "POST" })
       )
       .maybeSingle();
     if (error) throw new Error(error.message);
+    // limpeza automática: se a amostra tiver ruído ou som de fundo, a versão limpa substitui
+    if (row && provider === "free") {
+      const { startVoicePrep } = await import("../gh-jobs.server");
+      await startVoicePrep(supabaseAdmin as any, row as any);
+    }
     return row;
   });
 

@@ -105,7 +105,16 @@ export const filmList = createServerFn({ method: "GET" })
 export const voiceGhCreate = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) =>
-    z.object({ voiceId: z.string().uuid(), text: z.string().trim().min(1).max(3000), language: z.string().max(10).default("pt") }).parse(d),
+    z
+      .object({
+        voiceId: z.string().uuid(),
+        text: z.string().trim().min(1).max(3000),
+        language: z.string().max(10).default("pt"),
+        engine: z.enum(["base", "pt"]).default("base"),
+        refText: z.string().trim().max(600).default(""),
+        clean: z.boolean().default(true),
+      })
+      .parse(d),
   )
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
@@ -113,29 +122,24 @@ export const voiceGhCreate = createServerFn({ method: "POST" })
     const db = supabaseAdmin as any;
     const { data: voice } = await db.from("mq_voices").select("id, name, sample_url").eq("id", data.voiceId).maybeSingle();
     if (!voice?.sample_url) throw new Error("Essa voz não tem amostra gravada");
-    const jobToken = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    const { sha256Hex } = await import("@/routes/api/public/film/job");
-    const { data: job, error } = await db
-      .from("mq_jobs")
-      .insert({
-        kind: "voice_gh",
-        prompt: data.text,
-        status: "queued",
-        provider_slug: "github-actions",
-        model: "omnivoice-brpt",
-        source: "voice",
-        created_by: context.userId,
-        meta: { voice_id: voice.id, voice_name: voice.name, ref_url: voice.sample_url, language: data.language, stage: "na fila", token_hash: await sha256Hex(jobToken) },
-      })
-      .select("id")
-      .single();
-    if (error) throw new Error(error.message);
-    const d = await dispatchFilm(job.id, jobToken, process.env, fetch, "nexus-voice.yml");
-    if (!d.ok) {
-      await db.from("mq_jobs").update({ status: "failed", error: d.error, finished_at: new Date().toISOString() }).eq("id", job.id);
-      throw new Error(d.error);
-    }
-    return { id: job.id as string };
+    const { createGhJob } = await import("./gh-jobs.server");
+    return createGhJob(db, {
+      kind: "voice_gh",
+      prompt: data.text,
+      model: data.engine === "pt" ? "omnivoice-brpt" : "omnivoice",
+      source: "voice",
+      workflow: "nexus-voice.yml",
+      createdBy: context.userId,
+      meta: {
+        voice_id: voice.id,
+        voice_name: voice.name,
+        ref_url: voice.sample_url,
+        language: data.language,
+        engine: data.engine,
+        ref_text: data.refText,
+        clean: data.clean,
+      },
+    });
   });
 
 export const voiceGhList = createServerFn({ method: "GET" })
@@ -150,4 +154,23 @@ export const voiceGhList = createServerFn({ method: "GET" })
       .order("created_at", { ascending: false })
       .limit(8);
     return { rows: data ?? [], ready: Boolean(process.env.GITHUB_FILM_TOKEN) };
+  });
+
+/** Limpa de uma vez as vozes que ainda não passaram pela limpeza automática. */
+export const voicePrepAll = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
+    const { data: voices } = await db.from("mq_voices").select("id, name, sample_url, provider").eq("provider", "free");
+    const { data: done } = await db.from("mq_jobs").select("meta").eq("kind", "voice_prep").in("status", ["succeeded", "queued", "running"]);
+    const skip = new Set((done ?? []).map((r: any) => r.meta?.voice_id));
+    const { startVoicePrep } = await import("./gh-jobs.server");
+    let started = 0;
+    for (const v of voices ?? []) {
+      if (skip.has(v.id) || !v.sample_url) continue;
+      if (await startVoicePrep(db, v)) started++;
+    }
+    return { started };
   });

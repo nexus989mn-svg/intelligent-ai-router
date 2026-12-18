@@ -40,7 +40,7 @@ async function load(request: Request) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: json({ error: "id inválido" }, 400) };
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as any;
-  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh"]).maybeSingle();
+  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep"]).maybeSingle();
   const header = request.headers.get("authorization");
   const ok = filmAuthorized(header, process.env.NEXUS_GATEWAY_TOKEN) || (job && (await jobTokenOk(header, job)));
   if (!ok) return { error: json({ error: "unauthorized" }, 401) };
@@ -57,7 +57,7 @@ export const Route = createFileRoute("/api/public/film/job")({
         // amostra de voz passa pela Nexus: o armazenamento recusa downloads diretos da máquina do GitHub (403)
         if (new URL(request.url).searchParams.get("asset") === "ref") {
           const url = r.job.meta?.ref_url;
-          if (r.job.kind !== "voice_gh" || !url) return json({ error: "sem amostra" }, 404);
+          if (!["voice_gh", "voice_prep"].includes(r.job.kind) || !url) return json({ error: "sem amostra" }, 404);
           const a = await fetch(url);
           if (!a.ok) return json({ error: `amostra indisponível (${a.status})` }, 502);
           return new Response(a.body, { headers: { "Content-Type": a.headers.get("content-type") ?? "application/octet-stream" } });
@@ -66,8 +66,16 @@ export const Route = createFileRoute("/api/public/film/job")({
           .from("mq_jobs")
           .update({ status: "running", started_at: new Date().toISOString(), meta: { ...r.job.meta, stage: "começando" } })
           .eq("id", r.job.id);
+        if (r.job.kind === "voice_prep") return json({ id: r.job.id, mode: "prep" });
         if (r.job.kind === "voice_gh")
-          return json({ id: r.job.id, text: r.job.prompt, ref_url: r.job.meta?.ref_url, language: r.job.meta?.language ?? "pt" });
+          return json({
+            id: r.job.id,
+            text: r.job.prompt,
+            language: r.job.meta?.language ?? "pt",
+            engine: r.job.meta?.engine ?? "base",
+            ref_text: r.job.meta?.ref_text ?? "",
+            clean: r.job.meta?.clean ?? true,
+          });
         return json({ id: r.job.id, topic: r.job.prompt, style: r.job.meta?.style, seconds: r.job.meta?.seconds });
       },
       POST: async ({ request }) => {
@@ -94,6 +102,18 @@ export const Route = createFileRoute("/api/public/film/job")({
         }
         const stage = String(b.stage ?? "").slice(0, 40);
         const failed = stage === "falhou";
+        // limpeza: amostra já estava limpa, nada a trocar
+        if (stage === "sem-ruido" && r.job.kind === "voice_prep") {
+          await r.db
+            .from("mq_jobs")
+            .update({ status: "succeeded", finished_at: new Date().toISOString(), meta: { ...r.job.meta, stage: "já estava limpa", cleaned: false } })
+            .eq("id", r.job.id);
+          return json({ ok: true });
+        }
+        if (failed && r.job.meta?.callback_url) {
+          const { deliverCallback } = await import("@/lib/nexus/gh-jobs.server");
+          await deliverCallback(r.job.meta.callback_url, { id: r.job.id, status: "failed", error: String(b.error ?? "falhou").slice(0, 300) });
+        }
         await r.db
           .from("mq_jobs")
           .update({
@@ -116,9 +136,12 @@ export const Route = createFileRoute("/api/public/film/job")({
         const bytes = new Uint8Array(await request.arrayBuffer());
         if (bytes.length < 1000) return json({ error: "arquivo vazio" }, 400);
         if (bytes.length > MAX_BYTES) return json({ error: "arquivo grande demais" }, 413);
+        const prep = r.job.kind === "voice_prep";
         const voice = r.job.kind === "voice_gh";
-        const mime = voice ? "audio/mpeg" : "video/mp4";
-        const path = `${voice ? "voice" : "film"}/${new Date().toISOString().slice(0, 10)}/${r.job.id}.${voice ? "mp3" : "mp4"}`;
+        const mime = prep ? "audio/wav" : voice ? "audio/mpeg" : "video/mp4";
+        const path = prep
+          ? `voices/clean/${r.job.meta?.voice_id}-${Date.now()}.wav`
+          : `${voice ? "voice" : "film"}/${new Date().toISOString().slice(0, 10)}/${r.job.id}.${voice ? "mp3" : "mp4"}`;
         const up = await r.db.storage.from(BUCKET).upload(path, bytes, { contentType: mime, upsert: true });
         if (up.error) return json({ error: up.error.message }, 500);
         const signed = await r.db.storage.from(BUCKET).createSignedUrl(path, SIGNED_TTL);
@@ -131,9 +154,24 @@ export const Route = createFileRoute("/api/public/film/job")({
             output_mime: mime,
             finished_at: new Date().toISOString(),
             latency_ms: Math.min(2_000_000_000, Date.now() - started),
-            meta: { ...r.job.meta, stage: "pronto", path },
+            meta: { ...r.job.meta, stage: "pronto", path, ...(prep ? { cleaned: true } : {}) },
           })
           .eq("id", r.job.id);
+        // amostra limpa passa a ser a da voz (a original fica guardada no pedido)
+        if (prep && r.job.meta?.voice_id && signed.data?.signedUrl)
+          await r.db.from("mq_voices").update({ sample_url: signed.data.signedUrl }).eq("id", r.job.meta.voice_id);
+        // pedido do app (n8n): entrega direto, sem aviso no meio
+        if (voice && r.job.meta?.callback_url) {
+          const { deliverCallback } = await import("@/lib/nexus/gh-jobs.server");
+          await deliverCallback(r.job.meta.callback_url, {
+            id: r.job.id,
+            status: "succeeded",
+            audio_url: signed.data?.signedUrl,
+            mime,
+            voice_id: r.job.meta?.voice_id,
+            text: r.job.prompt,
+          });
+        }
         return json({ ok: true });
       },
     },
