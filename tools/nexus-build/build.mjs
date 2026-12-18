@@ -359,9 +359,8 @@ async function zipProject() {
   return new Uint8Array(fs.readFileSync(out));
 }
 
-let previewHashes = new Map();
 let installed = false;
-/** publica a prévia (vite build com a subpasta da prévia) e manda só o que mudou */
+/** publica a prévia e reenvia todos os arquivos; cache em memória nunca prova persistência no Storage */
 async function publishPreview(job, label) {
   if (!job.preview_base) return false;
   try {
@@ -377,36 +376,66 @@ async function publishPreview(job, label) {
     const files = listFiles(dir);
     if (!files.includes("index.html")) throw new Error("Vite não gerou dist-preview/index.html");
     if (!files.length || files.length > 400) throw new Error(`Quantidade inválida de arquivos da prévia: ${files.length}`);
+
+    // Confere os assets referenciados no HTML antes de publicar.
     const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
-    const refs = [...indexHtml.matchAll(/(?:src|href)=["']([^"']+)["']/g)].map((m) => m[1]).filter((u) => !/^https?:\/\//i.test(u) && /\.(?:m?js|css)(?:[?#]|$)/i.test(u));
+    const refs = [...indexHtml.matchAll(/(?:src|href)=["']([^"']+)["']/g)]
+      .map((m) => m[1])
+      .filter((u) => !/^https?:\/\//i.test(u) && /\.(?:m?js|css)(?:[?#]|$)/i.test(u));
     for (const ref of refs) {
       const clean = decodeURIComponent(ref.split(/[?#]/)[0]).replace(/^\//, "");
-      const asset = clean.split("/").slice(clean.split("/").indexOf("assets")).join("/");
-      if (!asset || !fs.existsSync(path.join(dir, asset))) throw new Error(`Arquivo referenciado não existe no build: ${ref}`);
+      const parts = clean.split("/");
+      const assetIndex = parts.indexOf("assets");
+      const asset = assetIndex >= 0 ? parts.slice(assetIndex).join("/") : "";
+      if (!asset || !fs.existsSync(path.join(dir, asset))) {
+        throw new Error(`Arquivo referenciado não existe no build: ${ref}`);
+      }
     }
+
     let total = 0;
     let sent = 0;
-    const { createHash } = await import("node:crypto");
     for (const f of files) {
       const buf = fs.readFileSync(path.join(dir, f));
       total += buf.length;
       if (total > 45 * 1024 * 1024) throw new Error("Prévia ultrapassou 45 MB; nenhum build parcial será marcado como pronto");
-      const h = createHash("sha1").update(buf).digest("hex");
-      const cacheKey = `${job.id}:${f}`;
-      if (previewHashes.get(cacheKey) === h) continue;
-      await api("PUT", new Uint8Array(buf), `&part=site&path=${encodeURIComponent(f)}`, { "Content-Type": "application/octet-stream" });
-      previewHashes.set(cacheKey, h);
+      // Sempre reenvia: não usa cache de processo para presumir que o Supabase ainda tem o arquivo.
+      const uploaded = await api("PUT", new Uint8Array(buf), `&part=site&path=${encodeURIComponent(f)}`, { "Content-Type": "application/octet-stream" });
+      if (!uploaded || uploaded.ok !== true) throw new Error(`Storage não confirmou o arquivo: ${f}`);
       sent++;
     }
-    if (!files.includes("index.html")) throw new Error("index.html não foi incluído no upload");
-    await api("POST", { op: "preview", ok: true, files: files.length });
-    const check = await fetch(new URL(job.preview_base, `${NEXUS}/`), { headers: { "Cache-Control": "no-cache" } });
+    if (sent !== files.length) throw new Error(`Upload incompleto: ${sent}/${files.length}`);
+
+    // Habilita temporariamente a URL para validar a leitura real pelo endpoint público.
+    await api("POST", { op: "preview", ok: true, files: sent });
+    const checkUrl = new URL(job.preview_base, `${NEXUS}/`);
+    checkUrl.searchParams.set("_preview_check", String(Date.now()));
+    const check = await fetch(checkUrl, { headers: { "Cache-Control": "no-cache", Pragma: "no-cache" } });
     const checkType = check.headers.get("content-type") || "";
-    if (!check.ok || !checkType.includes("text/html")) {
+    const checkBody = check.ok ? await check.text() : "";
+    if (!check.ok || !checkType.includes("text/html") || !/<!doctype html|<html[\s>]/i.test(checkBody)) {
       await api("POST", { op: "preview", ok: false, files: 0 }).catch(() => {});
-      throw new Error(`Prévia não confirmou HTML após upload (${check.status}, ${checkType || "sem Content-Type"})`);
+      throw new Error(`Prévia não confirmou leitura do index.html (${check.status}, ${checkType || "sem Content-Type"})`);
     }
-    event("preview", `Prévia atualizada: ${label} (${files.length} arquivos, ${sent} enviados)`);
+
+    // Verifica pela rota pública se os arquivos realmente podem ser lidos do Storage.
+    // Isso detecta upload aceito pela API, mas ausente/inacessível na URL consumida pelo iframe.
+    for (let i = 0; i < files.length; i += 8) {
+      const batch = files.slice(i, i + 8);
+      const results = await Promise.all(batch.map(async (file) => {
+        const assetUrl = new URL(file.split("/").map(encodeURIComponent).join("/"), checkUrl);
+        const response = await fetch(assetUrl, { headers: { "Cache-Control": "no-cache", Pragma: "no-cache" } });
+        if (!response.ok) throw new Error(`Arquivo não pode ser lido pela prévia: ${file} (HTTP ${response.status})`);
+        const bytes = await response.arrayBuffer();
+        if (!bytes.byteLength) throw new Error(`Arquivo vazio na prévia: ${file}`);
+        if (file.endsWith(".js") || file.endsWith(".mjs")) {
+          const type = response.headers.get("content-type") || "";
+          if (!type.includes("javascript")) throw new Error(`MIME incorreto para ${file}: ${type || "ausente"}`);
+        }
+        return true;
+      }));
+      if (results.some((ok) => !ok)) throw new Error("Verificação de leitura incompleta");
+    }
+    event("preview", `Prévia atualizada: ${label} (${files.length} arquivos, ${sent} enviados e confirmados no Storage)`);
     fs.rmSync(dir, { recursive: true, force: true });
     return true;
   } catch (e) {

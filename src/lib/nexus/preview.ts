@@ -34,10 +34,18 @@ export function mimeOf(path: string) {
 
 /** Caminho pedido → arquivo guardado. Sem extensão = rota do app (index.html). */
 export function previewFile(rest: string) {
-  const clean = rest.replace(/^\/+/, "").split("?")[0]!;
-  if (clean.split("/").some((x) => x === "..")) return null;
+  const raw = String(rest ?? "").split("?")[0]!.replace(/\\/g, "/");
+  let clean: string;
+  try {
+    clean = decodeURIComponent(raw).replace(/^\/+/, "");
+  } catch {
+    return null;
+  }
+  const parts = clean.split("/");
+  // Rejeita traversal inclusive quando o segmento veio percent-encoded.
+  if (parts.some((x) => x === ".." || x === "." || x.includes("\0"))) return null;
   if (!clean || clean.endsWith("/")) return `${clean}index.html`;
-  return /\.[a-z0-9]{1,6}$/i.test(clean) ? clean : "index.html";
+  return /\.[a-z0-9]{1,8}$/i.test(clean) ? clean : "index.html";
 }
 
 /** A prévia roda isolada: o código gerado não enxerga a sessão da Nexus (CSP sandbox = origem opaca). */

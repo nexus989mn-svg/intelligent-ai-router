@@ -8,8 +8,16 @@ describe("V23", () => {
     expect(previewFile("assets/index-a1.js")).toBe("assets/index-a1.js");
     expect(previewFile("agenda/hoje")).toBe("index.html");
     expect(previewFile("../segredo.txt")).toBeNull();
+    expect(previewFile("%2e%2e%2fsegredo.txt")).toBeNull();
+    expect(previewFile("assets/app.wasm")).toBe("assets/app.wasm");
     expect(mimeOf("a/b.css")).toContain("text/css");
     expect(PREVIEW_HEADERS["Content-Security-Policy"]).toMatch(/^sandbox /);
+  });
+
+  it("prévia: bloqueia traversal codificado e mantém extensões de assets modernas", () => {
+    expect(previewFile("%2e%2e%2fsecret.js")).toBeNull();
+    expect(previewFile("assets/module.wasm")).toBe("assets/module.wasm");
+    expect(mimeOf("assets/module.wasm")).toBe("application/wasm");
   });
 
   it("Puter pela conta usa o mesmo caminho do puter.js (drivers/call) e lê a resposta", async () => {

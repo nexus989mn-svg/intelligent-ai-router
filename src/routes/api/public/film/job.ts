@@ -191,12 +191,23 @@ export const Route = createFileRoute("/api/public/film/job")({
         if (r.job.kind === "build" && b.op === "preview") {
           const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
           const m0 = fresh?.meta ?? r.job.meta;
-          const previewOk = (b as any).ok !== false;
+          const previewOk = (b as any).ok === true;
+          const fileCount = Number((b as any).files) || 0;
+          if (previewOk && (!Number.isInteger(fileCount) || fileCount < 1 || fileCount > 400)) {
+            return json({ error: "quantidade de arquivos da prévia inválida" }, 400);
+          }
           await r.db
             .from("mq_jobs")
-            .update({ meta: { ...m0, preview_ok: previewOk, preview_files: previewOk ? Number((b as any).files) || 0 : 0, preview_version: (Number(m0.preview_version) || 0) + (previewOk ? 1 : 0) } })
+            .update({
+              meta: {
+                ...m0,
+                preview_ok: previewOk,
+                preview_files: previewOk ? fileCount : 0,
+                ...(previewOk ? { preview_version: (Number(m0.preview_version) || 0) + 1 } : {}),
+              },
+            })
             .eq("id", r.job.id);
-          return json({ ok: true });
+          return json({ ok: true, preview_ok: previewOk, files: previewOk ? fileCount : 0 });
         }
         // linha do tempo da criação (o chat mostra ao vivo)
         if (r.job.kind === "build" && b.op === "event") {
