@@ -446,23 +446,54 @@ async function publishPreview(job, label) {
 
 /** Diagnóstico da prévia. Não reescreve os bundles do Vite: módulos e chunks devem ser servidos como arquivos. */
 export const PREVIEW_GUARD = `<script>(function(){
-function memoryStorage(){var data={};return{getItem:function(k){return Object.prototype.hasOwnProperty.call(data,k)?data[k]:null},setItem:function(k,v){data[k]=String(v)},removeItem:function(k){delete data[k]},clear:function(){data={}},key:function(i){return Object.keys(data)[i]||null},get length(){return Object.keys(data).length}}}
-["localStorage","sessionStorage"].forEach(function(name){try{window[name].getItem("__nexus_test__")}catch(e){try{Object.defineProperty(window,name,{value:memoryStorage(),configurable:true})}catch(_){}}});
-var errs=[];function show(){var b=document.getElementById("nexus-preview-error");if(!b){b=document.createElement("div");b.id="nexus-preview-error";b.style.cssText="position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483647;background:#2b0b0b;color:#ffd7d7;font:12px/1.4 monospace;padding:10px;border-radius:8px;border:1px solid #ff6b6b;max-height:40vh;overflow:auto;white-space:pre-wrap";(document.body||document.documentElement).appendChild(b)}b.textContent="Erro na prévia (copie e mande para a Nexus):\n"+errs.join("\n")}
-function add(s){errs.push(s);show()}
-window.addEventListener("error",function(e){add(String(e.message||e.error||"erro")+(e.filename?" @ "+e.filename.split("/").pop()+":"+e.lineno:""))});
-window.addEventListener("unhandledrejection",function(e){add("Promise: "+String(e.reason&&e.reason.message||e.reason))});
-window.addEventListener("load",function(){setTimeout(function(){var r=document.getElementById("root");if(r&&!r.children.length&&!errs.length)add("O HTML carregou, mas o React não inseriu conteúdo em #root. Verifique o entrypoint e os erros de módulo.")},6000)});
+"use strict";
+var errors=[],limit=12;
+function memoryStorage(){var data=Object.create(null);return{getItem:function(k){k=String(k);return Object.prototype.hasOwnProperty.call(data,k)?data[k]:null},setItem:function(k,v){data[String(k)]=String(v)},removeItem:function(k){delete data[String(k)]},clear:function(){data=Object.create(null)},key:function(i){return Object.keys(data)[i]||null},get length(){return Object.keys(data).length}}}
+["localStorage","sessionStorage"].forEach(function(n){try{var s=window[n];s.setItem("__nexus_probe__","1");s.removeItem("__nexus_probe__")}catch(e){try{Object.defineProperty(window,n,{value:memoryStorage(),configurable:true})}catch(_){}}});
+function show(){var b=document.getElementById("nexus-preview-error");if(!b){b=document.createElement("section");b.id="nexus-preview-error";b.setAttribute("role","alert");b.style.cssText="position:fixed;inset:auto 8px 8px;z-index:2147483647;background:#2b0b0b;color:#fff;font:12px/1.45 monospace;padding:12px;border-radius:9px;border:2px solid #ff5555;max-height:45vh;overflow:auto;white-space:pre-wrap;box-shadow:0 4px 24px #0008";(document.body||document.documentElement).appendChild(b)}b.textContent="A prévia encontrou um erro. Envie esta mensagem à Nexus:\\n\\n"+errors.join("\\n")}
+function add(s){s=String(s||"Erro desconhecido").slice(0,500);if(errors.length<limit&&errors.indexOf(s)<0){errors.push(s);show()}}
+window.addEventListener("error",function(e){var target=e.target;if(target&&target!==window){add("Falha ao carregar recurso: "+(target.src||target.href||target.tagName));return}add((e.message||"Erro JavaScript")+(e.filename?"\\n"+e.filename+":"+e.lineno+":"+e.colno:""))},true);
+window.addEventListener("unhandledrejection",function(e){var r=e.reason;add("Promise rejeitada: "+(r&&r.stack||r&&r.message||r))});
+window.addEventListener("securitypolicyviolation",function(e){add("Bloqueio de segurança: "+e.violatedDirective+" ("+e.blockedURI+")")});
+window.addEventListener("load",function(){setTimeout(function(){var root=document.getElementById("root");if(root&&!root.children.length)add("A página carregou, mas o aplicativo não apareceu em #root. Verifique os módulos e os recursos do site.")},5000)});
 })();</script>`;
+
+/** Converte o entrypoint Vite em uma página autocontida. Recursos incompatíveis abortam a publicação, nunca geram uma prévia parcialmente quebrada. */
+export function inlinePreviewHtml(dir) {
+  const file = path.join(dir, "index.html");
+  let html = fs.readFileSync(file, "utf8");
+  if (!/<html[\\s>]/i.test(html) || !/<body[\\s>]/i.test(html)) throw new Error("index.html inválido");
+  // O bundle principal do Vite é inline; recusa chunks restantes em vez de publicar uma página que pode ficar branca.
+  const scripts = [...html.matchAll(/<script\\b([^>]*)src=["']([^"']+)["'][^>]*>\\s*<\\/script>/gi)];
+  for (const m of scripts) {
+    const src = m[2];
+    if (/^(?:https?:)?\\/\\//i.test(src)) throw new Error("Prévia autocontida: script externo não permitido: " + src);
+    const rel = decodeURIComponent(src.split(/[?#]/)[0]).replace(/^\\//, "");
+    const target = path.resolve(dir, rel);
+    if (!target.startsWith(path.resolve(dir) + path.sep) || !fs.existsSync(target)) throw new Error("Bundle da prévia ausente: " + src);
+    const js = fs.readFileSync(target, "utf8");
+    if (/(^|[;{}\\n])\\s*import\\s*(?:["'{(])/m.test(js)) throw new Error("O bundle ainda depende de chunks JavaScript separados: " + src);
+    html = html.replace(m[0], '<script type="module">\\n' + js.replace(/<\\/script/gi, "<\\\\/script") + "\\n</script>");
+  }
+  const styles = [...html.matchAll(/<link\\b(?=[^>]*rel=["']stylesheet["'])[^>]*href=["']([^"']+)["'][^>]*>/gi)];
+  for (const m of styles) {
+    const href=m[1];
+    if (/^(?:https?:)?\\/\\//i.test(href)) throw new Error("Prévia autocontida: folha externa não permitida: " + href);
+    const rel=decodeURIComponent(href.split(/[?#]/)[0]).replace(/^\\//,"");
+    const target=path.resolve(dir,rel);
+    if (!target.startsWith(path.resolve(dir)+path.sep)||!fs.existsSync(target)) throw new Error("CSS da prévia ausente: "+href);
+    const css=fs.readFileSync(target,"utf8");
+    html=html.replace(m[0], '<style>\\n'+css.replace(/<\\/style/gi,"<\\\\/style")+"\\n</style>");
+  }
+  if (/<script\\b[^>]*\\bsrc=|<link\\b[^>]*\\brel=["']stylesheet["'][^>]*\\bhref=/i.test(html)) throw new Error("A prévia ainda referencia scripts ou CSS externos");
+  if (!html.includes("nexus-preview-error")) html=html.replace(/<head([^>]*)>/i, '<head$1><meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">'+PREVIEW_GUARD);
+  fs.writeFileSync(file,html);
+  return {html, bytes:Buffer.byteLength(html)};
+}
 
 /** Mantém o index e os bundles do Vite intactos. Só injeta o diagnóstico e desativa cache na página. */
 export function previewHtml(dir) {
-  const file = path.join(dir, "index.html");
-  if (!fs.existsSync(file)) throw new Error("index.html ausente no diretório da prévia");
-  let html = fs.readFileSync(file, "utf8");
-  if (!/<html[\s>]/i.test(html) || !/<body[\s>]/i.test(html)) throw new Error("index.html inválido: estrutura HTML incompleta");
-  if (!html.includes("nexus-preview-error")) html = html.replace(/<head([^>]*)>/i, `<head$1><meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">${PREVIEW_GUARD}`);
-  fs.writeFileSync(file, html);
+  return inlinePreviewHtml(dir);
 }
 
 async function generateImages(job) {
