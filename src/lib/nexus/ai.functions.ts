@@ -34,8 +34,11 @@ export const aiOverview = createServerFn({ method: "GET" })
       .order("queue_position", { ascending: true });
     const providers = (provs ?? []).map((p: any) => ({
       ...p,
-      hasKey: Boolean(process.env[p.secret_name]) || Boolean(KEYLESS_PROVIDERS[p.slug]),
-      auth: KEYLESS_PROVIDERS[p.slug]
+      hasKey:
+        p.secret_name === "KEYLESS" ||
+        Boolean(process.env[p.secret_name]) ||
+        Boolean(KEYLESS_PROVIDERS[p.slug]),
+      auth: KEYLESS_PROVIDERS[p.slug] || p.secret_name === "KEYLESS"
         ? "sem chave"
         : p.slug === "omniroute"
           ? "chave do gateway"
@@ -433,6 +436,7 @@ export const aiResources = createServerFn({ method: "GET" })
     const provs = new Map<string, any>((provsQ.data ?? []).map((p: any) => [p.slug, p]));
     const hasKey = (slug: string) =>
       Boolean(KEYLESS_PROVIDERS[slug]) ||
+      provs.get(slug)?.secret_name === "KEYLESS" ||
       Boolean(provs.get(slug)?.secret_name && process.env[provs.get(slug).secret_name]);
     const logs = (logsQ.data ?? []) as any[];
     const base = (s: string | null) => String(s ?? "").replace(/:.*$/, "");

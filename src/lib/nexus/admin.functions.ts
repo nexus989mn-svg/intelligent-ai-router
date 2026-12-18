@@ -202,7 +202,8 @@ export const adminGetSecretsStatus = createServerFn({ method: "GET" })
       .select("id, slug, secret_name");
     const status: Record<string, boolean> = {};
     for (const p of providers ?? []) {
-      status[(p as any).id] = !!process.env[(p as any).secret_name];
+      status[(p as any).id] =
+        (p as any).secret_name === "KEYLESS" || !!process.env[(p as any).secret_name];
     }
     return status;
   });

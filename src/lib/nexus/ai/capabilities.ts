@@ -185,6 +185,9 @@ export function modelsEndpoint(
  * DeepInfra, Fireworks e Novita ficam de fora: só dão crédito inicial e depois cobram.
  */
 export const FREE_TIER_PROVIDERS = new Set([
+  // acesso anônimo, sem conta (catálogo do FreeLLMAPI)
+  "llm7",
+  "ovh",
   "groq",
   "cerebras",
   "gemini",
@@ -215,5 +218,7 @@ export function isFreeModel(
   if (free === false) return false;
   if (slug === "openrouter") return /:free$/i.test(modelId);
   if (slug === "omniroute") return /(^|[:/_-])free\b/i.test(modelId);
+  // Kilo Gateway: só as rotas ":free" são grátis e anônimas
+  if (slug === "kilo") return /:free$/i.test(modelId);
   return FREE_TIER_PROVIDERS.has(slug);
 }

@@ -87,7 +87,10 @@ export async function listCandidates(
     .eq("enabled", true);
 
   const usable = ((providers ?? []) as ProviderDb[]).filter(
-    (p) => p.status !== "no_credit" && p.secret_name && process.env[p.secret_name],
+    (p) =>
+      p.status !== "no_credit" &&
+      p.secret_name &&
+      (p.secret_name === "KEYLESS" || process.env[p.secret_name]),
   );
   const bySlug = new Map(usable.map((p) => [p.slug, p]));
 
@@ -347,7 +350,12 @@ export async function runSmartRouting(
       const front: Candidate[] = [];
       for (const t of targets) {
         const p = (provs ?? []).find((x: any) => x.slug === t.provider_slug);
-        if (!p || p.status === "no_credit" || !process.env[p.secret_name]) continue;
+        if (
+          !p ||
+          p.status === "no_credit" ||
+          (p.secret_name !== "KEYLESS" && !process.env[p.secret_name])
+        )
+          continue;
         const base = candidates.find((c) => c.provider === p.slug) ?? candidates[0];
         if (!base) continue;
         front.push({

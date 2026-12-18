@@ -102,7 +102,7 @@ async function openAiCompatible(opts: {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${opts.apiKey}`,
+          ...(opts.apiKey ? { Authorization: `Bearer ${opts.apiKey}` } : {}),
           ...(opts.extraHeaders || {}),
         },
         body: JSON.stringify({
@@ -263,7 +263,10 @@ export interface ProviderRow {
   secret_name: string;
 }
 
+/** Provedor de acesso anônimo (sem conta): secret_name = KEYLESS, não manda Authorization. */
+export const KEYLESS = "KEYLESS";
 export function getProviderSecret(secret_name: string): string | undefined {
+  if (secret_name === KEYLESS) return "";
   return process.env[secret_name];
 }
 
@@ -277,7 +280,8 @@ export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<Ad
       message: "OmniRoute sem modelo definido (NEXUS_AI_DEFAULT_MODEL ou IA → Especialidades)",
     };
   const key = getProviderSecret(p.secret_name);
-  if (!key) return { ok: false, status: 0, errorCode: "auth", message: `Missing ${p.secret_name}` };
+  if (key === undefined || (!key && p.secret_name !== KEYLESS))
+    return { ok: false, status: 0, errorCode: "auth", message: `Missing ${p.secret_name}` };
   const model = req.model || p.default_model || "";
 
   switch (p.slug) {
@@ -365,12 +369,13 @@ export async function openProviderStream(
 ): Promise<{ ok: true; response: Response; model: string } | (AdapterResult & { ok: false })> {
   p = resolveOmniRow(p);
   const key = getProviderSecret(p.secret_name);
-  if (!key) return { ok: false, status: 0, errorCode: "auth", message: `Missing ${p.secret_name}` };
+  if (key === undefined || (!key && p.secret_name !== KEYLESS))
+    return { ok: false, status: 0, errorCode: "auth", message: `Missing ${p.secret_name}` };
   const base = p.slug === "gemini" ? `${p.base_url.replace(/\/$/, "")}/openai` : p.base_url;
   const model = req.model || p.default_model || (p.slug === "gemini" ? "gemini-2.5-flash" : "");
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${key}`,
+    ...(key ? { Authorization: `Bearer ${key}` } : {}),
   };
   if (p.slug === "openrouter") {
     headers["HTTP-Referer"] = "https://nexus-ia.lovable.app";

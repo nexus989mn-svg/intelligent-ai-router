@@ -1,0 +1,2 @@
+// Skills que vêm com a Nexus (o conteúdo fica em skills-seed.json, só no servidor).
+export const SEED_SKILL_SLUGS = ["hortigestor-builder", "prototipo-erp-seguranca", "premium-business-websites", "cinematic-web-studio", "grill-me", "copywriting-ptbr", "analise-de-dados", "revisao-de-codigo", "planejamento-de-projeto", "atendimento-whatsapp", "diretor-de-arte", "resumo-de-documentos", "seo-local", "automacao-n8n", "tradutor-profissional", "designer-leitura-do-pedido", "designer-imagem-sem-texto", "designer-revisao-final", "ponytail"] as const;

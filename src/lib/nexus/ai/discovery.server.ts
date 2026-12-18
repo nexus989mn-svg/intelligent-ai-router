@@ -59,7 +59,7 @@ export async function discoverModels(p0: ProviderRow): Promise<DiscoverResult> {
   }
   const p = resolveOmniRow(p0);
   const key = getProviderSecret(p.secret_name);
-  if (!key)
+  if (key === undefined || (!key && p.secret_name !== "KEYLESS"))
     return { ok: false, reason: "sem_chave", error: `Secret ${p.secret_name} não cadastrado` };
   try {
     let r: Awaited<ReturnType<typeof fetchJson>>;
@@ -71,7 +71,7 @@ export async function discoverModels(p0: ProviderRow): Promise<DiscoverResult> {
         return { ok: false, reason: "pendente", error: "CLOUDFLARE_ACCOUNT_ID não cadastrado" };
       r = await fetchJson(
         `https://api.cloudflare.com/client/v4/accounts/${account}/ai/models/search?per_page=200`,
-        { headers: { Authorization: `Bearer ${key}` } },
+        { headers: key ? { Authorization: `Bearer ${key}` } : {} },
       );
       if (r.status === 200) return { ok: true, models: parseCloudflare(r.body) };
     } else if (p.slug === "github") {
@@ -80,7 +80,7 @@ export async function discoverModels(p0: ProviderRow): Promise<DiscoverResult> {
       return { ok: true, models: parseModelList(p.slug, { data: ids.map((id) => ({ id })) }) };
     } else {
       r = await fetchJson(`${p.base_url.replace(/\/+$/, "")}/models`, {
-        headers: { Authorization: `Bearer ${key}` },
+        headers: key ? { Authorization: `Bearer ${key}` } : {},
       });
     }
     if (r.status === 401 || r.status === 403)

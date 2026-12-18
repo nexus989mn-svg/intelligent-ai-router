@@ -4,8 +4,11 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { BookOpenCheck, FileUp, FlaskConical, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { SEED_SKILL_SLUGS } from "@/lib/nexus/skills-seed-slugs";
+import { scanSkill } from "@/lib/nexus/skill-scan";
 import {
   skillsDelete,
+  skillsInstallDefaults,
   skillsList,
   skillsPreview,
   skillsSave,
@@ -89,6 +92,7 @@ export function SkillsPanel() {
   const toggle = useServerFn(skillsToggle);
   const remove = useServerFn(skillsDelete);
   const preview = useServerFn(skillsPreview);
+  const installDefaults = useServerFn(skillsInstallDefaults);
   const q = useQuery({ queryKey: ["nexus-skills"], queryFn: () => list() });
   const [editing, setEditing] = useState<Skill | null>(null);
   const [binding, setBinding] = useState<Skill | null>(null);
@@ -122,6 +126,17 @@ export function SkillsPanel() {
     onError: (e: any) => toast.error(e.message),
   });
   const probeM = useMutation({ mutationFn: (text: string) => preview({ data: { text } }) });
+  const missing = q.isSuccess
+    ? SEED_SKILL_SLUGS.filter((slug) => !rows.some((r) => r.slug === slug)).length
+    : 0;
+  const installM = useMutation({
+    mutationFn: () => installDefaults(),
+    onSuccess: (r: any) => {
+      toast.success(`${r.installed} skill(s) instalada(s)`);
+      q.refetch();
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
 
   return (
     <div className="space-y-4">
@@ -211,6 +226,23 @@ export function SkillsPanel() {
           className="h-9 flex-1 bg-transparent text-sm outline-none"
         />
       </label>
+
+      {missing > 0 ? (
+        <div className="nx-glass flex flex-wrap items-center justify-between gap-3 border border-primary/30 p-4">
+          <p className="text-sm">
+            Faltam <b>{missing}</b> skill(s) que vêm com a Nexus (sites, ERP, copy, n8n, designer…).
+            As que você já tem não mudam.
+          </p>
+          <button
+            onClick={() => installM.mutate()}
+            disabled={installM.isPending}
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+          >
+            {installM.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+            Instalar skills
+          </button>
+        </div>
+      ) : null}
 
       {q.data?.error ? (
         <p className="text-sm text-destructive">
@@ -363,6 +395,9 @@ function SkillEditor({
 }) {
   const [s, setS] = useState<Skill>(skill);
   const [triggers, setTriggers] = useState(skill.triggers.join(", "));
+  // checagem de segurança local (regras no estilo do SkillSpector), refeita a cada edição
+  const scan = useMemo(() => scanSkill(`${s.description}\n${s.instructions}`), [s.description, s.instructions]);
+  const [aceito, setAceito] = useState(false);
   return (
     <div
       className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-3"
@@ -489,6 +524,24 @@ function SkillEditor({
               className="mt-1 w-full rounded-md bg-input/70 px-3 py-2 font-mono text-xs leading-relaxed outline-none"
             />
           </label>
+          <div
+            className={`rounded-md border px-3 py-2 text-xs ${scan.level === "seguro" ? "border-emerald-500/30 text-emerald-300" : scan.level === "atencao" ? "border-amber-500/40 text-amber-300" : "border-destructive/60 text-destructive"}`}
+          >
+            <p className="font-semibold">
+              Checagem de segurança: {scan.level === "seguro" ? "segura" : scan.level === "atencao" ? "atenção" : "perigosa"} (risco {scan.score}/100)
+            </p>
+            {scan.findings.map((f) => (
+              <p key={f.id} className="mt-1">
+                • {f.label}: <span className="font-mono opacity-80">“{f.sample}”</span>
+              </p>
+            ))}
+            {scan.level === "perigoso" ? (
+              <label className="mt-2 flex items-center gap-2">
+                <input type="checkbox" checked={aceito} onChange={(e) => setAceito(e.target.checked)} />
+                Conferi o texto e quero salvar mesmo assim
+              </label>
+            ) : null}
+          </div>
         </div>
         <div className="flex justify-end gap-2 border-t border-border px-4 py-3">
           <button onClick={onClose} className="rounded-md border border-border px-4 py-2 text-sm">
@@ -505,7 +558,13 @@ function SkillEditor({
                   .slice(0, 30),
               })
             }
-            disabled={!s.name || !s.slug || s.instructions.length < 10 || !s.applies_to.length}
+            disabled={
+              !s.name ||
+              !s.slug ||
+              s.instructions.length < 10 ||
+              !s.applies_to.length ||
+              (scan.level === "perigoso" && !aceito)
+            }
             className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50"
           >
             Salvar

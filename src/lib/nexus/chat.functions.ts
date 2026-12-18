@@ -131,6 +131,8 @@ const SendInput = z.object({
   autoSkills: z.boolean().default(true),
   /** refaz a última resposta da conversa (sem repetir a mensagem do usuário) */
   regenerate: z.boolean().default(false),
+  /** o navegador tem o Puter conectado: pedidos com skill vão primeiro para o Claude no Puter */
+  puter: z.boolean().default(false),
 });
 
 function titleFrom(text: string) {
@@ -445,6 +447,21 @@ export const chatSend = createServerFn({ method: "POST" })
         } as any)
       : { role: "user", content: userText };
 
+    // Pedido com skill e Puter conectado: o navegador chama o Claude no Puter primeiro.
+    // Nada de resposta salva aqui; se o Puter falhar, o navegador pede de novo sem ele.
+    if (data.puter && skills.length && !imageAttachments.length && !fixedTargets.length) {
+      return {
+        conversationId,
+        message: null,
+        puter: {
+          messages: [{ role: "system", content: system }, ...past, current],
+          skills: skills.map((s) => ({ slug: s.slug, name: s.name })),
+          sources,
+          agent: agentSpec ? { slug: agentSpec.slug, name: agentSpec.name } : null,
+        },
+      };
+    }
+
     const { runGateway } = await import("./gateway");
     const { specialtyForChat } = await import("./ai/specialties");
     const specialty =
@@ -513,7 +530,83 @@ export const chatSend = createServerFn({ method: "POST" })
     return { conversationId, message: msg };
   });
 
+/** Guarda a resposta que o Claude deu pelo Puter (no navegador). */
+export const chatSavePuter = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        conversationId: z.string().uuid(),
+        content: z.string().min(1).max(100_000),
+        model: z.string().max(80),
+        latencyMs: z.number().int().min(0).max(600_000).default(0),
+        skills: z.array(z.object({ slug: z.string().max(80), name: z.string().max(120) })).max(5).default([]),
+        sources: z.array(z.object({ title: z.string().max(300), url: z.string().max(2000) })).max(10).default([]),
+        agent: z.object({ slug: z.string().max(60), name: z.string().max(120) }).nullable().default(null),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
+    const { data: own } = await db
+      .from("nexus_conversations")
+      .select("user_id")
+      .eq("id", data.conversationId)
+      .maybeSingle();
+    if (!own || own.user_id !== context.userId) throw new Error("Conversa não encontrada");
+    const meta = {
+      tool: "chat",
+      ok: true,
+      provider: "puter",
+      providerName: "Claude (Puter)",
+      model: data.model,
+      latencyMs: data.latencyMs,
+      skills: data.skills,
+      sources: data.sources,
+      agent: data.agent,
+    };
+    const { data: msg, error } = await db
+      .from("nexus_messages")
+      .insert({ conversation_id: data.conversationId, role: "assistant", content: data.content, meta })
+      .select("id, role, content, attachments, meta, created_at")
+      .single();
+    if (error) throw new Error(error.message);
+    await db
+      .from("nexus_conversations")
+      .update({ updated_at: new Date().toISOString() })
+      .eq("id", data.conversationId);
+    const { markSkillsUsed } = await import("./skills.server");
+    await markSkillsUsed(
+      db,
+      data.skills.map((s) => s.slug),
+    );
+    return { conversationId: data.conversationId, message: msg };
+  });
+
 // ---------------- skills (aba Skills) ----------------
+/** Instala as skills que vêm com a Nexus e ainda não estão no banco (não mexe nas que já existem). */
+export const skillsInstallDefaults = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const seed = (await import("./skills-seed.json")).default as any[];
+    const q = (context.supabase as any).from("nexus_skills");
+    const { data: have } = await q.select("slug");
+    const existing = new Set((have ?? []).map((r: any) => r.slug));
+    const missing = seed.filter((r) => !existing.has(r.slug));
+    if (missing.length) {
+      const { error } = await (context.supabase as any)
+        .from("nexus_skills")
+        .upsert(missing, { onConflict: "slug", ignoreDuplicates: true });
+      if (error) throw new Error(error.message);
+    }
+    const { invalidateSkillsCache } = await import("./skills.server");
+    invalidateSkillsCache();
+    return { installed: missing.length };
+  });
+
 export const skillsList = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {

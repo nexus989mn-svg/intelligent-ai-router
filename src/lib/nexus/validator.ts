@@ -219,7 +219,7 @@ async function discoverModels(
   p: ProviderRow,
 ): Promise<{ ok: boolean; status: number; models: DiscoveredModel[]; error?: string }> {
   const key = getProviderSecret(p.secret_name);
-  if (!key) return { ok: false, status: 0, models: [], error: `Missing secret ${p.secret_name}` };
+  if (key === undefined || (!key && p.secret_name !== "KEYLESS")) return { ok: false, status: 0, models: [], error: `Missing secret ${p.secret_name}` };
 
   try {
     if (p.slug === "gemini") {
@@ -246,7 +246,7 @@ async function discoverModels(
         return { ok: false, status: 0, models: [], error: "CLOUDFLARE_ACCOUNT_ID not set" };
       const r = await fetchJson(
         `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/models/search?per_page=200&task=Text Generation`,
-        { headers: { Authorization: `Bearer ${key}` } },
+        { headers: key ? { Authorization: `Bearer ${key}` } : {} },
       );
       if (r.status !== 200)
         return { ok: false, status: r.status, models: [], error: r.text.slice(0, 300) };
@@ -282,7 +282,7 @@ async function discoverModels(
 
     // OpenAI-compatible /models
     const r = await fetchJson(`${p.base_url}/models`, {
-      headers: { Authorization: `Bearer ${key}` },
+      headers: key ? { Authorization: `Bearer ${key}` } : {},
     });
     if (r.status === 401 || r.status === 403)
       return { ok: false, status: r.status, models: [], error: "auth failed" };
