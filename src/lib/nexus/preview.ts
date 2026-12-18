@@ -32,6 +32,11 @@ export function mimeOf(path: string) {
   return TYPES[ext] ?? "application/octet-stream";
 }
 
+/** Arquivos sem extensão são rotas SPA e usam o index.html como fallback. */
+export function shouldFallbackToIndex(file: string) {
+  return file !== "index.html" && !/\\.[a-z0-9]{1,6}$/i.test(file);
+}
+
 /** Caminho pedido → arquivo guardado. Sem extensão = rota do app (index.html). */
 export function previewFile(rest: string) {
   const raw = String(rest ?? "").split("?")[0]!.replace(/\\/g, "/");
