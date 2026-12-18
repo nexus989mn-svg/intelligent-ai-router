@@ -8,15 +8,22 @@ JOB = os.environ.get("JOB_ID", "")
 MODEL = os.environ.get("VOICE_MODEL", "edwixx/omnivoice-brpt-v15")
 
 
-def api(method, body=None, ctype="application/json"):
+UA = "Mozilla/5.0 (X11; Linux x86_64) nexus-voice/1.0"
+
+
+def call(method, body=None, ctype="application/json", extra=""):
     data = body if isinstance(body, (bytes, bytearray)) else (json.dumps(body).encode() if body is not None else None)
-    headers = {"Authorization": "Bearer " + TOKEN}
+    headers = {"Authorization": "Bearer " + TOKEN, "User-Agent": UA}
     if data is not None:
         headers["Content-Type"] = ctype
-    req = urllib.request.Request(f"{NEXUS}/api/public/film/job?id={JOB}", data=data, method=method, headers=headers)
+    req = urllib.request.Request(f"{NEXUS}/api/public/film/job?id={JOB}{extra}", data=data, method=method, headers=headers)
     with urllib.request.urlopen(req, timeout=180) as r:
-        t = r.read()
-        return json.loads(t) if t else {}
+        return r.read()
+
+
+def api(method, body=None, ctype="application/json"):
+    t = call(method, body, ctype)
+    return json.loads(t) if t else {}
 
 
 def stage(s, **kw):
@@ -50,7 +57,8 @@ def main():
     t0 = time.time()
     job = api("GET")
     stage("baixando a voz")
-    urllib.request.urlretrieve(job["ref_url"], "ref_in")
+    with open("ref_in", "wb") as f:
+        f.write(call("GET", extra="&asset=ref"))
     # amostra limpa: mono, 24 kHz, no máximo 12 s (mais que isso piora o clone)
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", "ref_in", "-ac", "1", "-ar", "24000", "-t", "12", "ref.wav"], check=True)
     stage("carregando o modelo")

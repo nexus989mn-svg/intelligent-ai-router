@@ -13,7 +13,7 @@ const LIB = process.env.LIB || "";
 const SIZE = process.env.FILM_SIZE || "1280x720";
 const TRIES = Number(process.env.FILM_TRIES || 4);
 
-const auth = { Authorization: `Bearer ${TOKEN}` };
+const auth = { Authorization: `Bearer ${TOKEN}`, "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) nexus-film/1.0" };
 async function api(method, body, extra = {}) {
   const r = await fetch(`${NEXUS}/api/public/film/job?id=${encodeURIComponent(JOB)}`, {
     method,

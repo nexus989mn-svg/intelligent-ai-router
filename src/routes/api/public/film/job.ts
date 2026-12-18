@@ -54,6 +54,14 @@ export const Route = createFileRoute("/api/public/film/job")({
       GET: async ({ request }) => {
         const r = await load(request);
         if (r.error) return r.error;
+        // amostra de voz passa pela Nexus: o armazenamento recusa downloads diretos da máquina do GitHub (403)
+        if (new URL(request.url).searchParams.get("asset") === "ref") {
+          const url = r.job.meta?.ref_url;
+          if (r.job.kind !== "voice_gh" || !url) return json({ error: "sem amostra" }, 404);
+          const a = await fetch(url);
+          if (!a.ok) return json({ error: `amostra indisponível (${a.status})` }, 502);
+          return new Response(a.body, { headers: { "Content-Type": a.headers.get("content-type") ?? "application/octet-stream" } });
+        }
         await r.db
           .from("mq_jobs")
           .update({ status: "running", started_at: new Date().toISOString(), meta: { ...r.job.meta, stage: "começando" } })
