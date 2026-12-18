@@ -95,12 +95,20 @@ export const Route = createFileRoute("/api/public/film/job")({
         if (r.job.kind === "voice_prep") return json({ id: r.job.id, mode: "prep" });
         if (r.job.kind === "build") {
           const { lessonsFor, buildSkills, allStudies } = await import("@/lib/nexus/build.server");
+          // chave da prévia (o endereço da prévia não dá para adivinhar)
+          const previewKey: string =
+            r.job.meta?.preview_key ?? [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, "0")).join("");
+          if (!r.job.meta?.preview_key) {
+            const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
+            await r.db.from("mq_jobs").update({ meta: { ...(fresh?.meta ?? r.job.meta), preview_key: previewKey } }).eq("id", r.job.id);
+          }
           const type = r.job.meta?.type;
           const all = await allStudies(r.db, type);
           const ids: string[] = r.job.meta?.study_ids ?? [];
           const fp = new Set<string>();
           for (const st of all) for (const h of st.fingerprint) if (fp.size < 20_000) fp.add(h);
           return json({
+            preview_base: `/api/public/preview/${r.job.id}/${previewKey}/`,
             skills: await buildSkills(r.db, "build", type),
             studies: all.filter((st) => ids.includes(st.id)).map((st) => ({ name: st.name, study: st.study.slice(0, 5000) })),
             fingerprint: [...fp],
@@ -112,7 +120,10 @@ export const Route = createFileRoute("/api/public/film/job")({
             changes: r.job.meta?.changes ?? null,
             base: Boolean(r.job.meta?.base_job_id),
             strong: Boolean(r.job.meta?.strong),
-            assets: ((r.job.meta?.assets ?? []) as { name: string }[]).map((a) => a.name),
+            assets: ((r.job.meta?.assets ?? []) as { name: string; mode?: string }[]).filter((a) => a.mode !== "ref").map((a) => a.name),
+            references: ((r.job.meta?.assets ?? []) as { name: string; mode?: string }[]).filter((a) => a.mode === "ref").map((a) => a.name),
+            images: (r.job.meta?.plan?.images ?? []).slice(0, 6),
+            visual: r.job.meta?.visual ?? null,
             lessons: await lessonsFor(r.db, r.job.meta?.type),
           });
         }
@@ -176,6 +187,69 @@ export const Route = createFileRoute("/api/public/film/job")({
           if (!parsed.success) return json({ error: "arquivos inválidos" }, 400);
           const res = await secAiReviewCore(parsed.data);
           return json(res);
+        }
+        if (r.job.kind === "build" && b.op === "preview") {
+          const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
+          const m0 = fresh?.meta ?? r.job.meta;
+          await r.db
+            .from("mq_jobs")
+            .update({ meta: { ...m0, preview_ok: true, preview_files: Number((b as any).files) || 0, preview_version: (Number(m0.preview_version) || 0) + 1 } })
+            .eq("id", r.job.id);
+          return json({ ok: true });
+        }
+        // linha do tempo da criação (o chat mostra ao vivo)
+        if (r.job.kind === "build" && b.op === "event") {
+          const e = b as any;
+          const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
+          const m0 = fresh?.meta ?? r.job.meta;
+          const ev = {
+            at: new Date().toISOString(),
+            kind: String(e.kind ?? "info").slice(0, 12),
+            text: String(e.text ?? "").slice(0, 300),
+            ...(Array.isArray(e.files) ? { files: e.files.slice(0, 20).map((f: unknown) => String(f).slice(0, 160)) } : {}),
+            ...(typeof e.code === "string" ? { code: e.code.slice(0, 2500), path: String(e.path ?? "").slice(0, 160) } : {}),
+          };
+          const events = [...(Array.isArray(m0.events) ? m0.events : []), ev].slice(-150);
+          await r.db.from("mq_jobs").update({ meta: { ...m0, events, stage: ev.kind === "step" ? ev.text.slice(0, 40) : m0.stage } }).eq("id", r.job.id);
+          return json({ ok: true });
+        }
+        // imagem para o site gerada pela fila de imagem da Nexus, guiada pelas fotos de referência
+        if (r.job.kind === "build" && b.op === "image") {
+          const e = b as any;
+          const name = String(e.name ?? "").replace(/[^a-z0-9-]/g, "").slice(0, 40);
+          const prompt = String(e.prompt ?? "").slice(0, 900);
+          if (!name || prompt.length < 5) return json({ error: "mídia inválida" }, 400);
+          const refs = ((r.job.meta?.assets ?? []) as { path: string; mode?: string }[]).filter((x) => x.mode === "ref").slice(0, 6);
+          const referenceImages: string[] = [];
+          for (const ref of refs) {
+            const sg = await r.db.storage.from(BUCKET).createSignedUrl(ref.path, 3600);
+            if (sg.data?.signedUrl) referenceImages.push(sg.data.signedUrl);
+          }
+          const visual = String(r.job.meta?.visual ?? "").slice(0, 600);
+          const kind = ["video", "audio"].includes(e.kind) ? e.kind : "image";
+          const { runMedia } = await import("@/lib/nexus/media/router");
+          const res: any = await runMedia(r.db, (kind === "audio"
+            ? { kind: "tts", text: prompt, language: "pt", source: "build", maxAttempts: 4 }
+            : {
+                kind,
+                prompt: `${prompt}${visual ? `\n\nVisual direction: ${visual}` : ""}\nNo text, no watermark, no logos.`,
+                referenceImages,
+                ...(kind === "image" ? { width: 1536, height: 1024 } : { seconds: 6, aspectRatio: "16:9", resolution: "720p" }),
+                source: "build",
+                styleRef: "none",
+                preferQuality: true,
+                maxAttempts: 4,
+              }) as any);
+          if (!res?.ok || !res.url) return json({ error: res?.error ?? "sem mídia" }, 502);
+          const img = await fetch(res.url);
+          if (!img.ok) return json({ error: `download ${img.status}` }, 502);
+          const bytes = new Uint8Array(await img.arrayBuffer());
+          if (bytes.length > 30 * 1024 * 1024) return json({ error: "mídia grande demais" }, 413);
+          const mime = img.headers.get("content-type")?.split(";")[0] || (kind === "video" ? "video/mp4" : kind === "audio" ? "audio/mpeg" : "image/png");
+          const ext = mime.includes("jpeg") ? "jpg" : mime.includes("webp") ? "webp" : mime.includes("mp4") ? "mp4" : mime.includes("webm") ? "webm" : mime.includes("wav") ? "wav" : mime.startsWith("audio") ? "mp3" : "png";
+          let bin = "";
+          for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+          return json({ ok: true, kind, file: `${name}.${ext}`, mime, base64: btoa(bin), model: `${res.provider ?? ""} · ${res.model ?? ""}` });
         }
         if (r.job.kind === "build" && (b.op === "lessons" || b.op === "audit")) {
           const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
@@ -291,6 +365,17 @@ export const Route = createFileRoute("/api/public/film/job")({
             .from("mq_jobs")
             .update({ status: "succeeded", finished_at: new Date().toISOString(), meta: { ...r.job.meta, stage: "pronto" } })
             .eq("id", r.job.id);
+          return json({ ok: true });
+        }
+        // arquivos da prévia (podem ser pequenos)
+        if (r.job.kind === "build" && new URL(request.url).searchParams.get("part") === "site") {
+          const rel = (new URL(request.url).searchParams.get("path") ?? "").replace(/^\/+/, "");
+          if (!rel || rel.length > 300 || rel.split("/").some((x) => x === ".." || x === "")) return json({ error: "caminho inválido" }, 400);
+          const body = new Uint8Array(await request.arrayBuffer());
+          if (body.length > 15 * 1024 * 1024) return json({ error: "arquivo grande demais" }, 413);
+          const { mimeOf } = await import("@/lib/nexus/preview");
+          const up = await r.db.storage.from(BUCKET).upload(`builds/${r.job.id}/site/${rel}`, body, { contentType: mimeOf(rel), upsert: true });
+          if (up.error) return json({ error: up.error.message }, 500);
           return json({ ok: true });
         }
         const bytes = new Uint8Array(await request.arrayBuffer());

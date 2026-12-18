@@ -8,7 +8,7 @@ import Inicio from "./pages/Inicio";
 export default function App() {
   return (
     <AuthProvider>
-      <BrowserRouter>
+      <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}>
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route

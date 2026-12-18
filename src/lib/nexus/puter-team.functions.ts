@@ -76,29 +76,18 @@ export const puterTeamTest = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     await ensureAdmin(context);
     const admin = await db();
-    const { data: p } = await admin.from("providers").select("base_url").eq("slug", "puter").maybeSingle();
     const { ensurePuterToken } = await import("./puter-team.server");
     const key = await ensurePuterToken(admin);
     if (!key) return { ok: false, ms: 0, text: "Conecte sua conta do Puter nesta aba primeiro." };
-    const base = (p?.base_url || "https://api.puter.com/puterai/openai/v1").replace(/\/$/, "");
+    const { puterChat } = await import("./puter-media.server");
     const t0 = Date.now();
-    try {
-      const r = await fetch(`${base}/chat/completions`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: data.model, messages: [{ role: "user", content: "Responda só: OK" }], max_tokens: 20 }),
-      });
-      const j: any = await r.json().catch(() => ({}));
-      if (!r.ok)
-        return {
-          ok: false,
-          ms: Date.now() - t0,
-          text: r.status === 402 ? "Cota do Puter acabou neste mês (volta na renovação mensal)." : `Erro ${r.status}: ${String(j?.error?.message ?? "").slice(0, 200)}`,
-        };
-      return { ok: true, ms: Date.now() - t0, text: String(j?.choices?.[0]?.message?.content ?? "").slice(0, 200) };
-    } catch (e: any) {
-      return { ok: false, ms: Date.now() - t0, text: String(e?.message ?? e) };
+    const r = await puterChat(key, { model: data.model, messages: [{ role: "user", content: "Responda só: OK" }], max_tokens: 20 }, 60_000);
+    if (!r.ok)
+      return { ok: false, ms: Date.now() - t0, text: r.errorCode === "no_credit" ? "Cota do Puter acabou neste mês (volta na renovação mensal)." : r.errorCode === "auth" ? "Login do Puter recusado: toque em Reconectar." : r.message };
+    if (r.ok) {
+      await admin.from("providers").update({ status: "active", last_error: null }).eq("slug", "puter");
     }
+    return { ok: true, ms: Date.now() - t0, text: r.text.slice(0, 200) };
   });
 
 /** Cota do mês no Puter (valores em microcentavos: US$ 0,01 = 1.000.000). */
@@ -137,9 +126,9 @@ export const puterConnect = createServerFn({ method: "POST" })
     await ensureAdmin(context);
     const admin = await db();
     const base = "https://api.puter.com/puterai/openai/v1";
-    // confere se o token vale antes de guardar
-    const check = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${data.token}` } }).catch(() => null);
-    if (!check || check.status === 401 || check.status === 403) throw new Error("O Puter recusou esse login. Entre de novo.");
+    // confere se o token vale antes de guardar (catálogo de modelos com o login)
+    const check = await fetch("https://api.puter.com/puterai/chat/models/details", { headers: { Authorization: `Bearer ${data.token}` } }).catch(() => null);
+    if (check && (check.status === 401 || check.status === 403)) throw new Error("O Puter recusou esse login. Entre de novo.");
     const { ACCOUNT_KEY, resetPuterCache } = await import("./puter-team.server");
     const { error } = await admin
       .from("mq_settings")
@@ -152,6 +141,7 @@ export const puterConnect = createServerFn({ method: "POST" })
       secret_name: "PUTER_ACCOUNT",
       enabled: true,
       status: "active",
+      last_error: null,
       default_model: "claude-sonnet-5",
       notes: "Conta conectada na aba Time do Puter. Só usado quando chamado pelo nome (time, skills).",
     };

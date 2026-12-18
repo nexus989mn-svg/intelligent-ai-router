@@ -172,13 +172,6 @@ export const FUNCTIONS: FunctionItem[] = [
   },
   { id: "nexus_bolt", label: "Nexus Bolt", icon: Zap, group: "Automação", hint: "Ações rápidas" },
   {
-    id: "build",
-    label: "Criar projeto",
-    icon: Hammer,
-    group: "Automação",
-    hint: "Landing pages e sistemas do pedido à entrega",
-  },
-  {
     id: "dev_engine",
     label: "Motor de desenvolvimento",
     icon: Code2,

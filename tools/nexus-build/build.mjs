@@ -31,6 +31,8 @@ async function api(method, body, query = "", extra = {}) {
   return text ? JSON.parse(text) : {};
 }
 const stage = (s, extra = {}) => api("POST", { stage: s.slice(0, 40), ...extra }).catch((e) => console.error(e.message));
+/** linha do tempo ao vivo no chat da Nexus */
+const event = (kind, text, extra = {}) => api("POST", { op: "event", kind, text, ...extra }).catch((e) => console.error(e.message));
 
 function sh(cmd, args, opts = {}) {
   return new Promise((ok) =>
@@ -76,7 +78,7 @@ function stripFence(s) {
 export function listFiles(dir, base = dir) {
   const out = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (["node_modules", "dist", ".git", "shots"].includes(e.name)) continue;
+    if (["node_modules", "dist", ".git", "shots", "dist-preview"].includes(e.name)) continue;
     const full = path.join(dir, e.name);
     if (e.isDirectory()) out.push(...listFiles(full, base));
     else out.push(path.relative(base, full).replace(/\\/g, "/"));
@@ -169,6 +171,7 @@ export function rules(job) {
     "Você é um desenvolvedor sênior construindo um projeto real que vai ser entregue a um cliente.",
     ...kind,
     "Textos da interface em português do Brasil. Não invente avaliações, números, preços, endereços ou telefones que não estejam no pedido.",
+    "O site também roda numa subpasta (prévia): arquivos de public/ sempre com `${import.meta.env.BASE_URL}assets/nome` (nunca \"/assets/...\" fixo)" + (job.type === "sistema" ? " e mantenha basename={import.meta.env.BASE_URL.replace(/\\/$/, \"\") || \"/\"} no BrowserRouter." : "."),
     "Não adicione dependências novas a menos que seja indispensável (se adicionar, devolva o package.json inteiro).",
     "Formato da resposta, OBRIGATÓRIO: para cada arquivo criado ou alterado, o conteúdo COMPLETO assim:",
     "=== FILE: caminho/do/arquivo ===",
@@ -182,6 +185,10 @@ export function rules(job) {
           "Estudos de técnica de projetos de referência. Aprenda a FORMA de fazer (organização, sistema visual, movimento, desempenho) e crie uma solução PRÓPRIA para este cliente: não repita textos, estrutura de seções, nomes de classes nem trechos de código.",
           ...job.studies.map((st) => `## ${st.name}\n${st.study}`),
         ]
+      : []),
+    ...(job.visual ? ["", "Direção visual (estudo das fotos de referência do cliente; siga o estilo, não copie):", job.visual] : []),
+    ...(job.generated?.length
+      ? ["", `Mídias criadas para este site (em public/assets/, use com \`\${import.meta.env.BASE_URL}assets/nome\`; vídeo com <video autoplay muted loop playsinline> e poster, áudio com <audio controls>): ${job.generated.join(", ")}`]
       : []),
     ...(job.skills ? ["", job.skills] : []),
   ].join("\n");
@@ -208,6 +215,15 @@ async function ask(job, user, { strong = false } = {}) {
     }
   }
   return [];
+}
+
+function applyLive(files, label) {
+  const touched = apply(files);
+  if (touched.length) {
+    const first = files.find((f) => touched.includes(f.path));
+    event("file", `${label}: ${touched.length} arquivo(s)`, { files: touched, path: first?.path, code: first?.content?.slice(0, 2500) });
+  }
+  return touched;
 }
 
 function apply(files) {
@@ -266,13 +282,17 @@ async function fixLoop(job, label) {
   const fixes = [];
   for (let i = 1; i <= FIX_TRIES; i++) {
     const r = await check();
-    if (r.ok) return { ok: true, fixes };
+    if (r.ok) {
+      event("test", "Compilou e passou nos testes");
+      return { ok: true, fixes };
+    }
     await stage(`${label}: corrigindo (${i})`);
+    event("fix", `Erro encontrado, corrigindo (tentativa ${i})`, { code: r.log.split("\n").filter((l) => /error|erro|failed|TS\d+/i.test(l)).slice(0, 8).join("\n").slice(0, 1500), path: "erro" });
     const focus = filesInLog(r.log, listFiles(WORK));
     // Codex (lógica e correção) só quando as IAs da Nexus não resolveram
     const strong = (job.strong ? i >= 2 : i >= 4) ? "codex" : false;
     const files = await ask(job, `${pickContext(WORK, focus)}\n\nO projeto não passou:\n${r.log}\n\nCorrija a causa. Devolva só os arquivos alterados.`, { strong });
-    const touched = apply(files);
+    const touched = applyLive(files, "Correção");
     fixes.push({ error: r.log.split("\n").filter((l) => /error|erro|failed|cannot|not found|TS\d+/i.test(l)).slice(0, 6).join("\n").slice(0, 800), files: touched });
   }
   const last = await check();
@@ -332,9 +352,68 @@ async function zipProject() {
   const out = path.join(path.dirname(WORK), "projeto.zip");
   fs.rmSync(out, { force: true });
   await new Promise((ok, no) =>
-    execFile("zip", ["-qr", out, ".", "-x", "node_modules/*", "dist/*", ".env"], { cwd: WORK }, (e) => (e ? no(e) : ok())),
+    execFile("zip", ["-qr", out, ".", "-x", "node_modules/*", "dist/*", "dist-preview/*", ".env"], { cwd: WORK }, (e) => (e ? no(e) : ok())),
   );
   return new Uint8Array(fs.readFileSync(out));
+}
+
+let previewHashes = new Map();
+let installed = false;
+/** publica a prévia (vite build com a subpasta da prévia) e manda só o que mudou */
+async function publishPreview(job, label) {
+  if (!job.preview_base) return false;
+  try {
+    if (!installed) {
+      const inst = await sh("npm", ["install", "--no-audit", "--no-fund"], { timeout: 600_000 });
+      installed = inst.ok;
+      if (!inst.ok) return false;
+    }
+    const b = await sh("npx", ["vite", "build", "--base", job.preview_base, "--outDir", "dist-preview", "--emptyOutDir"]);
+    if (!b.ok) return false;
+    const dir = path.join(WORK, "dist-preview");
+    let total = 0;
+    let sent = 0;
+    const files = listFiles(dir).slice(0, 400);
+    const { createHash } = await import("node:crypto");
+    for (const f of files) {
+      const buf = fs.readFileSync(path.join(dir, f));
+      total += buf.length;
+      if (total > 45 * 1024 * 1024) break;
+      const h = createHash("sha1").update(buf).digest("hex");
+      if (previewHashes.get(f) === h) continue;
+      await api("PUT", new Uint8Array(buf), `&part=site&path=${encodeURIComponent(f)}`, { "Content-Type": "application/octet-stream" });
+      previewHashes.set(f, h);
+      sent++;
+    }
+    await api("POST", { op: "preview", files: files.length });
+    event("preview", `Prévia atualizada: ${label}`);
+    fs.rmSync(dir, { recursive: true, force: true });
+    return true;
+  } catch (e) {
+    console.error("prévia:", e.message);
+    return false;
+  }
+}
+
+async function generateImages(job) {
+  const list = (job.images ?? []).slice(0, 6);
+  const out = [];
+  for (const im of list) {
+    const label = im.kind === "video" ? "vídeo" : im.kind === "audio" ? "narração" : "imagem";
+    await stage(`gerando ${label}: ${im.name}`);
+    try {
+      const r = await api("POST", { op: "image", name: im.name, prompt: im.prompt, kind: im.kind ?? "image" });
+      if (!r?.base64) continue;
+      const dest = path.join(WORK, "public", "assets", r.file);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, Buffer.from(r.base64, "base64"));
+      out.push(r.file);
+      event("image", `${label[0].toUpperCase()}${label.slice(1)} criada pela Nexus: ${r.file}`, { files: [`public/assets/${r.file}`] });
+    } catch (e) {
+      event("info", `Não consegui gerar ${im.name} (${String(e.message).slice(0, 80)}); sigo sem ela.`);
+    }
+  }
+  return out;
 }
 
 async function main() {
@@ -351,7 +430,12 @@ async function main() {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, bytes);
   }
-  const assetNote = job.assets?.length ? `\nImagens do cliente em public/assets/ (use como /assets/nome): ${job.assets.join(", ")}` : "";
+  event("step", job.base ? "Abrindo o projeto anterior para ajustar" : `Começando: ${job.plan?.name ?? "projeto"}`);
+  if (!job.base && job.images?.length) {
+    event("step", `Criando ${job.images.length} mídia(s) com as ferramentas da Nexus${job.references?.length ? " (guiadas pelas suas fotos de referência)" : ""}`);
+    job.generated = await generateImages(job);
+  }
+  const assetNote = job.assets?.length ? `\nFotos do cliente para usar no site, em public/assets/ (use com \`\${import.meta.env.BASE_URL}assets/nome\`): ${job.assets.join(", ")}` : "";
   const plan = typeof job.plan === "string" ? job.plan : JSON.stringify(job.plan, null, 2);
   const steps = job.changes
     ? [{ title: "Ajustes pedidos", detail: job.changes }]
@@ -359,14 +443,16 @@ async function main() {
 
   for (const [i, s] of steps.entries()) {
     await stage(`etapa ${i + 1}/${steps.length}: ${s.title}`);
+    event("step", `Etapa ${i + 1}/${steps.length}: ${s.title}`);
     const files = await ask(
       job,
       `Pedido do cliente:\n${job.brief}\n\nPlano aprovado:\n${plan}${assetNote}\n\n${job.base ? "Este projeto partiu de um trabalho aprovado de outro cliente: troque TODO o conteúdo (nomes, textos, contatos, imagens) pelo deste pedido e mantenha só a qualidade e a estrutura.\n\n" : ""}${pickContext(WORK)}\n\nAgora faça a etapa ${i + 1} de ${steps.length}: ${s.title}\n${s.detail ?? ""}`,
       // divisão: Claude no visual/texto, Codex na lógica/dados
       { strong: job.strong ? (s.who === "logic" ? "codex" : "claude") : false },
     );
-    apply(files);
+    applyLive(files, s.title);
     console.log(`etapa ${i + 1}: ${files.length} arquivo(s)`);
+    await publishPreview(job, `etapa ${i + 1}/${steps.length}`);
   }
 
   await stage("instalando e testando");
@@ -377,12 +463,13 @@ async function main() {
   // revisão de qualidade por outra IA (Gemini no Puter): compara com o plano e as skills e melhora
   if (res.ok) {
     await stage("revisão de qualidade");
+    event("step", "Revisão de qualidade por outra IA");
     const files = await ask(
       job,
       `Pedido do cliente:\n${job.brief}\n\nPlano aprovado:\n${plan}\n\n${pickContext(WORK)}\n\nVocê é o revisor. Confira se o projeto cumpre o plano e as skills (visual, responsivo, acessibilidade, desempenho, textos sem dado inventado). Corrija o que estiver abaixo do nível de um trabalho profissional. Se estiver tudo bom, devolva só o arquivo src/App.tsx sem mudanças.`,
       { strong: "review" },
     );
-    if (apply(files).length) {
+    if (applyLive(files, "Revisão").length) {
       const again = await fixLoop(job, "pós-revisão");
       fixes.push(...again.fixes);
       res = again;
@@ -400,7 +487,7 @@ async function main() {
         `${pickContext(WORK, c.files.slice(0, 6))}\n\nEstes arquivos ficaram parecidos demais com um projeto de referência (${Math.round(c.ratio * 100)}% das linhas iguais): ${c.files.slice(0, 6).join(", ")}.\nReescreva-os com solução e código PRÓPRIOS (outra estrutura, outros nomes, outra forma de animar), mantendo o que eles fazem para este cliente. Devolva só os arquivos alterados.`,
         { strong: "claude" },
       );
-      if (!apply(files).length) break;
+      if (!applyLive(files, "Reescrita própria").length) break;
       res = await fixLoop(job, "pós-reescrita");
       fixes.push(...res.fixes);
       c = copyCheck(WORK, job.fingerprint, basePrints);
@@ -409,6 +496,7 @@ async function main() {
   }
 
   await stage("auditoria de segurança");
+  event("step", "Auditoria de segurança");
   let auditResult = await audit();
   const grave = (auditResult?.findings ?? []).filter((f) => ["critica", "alta"].includes(f.severity) && f.confirmed);
   if (grave.length) {
@@ -421,7 +509,7 @@ async function main() {
         .join("\n")}\n\nCorrija todos. Devolva só os arquivos alterados.`,
       { strong: "codex" },
     );
-    if (apply(files).length) {
+    if (applyLive(files, "Segurança").length) {
       const again = await fixLoop(job, "pós-segurança");
       fixes.push(...again.fixes);
       res = again;
@@ -438,6 +526,9 @@ async function main() {
       console.error("prints:", e.message);
     }
   }
+
+  // prévia final (já com correções, revisão e segurança)
+  if (res.ok) await publishPreview(job, "versão final");
 
   if (fixes.length) {
     await stage("aprendendo com os erros");
@@ -466,6 +557,7 @@ async function main() {
       path.join(WORK, "LEIA-ME-ERRO-DE-BUILD.md"),
       `# O projeto ainda não compila\n\nA Nexus tentou corrigir ${FIX_TRIES} vezes. Último erro:\n\n\`\`\`\n${(res.log || "").slice(-4000)}\n\`\`\`\n`,
     );
+  event("done", res.ok ? "Pronto: compilou, passou nos testes e a prévia está no ar" : "Entregue, mas ainda com erro de build");
   await stage("empacotando");
   await api("PUT", await zipProject(), "", { "Content-Type": "application/zip", "x-build-ok": res.ok ? "1" : "0" });
   console.log(res.ok ? "=== Pronto: compilou e passou nos testes" : "=== Entregue com erro de build (veja o LEIA-ME)");

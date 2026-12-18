@@ -31,7 +31,7 @@ export async function createGhJob(
   const d = await dispatchFilm(job.id, token, process.env, fetch, j.workflow);
   if (!d.ok) {
     await db.from("mq_jobs").update({ status: "failed", error: d.error, finished_at: new Date().toISOString() }).eq("id", job.id);
-    throw new Error(d.error);
+    throw Object.assign(new Error(d.error), { ghJob: true });
   }
   return { id: job.id as string };
 }

@@ -27,6 +27,16 @@ const Plan = z.object({
   data: z.array(z.string().max(300)).max(20).default([]),
   outOfScope: z.array(z.string().max(300)).max(20).default([]),
   questions: z.array(z.string().max(300)).max(6).default([]),
+  images: z
+    .array(
+      z.object({
+        name: z.string().regex(/^[a-z0-9-]{1,40}$/),
+        prompt: z.string().min(5).max(600),
+        kind: z.enum(["image", "video", "audio"]).default("image"),
+      }),
+    )
+    .max(6)
+    .default([]),
   steps: z.array(Step).min(1).max(8),
 });
 
@@ -37,9 +47,10 @@ Regras:
 - Siga a skill grill-me: toda decisão que ficou em aberto vira uma pergunta em "questions" no formato "Pergunta? → resposta recomendada" (no máximo 5). O que não entra vai em "outOfScope".
 - "steps": de 2 a 6 etapas de construção, cada uma pequena o bastante para uma IA fazer de uma vez (uma seção, uma tela ou uma função), na ordem certa.
 - Cada etapa tem "who": "design" (visual, texto, animação, layout) ou "logic" (dados, banco, formulários, regras, integrações). Duas IAs dividem o trabalho por isso.
+- "images": até 6 mídias que a Nexus vai GERAR com as próprias ferramentas e colocar no site. "kind": "image" (fundo do hero, ambiente, detalhe), "video" (vídeo curto de fundo ou de apresentação, no máximo 2) ou "audio" (narração; aí "prompt" é o TEXTO em português a ser narrado). "name" em minúsculas-com-hífen. Para imagem e vídeo, "prompt" em inglês, descritivo, sem texto escrito e sem pessoas reais identificáveis. Só peça o que melhora o site; o que o cliente mandou para usar não precisa ser gerado. Se o dono pedir uma mídia específica, inclua.
 ${type === "sistema" ? '- "data": cada tabela com suas colunas principais e quem pode ver/alterar (RLS).' : '- "pages": as seções da página, em ordem, com o que cada uma mostra.'}
 Responda APENAS com JSON:
-{"name":"...","summary":"2 frases","pages":["..."],"features":["..."],"data":["..."],"outOfScope":["..."],"questions":["..."],"steps":[{"title":"...","detail":"o que fazer, arquivos envolvidos","who":"design|logic"}]}`;
+{"name":"...","summary":"2 frases","pages":["..."],"features":["..."],"data":["..."],"outOfScope":["..."],"questions":["..."],"images":[{"name":"hero-fundo","kind":"image","prompt":"..."}],"steps":[{"title":"...","detail":"o que fazer, arquivos envolvidos","who":"design|logic"}]}`;
 
 /** Monta (ou refaz) o plano. Com projeto aprovado parecido, a Nexus resolve sozinha; sem, chama o Claude. */
 export const buildPlanInput = z
@@ -124,14 +135,50 @@ export const buildStartInput = z
         brief: z.string().min(10).max(6000),
         plan: Plan,
         assets: z
-          .array(z.object({ name: z.string().max(80), path: z.string().regex(/^builds\/assets\/[0-9a-f-]{36}\/[\w.-]{1,80}$/i) }))
-          .max(10)
+          .array(
+            z.object({
+              name: z.string().max(80),
+              path: z.string().regex(/^builds\/assets\/[0-9a-f-]{36}\/[\w.-]{1,80}$/i),
+              // "site": vai para o site como está; "ref": só referência de estilo (guia as imagens geradas)
+              mode: z.enum(["site", "ref"]).default("site"),
+            }),
+          )
+          .max(12)
           .default([]),
+        /** direção visual tirada das fotos de referência (estudo de estilo) */
+        visual: z.string().max(3000).default(""),
         adjustOf: z.string().uuid().nullable().default(null),
         changes: z.string().max(4000).default(""),
       });
 
 export async function buildStartCore(data: z.infer<typeof buildStartInput>, userId: string | null = null) {
+  try {
+    return await buildStartInner(data, userId);
+  } catch (e: any) {
+    // falha antes de chegar no GitHub: fica registrada na lista de projetos (com o motivo)
+    const msg = String(e?.message ?? e).slice(0, 500);
+    if (!e?.ghJob) {
+      try {
+        const admin = await db();
+        await admin.from("mq_jobs").insert({
+          kind: "build",
+          prompt: data.plan.name,
+          status: "failed",
+          error: msg,
+          source: "build",
+          created_by: userId,
+          finished_at: new Date().toISOString(),
+          meta: { type: data.type, brief: data.brief, plan: data.plan, stage: "não começou" },
+        });
+      } catch {
+        /* só registro */
+      }
+    }
+    throw new Error(msg);
+  }
+}
+
+async function buildStartInner(data: z.infer<typeof buildStartInput>, userId: string | null = null) {
   if (!process.env.GITHUB_FILM_TOKEN) throw new Error("Falta o GITHUB_FILM_TOKEN para usar a máquina do GitHub.");
   const admin = await db();
   const { studiesFor, briefEmbedding } = await import("./build.server");
@@ -164,6 +211,7 @@ export async function buildStartCore(data: z.infer<typeof buildStartInput>, user
       brief: data.brief,
       plan: data.plan,
       assets,
+      visual: data.visual || null,
       base_job_id: baseId,
       model_job_id: modelId,
       adjust_of: data.adjustOf,
@@ -213,6 +261,7 @@ export const buildList = createServerFn({ method: "GET" })
         adjustOf: j.meta?.adjust_of ?? null,
         lessons: (j.meta?.lessons ?? []) as string[],
         copy: (j.meta?.copy ?? null) as { same: number; total: number; ratio: number } | null,
+        preview: j.meta?.preview_ok && j.meta?.preview_key ? `/api/public/preview/${j.id}/${j.meta.preview_key}/` : null,
         auditId: j.meta?.audit_id ?? null,
         audit: j.meta?.audit_summary ?? null,
         createdAt: j.created_at,

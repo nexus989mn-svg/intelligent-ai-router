@@ -120,6 +120,21 @@ export function parsePlan(text: string) {
     .filter((s: any) => s.title)
     .slice(0, 8);
   if (!p.name || !steps.length) return null;
+  const images = (Array.isArray(p.images) ? p.images : [])
+    .map((x: any) => ({
+      name: String(x?.name ?? "")
+        .toLowerCase()
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 40),
+      prompt: String(x?.prompt ?? "").slice(0, 600),
+      kind: (["image", "video", "audio"].includes(x?.kind) ? x.kind : "image") as "image" | "video" | "audio",
+    }))
+    .filter((x: any) => x.name && x.prompt.length >= 5)
+    .filter((x: any, i: number, all: any[]) => x.kind !== "video" || all.slice(0, i).filter((y) => y.kind === "video").length < 2)
+    .slice(0, 6);
   return {
     name: String(p.name).slice(0, 80),
     summary: String(p.summary ?? "").slice(0, 600),
@@ -128,6 +143,7 @@ export function parsePlan(text: string) {
     data: list(p.data),
     outOfScope: list(p.outOfScope ?? p.out_of_scope),
     questions: list(p.questions, 6),
+    images,
     steps,
   };
 }

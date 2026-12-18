@@ -1,0 +1,218 @@
+// Modo projeto no chat: botões do plano e a construção ao vivo (linha do tempo + prévia + entrega).
+import { useEffect, useRef, useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import { toast } from "sonner";
+import {
+  Check,
+  ChevronDown,
+  CircleAlert,
+  Download,
+  FileCode2,
+  Hammer,
+  ImageIcon,
+  Loader2,
+  Monitor,
+  PencilLine,
+  ShieldCheck,
+  Smartphone,
+  ThumbsUp,
+  Wrench,
+} from "lucide-react";
+import { projectApprove, projectStatus } from "@/lib/nexus/build-chat.functions";
+import { buildApprove } from "@/lib/nexus/build.functions";
+
+export function ProjectPlanActions({
+  messageId,
+  approved,
+  onMessage,
+}: {
+  messageId: number;
+  approved: boolean;
+  onMessage?: (msg: any | null) => void;
+}) {
+  const fn = useServerFn(projectApprove);
+  const go = useMutation({
+    mutationFn: () => fn({ data: { messageId } }),
+    onSuccess: (r) => onMessage?.(r.message),
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
+  if (approved)
+    return (
+      <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-[oklch(0.8_0.16_150)]">
+        <Check className="size-3.5" /> Plano aprovado
+      </p>
+    );
+  return (
+    <div className="mt-3 flex flex-wrap gap-2">
+      <button
+        onClick={() => go.mutate()}
+        disabled={go.isPending}
+        className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60"
+      >
+        {go.isPending ? <Loader2 className="size-4 animate-spin" /> : <Hammer className="size-4" />}
+        Aprovar e construir
+      </button>
+      <button
+        onClick={() => onMessage?.(null)}
+        disabled={go.isPending}
+        className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-4 py-2 text-sm hover:bg-white/[0.06]"
+      >
+        <PencilLine className="size-4" /> Ajustar (escreva abaixo)
+      </button>
+    </div>
+  );
+}
+
+const ICON: Record<string, typeof Hammer> = {
+  step: Hammer,
+  file: FileCode2,
+  test: Check,
+  fix: Wrench,
+  image: ImageIcon,
+  preview: Monitor,
+  done: Check,
+  info: CircleAlert,
+};
+
+export function ProjectLive({ jobId }: { jobId: string }) {
+  const fn = useServerFn(projectStatus);
+  const approveFn = useServerFn(buildApprove);
+  const q = useQuery({
+    queryKey: ["project-live", jobId],
+    queryFn: () => fn({ data: { id: jobId } }),
+    refetchInterval: (query) => {
+      const d = query.state.data as any;
+      return !d || ["queued", "running"].includes(d.status) ? 3000 : false;
+    },
+  });
+  const [device, setDevice] = useState<"desktop" | "celular">("desktop");
+  const [openCode, setOpenCode] = useState<number | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [approved, setApproved] = useState(false);
+  const listRef = useRef<HTMLOListElement>(null);
+  const d = q.data;
+  const running = !d || ["queued", "running"].includes(d.status);
+  useEffect(() => {
+    if (running) listRef.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+  }, [d?.events.length, running]);
+  const ok = useMutation({
+    mutationFn: () => approveFn({ data: { id: jobId, approved: true } }),
+    onSuccess: () => {
+      setApproved(true);
+      toast.success("Virou estudo: os próximos projetos aprendem com este (sem copiar o código).");
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
+  if (!d) return <Loader2 className="mt-2 size-4 animate-spin text-muted-foreground" />;
+  const events = showAll ? d.events : d.events.slice(-12);
+  const secs = Math.round(((d.finishedAt ? new Date(d.finishedAt).getTime() : Date.now()) - new Date(d.startedAt).getTime()) / 1000);
+  return (
+    <div className="mt-3 overflow-hidden rounded-2xl border border-white/10 bg-black/25">
+      <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.07] px-3 py-2 text-xs">
+        {running ? <Loader2 className="size-3.5 animate-spin text-primary" /> : d.status === "failed" ? <CircleAlert className="size-3.5 text-destructive" /> : <Check className="size-3.5 text-[oklch(0.8_0.16_150)]" />}
+        <b className="truncate">{d.name}</b>
+        <span className="text-muted-foreground">
+          {running ? d.stage ?? "na fila" : d.status === "failed" ? "falhou" : d.buildOk ? "pronto" : "entregue com erro de build"} · {Math.floor(secs / 60)}min {secs % 60}s
+        </span>
+      </div>
+
+      {d.events.length > 0 && (
+        <div className="px-3 py-2">
+          {d.events.length > 12 && (
+            <button onClick={() => setShowAll(!showAll)} className="mb-1 text-[10.5px] text-muted-foreground">
+              {showAll ? "mostrar só as últimas" : `ver as ${d.events.length} etapas`}
+            </button>
+          )}
+          <ol ref={listRef} className="max-h-64 space-y-1 overflow-auto text-xs">
+            {events.map((e, i) => {
+              const Icon = ICON[e.kind] ?? Hammer;
+              const idx = showAll ? i : d.events.length - events.length + i;
+              return (
+                <li key={idx}>
+                  <div className="flex items-start gap-2">
+                    <Icon className={`mt-0.5 size-3.5 shrink-0 ${e.kind === "fix" || e.kind === "info" ? "text-[var(--color-warning)]" : e.kind === "test" || e.kind === "done" ? "text-[oklch(0.8_0.16_150)]" : "text-primary"}`} />
+                    <span className="min-w-0 flex-1">
+                      {e.text}
+                      {e.files?.length ? <span className="block truncate font-mono text-[10.5px] text-muted-foreground">{e.files.join(" · ")}</span> : null}
+                    </span>
+                    {e.code ? (
+                      <button onClick={() => setOpenCode(openCode === idx ? null : idx)} className="shrink-0 text-[10.5px] text-primary">
+                        <ChevronDown className={`inline size-3 transition ${openCode === idx ? "rotate-180" : ""}`} /> código
+                      </button>
+                    ) : null}
+                  </div>
+                  {openCode === idx && e.code ? (
+                    <pre className="mt-1 max-h-60 overflow-auto rounded-lg bg-black/50 p-2 font-mono text-[10.5px] leading-snug">
+                      {e.path ? <span className="text-muted-foreground">{e.path}{"\n"}</span> : null}
+                      {e.code}
+                    </pre>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+      )}
+
+      {d.preview ? (
+        <div className="border-t border-white/[0.07] p-2">
+          <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+            <span className="text-muted-foreground">{running ? "Prévia ao vivo" : "Prévia"}</span>
+            <button onClick={() => setDevice("desktop")} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${device === "desktop" ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}>
+              <Monitor className="size-3" /> Computador
+            </button>
+            <button onClick={() => setDevice("celular")} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${device === "celular" ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}>
+              <Smartphone className="size-3" /> Celular
+            </button>
+            <a href={d.preview} target="_blank" rel="noopener noreferrer" className="ml-auto text-primary">
+              Abrir em nova aba
+            </a>
+          </div>
+          <div className="flex justify-center overflow-hidden rounded-lg bg-white">
+            <iframe
+              key={d.previewVersion}
+              src={`${d.preview}?v=${d.previewVersion}`}
+              title={`Prévia de ${d.name}`}
+              sandbox="allow-scripts allow-forms allow-popups allow-modals"
+              className="block border-0"
+              style={device === "desktop" ? { width: "100%", height: 520 } : { width: 390, maxWidth: "100%", height: 700 }}
+            />
+          </div>
+        </div>
+      ) : running ? (
+        <p className="border-t border-white/[0.07] px-3 py-2 text-[11px] text-muted-foreground">A prévia aparece aqui assim que a primeira etapa ficar pronta.</p>
+      ) : null}
+
+      {!running && (
+        <div className="space-y-2 border-t border-white/[0.07] px-3 py-2 text-xs">
+          {d.status === "failed" && <p className="text-destructive">{d.error ?? "A construção falhou."} Me diga se quer tentar de novo.</p>}
+          {d.audit && (
+            <p className="flex items-center gap-1.5 text-muted-foreground">
+              <ShieldCheck className="size-3.5" /> Segurança: {d.audit.critica ?? 0} crítica · {d.audit.alta ?? 0} alta · {d.audit.media ?? 0} média
+              {d.auditId ? " (relatório e PDF no Security Lab)" : ""}
+            </p>
+          )}
+          {d.copy && <p className="text-muted-foreground">Trava contra cópia: {d.copy.ratio}% das linhas iguais às referências</p>}
+          <div className="flex flex-wrap gap-2">
+            {d.zipUrl && (
+              <a href={d.zipUrl} className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 font-semibold text-primary-foreground">
+                <Download className="size-3.5" /> Baixar ZIP
+              </a>
+            )}
+            {d.status === "succeeded" && d.buildOk && (
+              <button
+                onClick={() => ok.mutate()}
+                disabled={ok.isPending || approved || d.approved}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-3 py-1.5 disabled:opacity-60"
+              >
+                <ThumbsUp className="size-3.5" /> {approved || d.approved ? "Virou estudo" : "Ficou bom"}
+              </button>
+            )}
+          </div>
+          {d.status === "succeeded" && <p className="text-[11px] text-muted-foreground">Quer mudar algo? É só escrever aqui na conversa.</p>}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,5 +1,7 @@
 // Biblioteca: o que a Nexus estudou (arquivos, projetos e skills) e o quanto ela já aprendeu com o uso.
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { Learned, References } from "./BuildPanel";
+import { MediaRefsPanel } from "./MediaRefsPanel";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -136,6 +138,37 @@ export function KnowledgePanel() {
           </div>
         ))}
       </div>
+      <StudiesSection />
+    </div>
+  );
+}
+
+/** Estudos que a Nexus usa para criar (código, imagem, vídeo, 3D) e as lições aprendidas. */
+function StudiesSection() {
+  const [tab, setTab] = useState<"codigo" | "image" | "video" | "3d" | "licoes">("codigo");
+  return (
+    <div className="nx-glass space-y-3 p-4">
+      <h2 className="font-display text-lg font-semibold">Estudos</h2>
+      <p className="text-xs text-muted-foreground">
+        O que a Nexus aprendeu com as suas referências e projetos aprovados. Ela estuda a técnica e o estilo, nunca copia. Para criar, use o chat (+ → Criar site ou
+        sistema) e anexe as referências lá.
+      </p>
+      <div className="flex flex-wrap gap-1 text-xs">
+        {(
+          [
+            ["codigo", "Código"],
+            ["image", "Imagem"],
+            ["video", "Vídeo"],
+            ["3d", "3D"],
+            ["licoes", "Lições"],
+          ] as const
+        ).map(([id, label]) => (
+          <button key={id} onClick={() => setTab(id)} className={`rounded-lg px-2.5 py-1 ${tab === id ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+      {tab === "codigo" ? <References /> : tab === "licoes" ? <Learned /> : <MediaRefsPanel target={tab} />}
     </div>
   );
 }

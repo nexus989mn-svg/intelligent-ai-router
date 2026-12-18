@@ -1,0 +1,47 @@
+// Prévia dos projetos criados: tipos de arquivo e regras de segurança (partes puras).
+const TYPES: Record<string, string> = {
+  html: "text/html; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  mjs: "text/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  json: "application/json",
+  svg: "image/svg+xml",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  gif: "image/gif",
+  avif: "image/avif",
+  ico: "image/x-icon",
+  woff: "font/woff",
+  woff2: "font/woff2",
+  ttf: "font/ttf",
+  mp4: "video/mp4",
+  webm: "video/webm",
+  mp3: "audio/mpeg",
+  txt: "text/plain; charset=utf-8",
+  glb: "model/gltf-binary",
+  gltf: "model/gltf+json",
+};
+export function mimeOf(path: string) {
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  return TYPES[ext] ?? "application/octet-stream";
+}
+
+/** Caminho pedido → arquivo guardado. Sem extensão = rota do app (index.html). */
+export function previewFile(rest: string) {
+  const clean = rest.replace(/^\/+/, "").split("?")[0]!;
+  if (clean.split("/").some((x) => x === "..")) return null;
+  if (!clean || clean.endsWith("/")) return `${clean}index.html`;
+  return /\.[a-z0-9]{1,6}$/i.test(clean) ? clean : "index.html";
+}
+
+/** A prévia roda isolada: o código gerado não enxerga a sessão da Nexus (CSP sandbox = origem opaca). */
+export const PREVIEW_HEADERS = {
+  "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-modals; frame-ancestors 'self'",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  // origem opaca: os módulos JS e as fontes do próprio site precisam de CORS liberado
+  "Access-Control-Allow-Origin": "*",
+  "Cache-Control": "public, max-age=300",
+};

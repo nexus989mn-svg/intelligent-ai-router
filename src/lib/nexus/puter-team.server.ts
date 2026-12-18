@@ -103,19 +103,14 @@ export async function puterTeam(admin: any) {
   let live = false;
   let models: string[] = [];
   try {
-    const p = await puterProvider(admin);
     const key = await ensurePuterToken(admin);
-    const base = (p?.base_url || "https://api.puter.com/puterai/openai/v1").replace(/\/$/, "");
     if (key) {
-      const r = await fetch(`${base}/models`, { headers: { Authorization: `Bearer ${key}` } });
-      if (r.ok) {
-        const j: any = await r.json();
-        const ids = (Array.isArray(j?.data) ? j.data : Array.isArray(j) ? j : []).map((m: any) => String(m?.id ?? m?.puterId ?? m)).filter(Boolean);
-        if (ids.length) {
-          team = pickTeam(ids);
-          models = [...new Set<string>(ids)].sort();
-          live = true;
-        }
+      const { puterModelIds } = await import("./puter-media.server");
+      const ids = await puterModelIds(key);
+      if (ids.length) {
+        team = pickTeam(ids);
+        models = [...new Set<string>(ids)].sort();
+        live = true;
       }
     }
   } catch {

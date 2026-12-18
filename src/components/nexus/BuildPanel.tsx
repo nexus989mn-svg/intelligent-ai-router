@@ -264,7 +264,7 @@ function PlanList({ title, items, ordered }: { title: string; items: string[]; o
   );
 }
 
-function Learned() {
+export function Learned() {
   const fn = useServerFn(buildLessons);
   const [type, setType] = useState<BuildType>("landing");
   const q = useQuery({ queryKey: ["build-lessons", type], queryFn: () => fn({ data: { type } }) });
@@ -366,7 +366,8 @@ function BuildCard({ r, onChange }: { r: any; onChange: () => void }) {
               Trava contra cópia: {r.copy.ratio}% das linhas iguais às referências{r.copy.ratio <= 12 ? " (ok)" : ""}
             </p>
           )}
-          {(r.shots.desktop || r.shots.celular) && (
+          {r.preview && <PreviewFrame url={r.preview} name={r.name} />}
+          {!r.preview && (r.shots.desktop || r.shots.celular) && (
             <div className="mt-2 grid grid-cols-[3fr_1fr] gap-2">
               {r.shots.desktop && (
                 <a href={r.shots.desktop} target="_blank" rel="noopener noreferrer">
@@ -424,7 +425,7 @@ function BuildCard({ r, onChange }: { r: any; onChange: () => void }) {
   );
 }
 
-function References() {
+export function References() {
   const qc = useQueryClient();
   const listFn = useServerFn(buildRefList);
   const create = useServerFn(buildRefCreate);
@@ -534,5 +535,44 @@ function References() {
         </ul>
       )}
     </Panel>
+  );
+}
+
+/** Prévia ao vivo do site criado, como no chat: computador ou celular, e abrir em nova aba. */
+function PreviewFrame({ url, name }: { url: string; name: string }) {
+  const [device, setDevice] = useState<"desktop" | "celular">("desktop");
+  const [open, setOpen] = useState(true);
+  return (
+    <div className="mt-2 rounded-lg border border-white/10 bg-black/30 p-2">
+      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <button onClick={() => setOpen(!open)} className="font-semibold text-primary">
+          {open ? "Esconder prévia" : "Ver prévia"}
+        </button>
+        {open && (
+          <>
+            {(["desktop", "celular"] as const).map((d) => (
+              <button key={d} onClick={() => setDevice(d)} className={`rounded px-2 py-0.5 ${device === d ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}>
+                {d === "desktop" ? "Computador" : "Celular"}
+              </button>
+            ))}
+          </>
+        )}
+        <a href={url} target="_blank" rel="noopener noreferrer" className="ml-auto text-primary">
+          Abrir em nova aba
+        </a>
+      </div>
+      {open && (
+        <div className="mt-2 flex justify-center overflow-hidden rounded-md bg-white">
+          <iframe
+            src={url}
+            title={`Prévia de ${name}`}
+            sandbox="allow-scripts allow-forms allow-popups allow-modals"
+            loading="lazy"
+            className="block border-0"
+            style={device === "desktop" ? { width: "100%", height: 560 } : { width: 390, maxWidth: "100%", height: 720 }}
+          />
+        </div>
+      )}
+    </div>
   );
 }

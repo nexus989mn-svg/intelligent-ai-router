@@ -116,13 +116,15 @@ const Attachment = z.object({
   name: z.string().max(200),
   /** imagem: data URL (até ~4 MB); texto: conteúdo do arquivo */
   data: z.string().max(5_600_000),
+  /** modo projeto: "site" (vai para o site) ou "ref" (só referência de estilo) */
+  mode: z.enum(["site", "ref"]).optional(),
 });
 
 const SendInput = z.object({
   conversationId: z.string().uuid().nullable().optional(),
   message: z.string().max(20_000),
   attachments: z.array(Attachment).max(4).default([]),
-  tool: z.enum(["chat", "image", "voice", "video", "web", "agent"]).default("chat"),
+  tool: z.enum(["chat", "image", "voice", "video", "web", "agent", "project"]).default("chat"),
   /** conversar com um agente criado pela Nexus */
   agentSlug: z.string().max(60).nullable().optional(),
   /** navegação automática quando o pedido pede informação atual */
@@ -232,7 +234,7 @@ export const chatSend = createServerFn({ method: "POST" })
         .gt("id", lastUser.id);
       data.message = String(lastUser.content ?? "");
       const prevTool = lastUser.meta?.tool;
-      if (prevTool && ["chat", "image", "voice", "video", "web"].includes(prevTool))
+      if (prevTool && ["chat", "image", "voice", "video", "web", "project"].includes(prevTool))
         data.tool = prevTool;
       skipUserInsert = true;
     }
@@ -240,6 +242,7 @@ export const chatSend = createServerFn({ method: "POST" })
     const savedAttachments = data.attachments.map((a) => ({
       kind: a.kind,
       name: a.name,
+      ...(a.mode ? { mode: a.mode } : {}),
       // imagens pequenas ficam no histórico; textos guardam só o começo
       preview:
         a.kind === "image" ? (a.data.length < 900_000 ? a.data : null) : a.data.slice(0, 400),
@@ -266,12 +269,37 @@ export const chatSend = createServerFn({ method: "POST" })
         : data.tool === "chat"
           ? detectAgentRequest(data.message)
           : null);
+    const { detectProjectIntent } = await import("./build-chat.server");
     const tool = agentRequest
       ? "agent"
       : data.tool !== "chat"
         ? data.tool
-        : (detectToolIntent(data.message) ?? "chat");
+        : detectProjectIntent(data.message)
+          ? "project"
+          : (detectToolIntent(data.message) ?? "chat");
     const started = Date.now();
+
+    // ---------- criar site ou sistema (plano → aprovar → construção ao vivo) ----------
+    if (tool === "project") {
+      const { projectChatTurn } = await import("./build-chat.server");
+      let content: string;
+      let meta: any;
+      try {
+        const r = await projectChatTurn(db, { conversationId: conversationId!, message: data.message, attachments: data.attachments, userId: context.userId });
+        content = r.content;
+        meta = { ...r.meta, latencyMs: Date.now() - started };
+      } catch (e: any) {
+        content = `Não consegui montar agora: ${String(e?.message ?? e).slice(0, 300)}`;
+        meta = { tool: "project", phase: "info", ok: false };
+      }
+      const { data: msg } = await db
+        .from("nexus_messages")
+        .insert({ conversation_id: conversationId, role: "assistant", content, meta })
+        .select("id, role, content, attachments, meta, created_at")
+        .single();
+      await db.from("nexus_conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId);
+      return { conversationId, message: msg };
+    }
 
     // ---------- criar agente ----------
     if (tool === "agent") {

@@ -35,10 +35,12 @@ import {
   Trash2,
   X,
   Zap,
+  Hammer,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Markdown } from "@/components/nexus/Markdown";
 import { NexoMascot } from "@/components/nexus/NexoMascot";
+import { ProjectLive, ProjectPlanActions } from "@/components/nexus/ProjectChat";
 import { AgentDraftCard } from "@/components/nexus/AgentDraftCard";
 import { NexusBackdrop, useFxEnabled } from "@/components/nexus/NexusBackdrop";
 import { FUNCTIONS, FUNCTION_GROUPS } from "@/components/nexus/functions-nav";
@@ -57,8 +59,8 @@ import { agentsList } from "@/lib/nexus/agents.functions";
 import { publicGetStatus } from "@/lib/nexus/public.functions";
 import { useOmniAutoWake } from "./use-omni-autowake";
 
-type Tool = "chat" | "image" | "voice" | "video" | "web" | "agent";
-type Attachment = { kind: "image" | "text"; name: string; data: string };
+type Tool = "chat" | "image" | "voice" | "video" | "web" | "agent" | "project";
+type Attachment = { kind: "image" | "text"; name: string; data: string; mode?: "site" | "ref" };
 type Msg = {
   id: number | string;
   role: "user" | "assistant" | "system" | "tool";
@@ -70,6 +72,7 @@ type Msg = {
 };
 
 const TOOLS: { id: Tool; label: string; icon: typeof Sparkles; hint: string }[] = [
+  { id: "project", label: "Criar site ou sistema", icon: Hammer, hint: "Descreva o site ou sistema; anexe fotos (usar no site ou referência)…" },
   { id: "image", label: "Criar imagem", icon: ImageIcon, hint: "Descreva a imagem…" },
   { id: "video", label: "Criar vídeo", icon: Film, hint: "Descreva o vídeo curto…" },
   { id: "voice", label: "Narrar em voz", icon: AudioLines, hint: "Texto que a Nexus vai narrar…" },
@@ -317,7 +320,7 @@ export function NexusChatPanel() {
   const submit = () => {
     const text = input.trim();
     if ((!text && !attachments.length) || sendM.isPending) return;
-    sendM.mutate({ message: text, tool, attachments });
+    sendM.mutate({ message: text, tool: tool === "chat" && lastIsProject ? "project" : tool, attachments });
     setInput("");
     setAttachments([]);
     if (tool === "agent") setTool("chat");
@@ -338,7 +341,7 @@ export function NexusChatPanel() {
         toast.error(e.message);
       }
     }
-    setAttachments((a) => [...a, ...next].slice(0, 4));
+    setAttachments((a) => [...a, ...next.map((x) => (x.kind === "image" ? { ...x, mode: x.mode ?? ("ref" as const) } : x))].slice(0, 4));
     if (fileRef.current) fileRef.current.value = "";
   };
 
@@ -351,6 +354,7 @@ export function NexusChatPanel() {
   };
 
   const pending = sendM.isPending;
+  const lastIsProject = [...messages].reverse().find((m) => m.role === "assistant" && !m.pending)?.meta?.tool === "project";
   const currentTool = TOOLS.find((t) => t.id === tool);
   const lastAssistantId = [...messages]
     .reverse()
@@ -625,6 +629,13 @@ export function NexusChatPanel() {
                     agents.refetch();
                     newChat(slug);
                   }}
+                  onProjectMessage={(msg) => {
+                    if (msg) setMessages((x) => [...x.map((y) => (y.id === m.id ? { ...y, meta: { ...y.meta, approved: true } } : y)), msg]);
+                    else {
+                      setTool("project");
+                      setTimeout(() => taRef.current?.focus(), 50);
+                    }
+                  }}
                 />
               ))}
               <div ref={endRef} />
@@ -762,6 +773,17 @@ export function NexusChatPanel() {
                         <Paperclip className="size-3" />
                       )}
                       <span className="truncate">{a.name}</span>
+                      {a.kind === "image" && (tool === "project" || lastIsProject) ? (
+                        <button
+                          onClick={() =>
+                            setAttachments((x) => x.map((y, k) => (k === i ? { ...y, mode: y.mode === "site" ? "ref" : "site" } : y)))
+                          }
+                          className={`shrink-0 rounded-full px-1.5 text-[10px] ${a.mode === "site" ? "bg-primary/20 text-primary" : "bg-white/10 text-muted-foreground"}`}
+                          title="Toque para trocar"
+                        >
+                          {a.mode === "site" ? "usar no site" : "referência"}
+                        </button>
+                      ) : null}
                       <button
                         aria-label={`Remover ${a.name}`}
                         onClick={() => setAttachments((x) => x.filter((_, k) => k !== i))}
@@ -1018,11 +1040,13 @@ function MessageView({
   onTalk,
   canRegenerate,
   onRegenerate,
+  onProjectMessage,
 }: {
   m: Msg;
   onTalk?: (slug: string) => void;
   canRegenerate?: boolean;
   onRegenerate?: () => void;
+  onProjectMessage?: (msg: Msg | null) => void;
 }) {
   const [copied, setCopied] = useState(false);
   const feedback = useServerFn(chatFeedback);
@@ -1072,7 +1096,9 @@ function MessageView({
 
   if (m.pending) {
     const label =
-      m.meta?.tool === "agent"
+      m.meta?.tool === "project"
+        ? "estudando o pedido e montando o plano"
+        : m.meta?.tool === "agent"
         ? "pesquisando o nicho, montando e testando o agente (1–2 min)"
         : m.meta?.tool === "web"
           ? "pesquisando na internet"
@@ -1130,6 +1156,10 @@ function MessageView({
           ) : null,
         )}
         {meta.draft ? <AgentDraftCard draft={meta.draft} onTalk={onTalk} /> : null}
+        {meta.tool === "project" && meta.phase === "plan" && typeof m.id === "number" ? (
+          <ProjectPlanActions messageId={m.id} approved={Boolean(meta.approved)} onMessage={onProjectMessage} />
+        ) : null}
+        {meta.tool === "project" && meta.phase === "build" && meta.jobId ? <ProjectLive jobId={meta.jobId} /> : null}
         {meta.sources?.length ? (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {meta.sources.map((src: any, i: number) => (

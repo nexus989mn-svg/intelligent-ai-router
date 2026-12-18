@@ -163,3 +163,15 @@ Cada filme leva uns 10 a 20 minutos e gasta bastante token da IA. Os guias de es
 - **Time do Puter** (Inteligência → Time do Puter): conectar a conta (login com e-mail), Claude no visual, Codex na lógica, Gemini na revisão e visão, reservas; troca de modelos, teste, cota do mês em %. O Puter só é usado quando chamado pelo nome (nunca na fila comum).
 - **Puter na mídia:** imagem, vídeo e narração pelo Puter entram na fila de mídia; no 3D, o Gemini do Puter analisa e revisa quando não há chave do Google.
 - **Referências de imagem, vídeo e 3D:** estudo de estilo aplicado nas gerações e aviso quando o resultado fica parecido demais com uma referência.
+
+## V23 — Prévia ao vivo e Puter pela conta
+- **Prévia:** cada projeto do "Criar projeto" é publicado dentro da Nexus (`/api/public/preview/<id>/<chave>/`), isolado (CSP sandbox) e mostrado na tela, no computador ou no celular. Também abre em nova aba.
+- **Puter pela conta (login com e-mail):** o endpoint OpenAI do Puter recusa login de site ("only available to user sessions"); a Nexus passou a usar o mesmo caminho do puter.js (`drivers/call`) para conversa, modelos, visão, imagem, vídeo e narração.
+- "Aprovar e construir" que falhar antes de chegar no GitHub agora aparece na lista com o motivo.
+
+## V24 — Criar pelo chat
+- **Chat → + → "Criar site ou sistema"** (ou só pedir "cria uma landing pra…"). A Nexus responde com o plano e os botões **Aprovar e construir** / **Ajustar**; perguntas em aberto vêm no texto.
+- **Anexos:** cada foto tem o selo "referência" (guia o estilo e as mídias geradas) ou "usar no site" (toque para trocar). Link do GitHub vira referência de código; link do YouTube é incorporado no site (só incorporar, nunca baixar).
+- **Criação ao vivo na conversa:** etapas, arquivos (com o código), testes, correções e a **prévia atualizando a cada etapa** (computador/celular). No fim: ZIP, segurança, "Ficou bom". Ajustes: é só continuar a conversa.
+- **Ferramentas da Nexus no projeto:** até 6 mídias por projeto (imagem, até 2 vídeos, narração) geradas pela fila de mídia, guiadas pelas fotos de referência.
+- **Estudos** (código, imagem, vídeo, 3D, lições) foram para **Inteligência → Biblioteca**. A aba "Criar projeto" saiu do menu.

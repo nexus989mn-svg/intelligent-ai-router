@@ -287,6 +287,13 @@ export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<Ad
   const model = req.model || p.default_model || "";
 
   switch (p.slug) {
+    case "puter": {
+      // Puter pela conta conectada: mesmo caminho do puter.js (drivers/call)
+      const { puterChat } = await import("./puter-media.server");
+      const r = await puterChat(key, { messages: req.messages as any[], model, temperature: req.temperature, max_tokens: req.max_tokens });
+      if (!r.ok) return { ok: false, status: r.status, errorCode: r.errorCode, message: r.message };
+      return { ok: true, text: r.text, model: r.model, raw: r.raw, estTokens: r.usage.total_tokens, usage: r.usage as any, finishReason: "stop" };
+    }
     case "openrouter":
       return openAiCompatible({
         baseUrl: p.base_url,
@@ -362,7 +369,7 @@ export async function pingProvider(p: ProviderRow): Promise<AdapterResult> {
 // Só para provedores com endpoint OpenAI-compatível (Gemini usa a superfície /openai).
 export function supportsNativeStream(p: ProviderRow, req: ChatRequest) {
   if (hasToolContext(req)) return false; // tool calling segue pelo caminho validado sem streaming
-  return p.slug !== "cloudflare";
+  return p.slug !== "cloudflare" && p.slug !== "puter";
 }
 
 export async function openProviderStream(
