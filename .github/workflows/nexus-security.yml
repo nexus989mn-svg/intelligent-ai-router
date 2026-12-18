@@ -43,7 +43,7 @@ jobs:
           node-version: 22
       - name: Instalar ferramentas
         run: |
-          (cd tools/nexus-build && npm install --no-audit --no-fund --no-save tsx@4.19.2)
+          (cd tools/nexus-build && npm install --no-audit --no-fund)
           set -e
           pip install -q semgrep "psycopg[binary]"
           GL=$(curl -s https://api.github.com/repos/gitleaks/gitleaks/releases/latest | grep -o 'https://[^"]*linux_x64.tar.gz' | head -1)

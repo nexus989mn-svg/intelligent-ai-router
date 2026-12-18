@@ -86,3 +86,39 @@ export const projectStatus = createServerFn({ method: "GET" })
       finishedAt: (j.finished_at as string | null) ?? null,
     };
   });
+
+/** Tentar de novo uma construção que falhou (mesmo plano, mesmas fotos). */
+export const projectRetry = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ jobId: z.string().uuid(), conversationId: z.string().uuid() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const { data: conv } = await admin.from("nexus_conversations").select("user_id").eq("id", data.conversationId).maybeSingle();
+    if (conv?.user_id !== (context as any).userId) throw new Error("Conversa não encontrada.");
+    const { data: j } = await admin.from("mq_jobs").select("kind, status, meta").eq("id", data.jobId).single();
+    if (j?.kind !== "build" || j.status !== "failed") throw new Error("Só dá para tentar de novo um projeto que falhou.");
+    const F = await import("./build.functions");
+    const r = await F.buildStartCore(
+      F.buildStartInput.parse({
+        type: j.meta.type,
+        brief: j.meta.brief,
+        plan: j.meta.plan,
+        assets: j.meta.assets ?? [],
+        visual: j.meta.visual ?? "",
+        ...(j.meta.adjust_of ? { adjustOf: j.meta.adjust_of, changes: j.meta.changes ?? "ajuste" } : {}),
+      }),
+      (context as any).userId ?? null,
+    );
+    const { data: msg } = await admin
+      .from("nexus_messages")
+      .insert({
+        conversation_id: data.conversationId,
+        role: "assistant",
+        content: "Tentando de novo com o mesmo plano; acompanhe abaixo.",
+        meta: { tool: "project", phase: "build", ok: true, jobId: r.id, type: j.meta.type, plan: j.meta.plan },
+      })
+      .select("id, role, content, attachments, meta, created_at")
+      .single();
+    return { message: msg };
+  });

@@ -629,6 +629,7 @@ export function NexusChatPanel() {
                     agents.refetch();
                     newChat(slug);
                   }}
+                  conversationId={activeId}
                   onProjectMessage={(msg) => {
                     if (msg) setMessages((x) => [...x.map((y) => (y.id === m.id ? { ...y, meta: { ...y.meta, approved: true } } : y)), msg]);
                     else {
@@ -1041,7 +1042,9 @@ function MessageView({
   canRegenerate,
   onRegenerate,
   onProjectMessage,
+  conversationId,
 }: {
+  conversationId?: string | null;
   m: Msg;
   onTalk?: (slug: string) => void;
   canRegenerate?: boolean;
@@ -1159,7 +1162,9 @@ function MessageView({
         {meta.tool === "project" && meta.phase === "plan" && typeof m.id === "number" ? (
           <ProjectPlanActions messageId={m.id} approved={Boolean(meta.approved)} onMessage={onProjectMessage} />
         ) : null}
-        {meta.tool === "project" && meta.phase === "build" && meta.jobId ? <ProjectLive jobId={meta.jobId} /> : null}
+        {meta.tool === "project" && meta.phase === "build" && meta.jobId ? (
+          <ProjectLive jobId={meta.jobId} conversationId={conversationId} onMessage={(msg) => onProjectMessage?.(msg)} />
+        ) : null}
         {meta.sources?.length ? (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {meta.sources.map((src: any, i: number) => (

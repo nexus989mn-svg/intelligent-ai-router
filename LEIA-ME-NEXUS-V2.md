@@ -184,3 +184,7 @@ Cada filme leva uns 10 a 20 minutos e gasta bastante token da IA. Os guias de es
 ## V26 — Puter sem cota
 - A Nexus lê a cota do Puter (a cada 30 min) e, sem saldo, tira o Puter do time sozinha (chat, criar projeto, mídia) até renovar.
 - O aviso de "conta temporária" pelo nome saiu (contas do Google também têm nome automático); agora o aviso é pela cota.
+
+## V27 — Máquina do GitHub
+- Corrigido o preparo do "Criar projeto" e da varredura de segurança: as ferramentas da máquina (playwright-core, tsx) têm `tools/nexus-build/package.json` próprio. Antes o npm subia até o package.json da Nexus e falhava.
+- Botão "Tentar de novo" na conversa quando a construção falha.

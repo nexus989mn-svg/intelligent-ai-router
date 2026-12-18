@@ -19,7 +19,7 @@ import {
   ThumbsUp,
   Wrench,
 } from "lucide-react";
-import { projectApprove, projectStatus } from "@/lib/nexus/build-chat.functions";
+import { projectApprove, projectRetry, projectStatus } from "@/lib/nexus/build-chat.functions";
 import { buildApprove } from "@/lib/nexus/build.functions";
 
 export function ProjectPlanActions({
@@ -75,8 +75,14 @@ const ICON: Record<string, typeof Hammer> = {
   info: CircleAlert,
 };
 
-export function ProjectLive({ jobId }: { jobId: string }) {
+export function ProjectLive({ jobId, conversationId, onMessage }: { jobId: string; conversationId?: string | null; onMessage?: (msg: any) => void }) {
   const fn = useServerFn(projectStatus);
+  const retryFn = useServerFn(projectRetry);
+  const retry = useMutation({
+    mutationFn: () => retryFn({ data: { jobId, conversationId: conversationId! } }),
+    onSuccess: (r) => onMessage?.(r.message),
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
   const approveFn = useServerFn(buildApprove);
   const q = useQuery({
     queryKey: ["project-live", jobId],
@@ -191,7 +197,20 @@ export function ProjectLive({ jobId }: { jobId: string }) {
 
       {!running && (
         <div className="space-y-2 border-t border-white/[0.07] px-3 py-2 text-xs">
-          {d.status === "failed" && <p className="text-destructive">{d.error ?? "A construção falhou."} Me diga se quer tentar de novo.</p>}
+          {d.status === "failed" && (
+            <div className="space-y-2">
+              <p className="text-destructive">{d.error ?? "A construção falhou."}</p>
+              {conversationId && (
+                <button
+                  onClick={() => retry.mutate()}
+                  disabled={retry.isPending}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 font-semibold text-primary-foreground disabled:opacity-60"
+                >
+                  {retry.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Hammer className="size-3.5" />} Tentar de novo
+                </button>
+              )}
+            </div>
+          )}
           {d.audit && (
             <p className="flex items-center gap-1.5 text-muted-foreground">
               <ShieldCheck className="size-3.5" /> Segurança: {d.audit.critica ?? 0} crítica · {d.audit.alta ?? 0} alta · {d.audit.media ?? 0} média
