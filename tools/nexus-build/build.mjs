@@ -408,34 +408,17 @@ window.addEventListener("unhandledrejection",function(e){errs.push("Promise: "+S
 setTimeout(function(){var r=document.getElementById("root");if(r&&!r.children.length&&!errs.length){errs.push("A página não desenhou nada em 6 s (o app não montou).");show()}},6000);
 })();</script>`;
 
-/** Prévia autossuficiente: JS e CSS dentro do index.html (não depende de carregar módulos de outra origem) + o guarda. */
+/** Mantém os assets do Vite como arquivos separados e só injeta o diagnóstico da prévia.
+ * Os módulos usam a rota pública da própria prévia; ela já libera CORS para a origem opaca do iframe.
+ * Não reescrever JS/CSS aqui: embutir bundles pode alterar o parsing e quebrar a aplicação em runtime.
+ */
 export function previewHtml(dir) {
   const file = path.join(dir, "index.html");
   if (!fs.existsSync(file)) return;
   let html = fs.readFileSync(file, "utf8");
-  const local = (href) => {
-    const rel = decodeURIComponent(href.replace(/^https?:\/\/[^/]+/, "")).split("?")[0];
-    const parts = rel.split("/").filter(Boolean);
-    const i = parts.indexOf("assets");
-    const f = i >= 0 ? path.join(dir, ...parts.slice(i)) : null;
-    return f && fs.existsSync(f) ? f : null;
-  };
-  html = html.replace(/<link[^>]+rel="stylesheet"[^>]*href="([^"]+)"[^>]*>/g, (m, href) => {
-    const f = local(href);
-    return f ? `<style>${fs.readFileSync(f, "utf8")}</style>` : m;
-  });
-  html = html.replace(/<script type="module"[^>]*src="([^"]+)"[^>]*><\/script>/g, (m, src) => {
-    const f = local(src);
-    return f ? `<script type="module">${fs.readFileSync(f, "utf8").replace(/<\/script/gi, "<\\/script")}</script>` : m;
-  });
-  html = html.replace(/<head>/i, `<head>${PREVIEW_GUARD}`);
-  // o módulo precisa vir depois do <div id="root">: move os scripts do <head> para o fim do <body>
-  const mods = [];
-  html = html.replace(/<script type="module">[\s\S]*?<\/script>/g, (m) => {
-    mods.push(m);
-    return "";
-  });
-  html = html.replace(/<\/body>/i, `${mods.join("\n")}</body>`);
+  if (!html.includes('id="nexus-preview-guard"')) {
+    html = html.replace(/<head\b[^>]*>/i, (head) => `${head}<script id="nexus-preview-guard">${PREVIEW_GUARD.slice(8, -9)}</script>`);
+  }
   fs.writeFileSync(file, html);
 }
 
