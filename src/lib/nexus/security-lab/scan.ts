@@ -21,8 +21,14 @@ export interface Finding {
   line: number | null;
   evidence: string;
   fix: string;
-  source: "scanner" | "osv" | "ia";
+  source: "scanner" | "osv" | "ia" | "deep";
   confirmed: boolean;
+  /** tipo do problema: achados iguais em lugares diferentes viram um item só no relatório */
+  rule?: string;
+  /** ferramenta da varredura profunda (gitleaks, semgrep, trivy, osv-scanner, postgres) */
+  tool?: string;
+  /** IA: conferido por uma segunda IA */
+  verified?: boolean;
 }
 
 export interface ProjectFile {
@@ -105,6 +111,74 @@ const isServerPath = (p: string) =>
   /\.server\.|(^|\/)(server|api|functions|supabase\/functions|routes\/api|backend|workers?)\//i.test(
     p,
   );
+
+/** O navegador fala direto com o banco? (Supabase/PostgREST no front-end) Aí RLS faltando é grave. */
+export function dbExposedToBrowser(files: ProjectFile[]) {
+  return files.some(
+    (f) =>
+      !isServerPath(f.path) &&
+      /\.(m?[jt]sx?|vue|svelte|astro)$/i.test(f.path) &&
+      /@supabase\/(supabase-js|ssr)|createBrowserClient|\/rest\/v1\//.test(f.content),
+  );
+}
+
+type SqlTable = { table: string; file: string; line: number; evidence: string; body: string };
+let rlsCache: { key: ProjectFile[]; tables: SqlTable[]; covered: Set<string>; exposed: boolean } | null = null;
+
+/** Tabelas sem RLS em todo o projeto (calculado uma vez por auditoria). */
+function rlsGaps(files: ProjectFile[], path: string, content: string) {
+  if (!rlsCache || rlsCache.key !== files) {
+    const sql = files.filter((f) => /\.sql$/i.test(f.path));
+    const tables: SqlTable[] = [];
+    for (const f of sql)
+      for (const m of f.content.matchAll(
+        /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:[a-z0-9_]+\.)?"?([a-z0-9_]+)"?\s*\(/gi,
+      )) {
+        const start = (m.index ?? 0) + m[0].length;
+        let depth = 1;
+        let k = start;
+        while (k < f.content.length && depth > 0) {
+          const ch = f.content[k++];
+          if (ch === "(") depth++;
+          else if (ch === ")") depth--;
+        }
+        tables.push({
+          table: m[1].toLowerCase(),
+          file: f.path,
+          line: lineOf(f.content, m.index ?? 0),
+          evidence: snippet(f.content, m.index ?? 0),
+          body: f.content.slice(start, k),
+        });
+      }
+    const all = sql.map((f) => f.content).join("\n");
+    const covered = new Set<string>();
+    for (const m of all.matchAll(
+      /alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?(?:[a-z0-9_]+\.)?"?([a-z0-9_]+)"?\s+enable\s+row\s+level\s+security/gi,
+    ))
+      covered.add(m[1].toLowerCase());
+    // RLS ligado em laço para toda tabela que tem uma coluna (ex.: company_id)
+    for (const m of all.matchAll(/do\s+\$\$[\s\S]*?\$\$/gi)) {
+      const block = m[0];
+      if (!/enable\s+row\s+level\s+security/i.test(block)) continue;
+      const col = /column_name\s*=\s*'([a-z0-9_]+)'/i.exec(block)?.[1]?.toLowerCase();
+      const except = new Set(
+        [...(/table_name\s+not\s+in\s*\(([^)]*)\)/i.exec(block)?.[1] ?? "").matchAll(/'([a-z0-9_]+)'/gi)].map((x) =>
+          x[1].toLowerCase(),
+        ),
+      );
+      for (const t of tables) {
+        if (except.has(t.table)) continue;
+        if (col ? new RegExp(`(^|[\\s,(])${col}\\s`, "i").test(t.body) : true) covered.add(t.table);
+      }
+    }
+    rlsCache = { key: files, tables, covered, exposed: dbExposedToBrowser(files) };
+  }
+  const c = rlsCache;
+  const seen = new Set<string>();
+  return c.tables
+    .filter((t) => t.file === path && !c.covered.has(t.table) && !seen.has(t.table) && seen.add(t.table))
+    .map((t) => ({ ...t, exposed: c.exposed }));
+}
 
 /** Procura segredos e configurações perigosas nos arquivos. */
 export function scanFiles(files: ProjectFile[]): Finding[] {
@@ -235,6 +309,42 @@ export function scanFiles(files: ProjectFile[]): Finding[] {
           fix: "Use crypto.getRandomValues / crypto.randomUUID para valores secretos.",
         },
         {
+          re: /createHash\(\s*['"](md5|sha1)['"]\s*\)[\s\S]{0,120}(password|senha|passwd)/gi,
+          severity: "alta",
+          title: "Senha guardada com hash fraco (md5/sha1)",
+          fix: "Use bcrypt, argon2 ou scrypt com salt para senhas; md5/sha1 se quebra em minutos.",
+        },
+        {
+          re: /jwt\.sign\([^)]*,\s*["'`][^"'`]{1,48}["'`]/g,
+          severity: "alta",
+          title: "Segredo do JWT escrito no código",
+          fix: "Leia o segredo de variável de ambiente, com pelo menos 32 caracteres aleatórios, e troque o atual.",
+        },
+        {
+          re: /\b(NEXT_PUBLIC|VITE|PUBLIC|REACT_APP|EXPO_PUBLIC)_[A-Z0-9_]*(SECRET|SERVICE_ROLE|PRIVATE|PASSWORD)[A-Z0-9_]*/g,
+          severity: "critica",
+          title: "Segredo em variável que vai para o navegador",
+          fix: "Variáveis NEXT_PUBLIC_/VITE_ ficam visíveis para qualquer visitante. Tire o segredo daí e use só no servidor.",
+        },
+        {
+          re: /(?:res\.(?:json|send)|Response\.json|NextResponse\.json|json)\s*\(\s*\{[^}]{0,80}\b(?:err|error|e)\.stack/g,
+          severity: "media",
+          title: "Erro interno (stack) devolvido para quem chamou",
+          fix: "Devolva só uma mensagem genérica e grave o detalhe no log do servidor.",
+        },
+        {
+          re: /(?:redirect|Response\.redirect|res\.redirect)\(\s*(?:req\.query|request\.query|searchParams\.get|url\.searchParams\.get|params\.get|request\.args\.get)\(?/g,
+          severity: "media",
+          title: "Redirecionamento para endereço vindo do usuário (open redirect)",
+          fix: "Só redirecione para caminhos internos ou uma lista de domínios permitidos.",
+        },
+        {
+          re: /fetch\(\s*(?:body|req\.body|data|input|payload|params|query)\.(?:url|link|target|endpoint)\b|fetch\(\s*(?:url\.)?searchParams\.get\(/g,
+          severity: "media",
+          title: "Servidor busca endereço enviado pelo usuário (SSRF)",
+          fix: "Aceite só domínios de uma lista e bloqueie IPs internos (127.0.0.1, 10.x, 169.254.169.254).",
+        },
+        {
           re: /jwt\.decode\s*\(/g,
           severity: "baixa",
           title: "JWT lido sem verificar assinatura (jwt.decode)",
@@ -274,27 +384,21 @@ export function scanFiles(files: ProjectFile[]): Finding[] {
       }
     }
 
-    // SQL: tabela criada sem RLS na mesma migração
+    // SQL: tabelas sem RLS (entende também RLS ligado em laço: DO $$ … EXECUTE format('alter table … enable row level security'))
     if (/\.sql$/i.test(base)) {
-      for (const m of content.matchAll(
-        /create\s+table\s+(?:if\s+not\s+exists\s+)?(?:public\.)?"?([a-z0-9_]+)"?/gi,
-      )) {
-        const table = m[1];
-        const rls = new RegExp(
-          `alter\\s+table\\s+(?:public\\.)?"?${table}"?\\s+enable\\s+row\\s+level\\s+security`,
-          "i",
-        );
-        if (!rls.test(content) && !files.some((f) => /\.sql$/i.test(f.path) && rls.test(f.content)))
-          add({
-            severity: "alta",
-            category: "configuracao",
-            title: `Tabela ${table} sem RLS`,
-            file: path,
-            line: lineOf(content, m.index ?? 0),
-            evidence: snippet(content, m.index ?? 0),
-            fix: `Ative o RLS (ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY) e crie políticas de acesso.`,
-          });
-      }
+      for (const t of rlsGaps(files, path, content))
+        add({
+          severity: t.exposed ? "alta" : "media",
+          category: "configuracao",
+          rule: "rls-missing",
+          title: `Tabela ${t.table} sem RLS`,
+          file: path,
+          line: t.line,
+          evidence: t.evidence,
+          fix: t.exposed
+            ? `O navegador fala direto com o banco: ative o RLS (ALTER TABLE ${t.table} ENABLE ROW LEVEL SECURITY) e crie políticas por dono/empresa.`
+            : `O banco só é acessado pelo servidor, então o RLS é uma barreira extra: ative em ${t.table} para que um erro no código não vaze dados de outro cliente.`,
+        });
       for (const m of content.matchAll(/create\s+policy[\s\S]{0,300}?using\s*\(\s*true\s*\)/gi))
         add({
           severity: "media",

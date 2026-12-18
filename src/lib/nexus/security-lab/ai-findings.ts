@@ -32,3 +32,24 @@ export function parseAiFindings(text: string, known: Set<string>): Finding[] {
   }
   return out;
 }
+
+/** Resultado da segunda IA: fica só o que ela confirmou. Sem resposta dela, nada passa de "baixa". */
+export function applyVerdicts(findings: Finding[], text: string): Finding[] {
+  const m = text.match(/\{[\s\S]*\}/);
+  let verdicts: any[] | null = null;
+  try {
+    verdicts = m ? JSON.parse(m[0])?.verdicts : null;
+  } catch {
+    verdicts = null;
+  }
+  const sev = new Set(["critica", "alta", "media", "baixa"]);
+  if (!Array.isArray(verdicts))
+    return findings.map((f) => ({ ...f, severity: "baixa" as Severity, title: `${f.title} (a confirmar)` }));
+  const byId = new Map(verdicts.map((v) => [String(v?.id), v]));
+  return findings
+    .filter((f) => byId.get(f.id)?.real === true)
+    .map((f) => {
+      const v = byId.get(f.id);
+      return { ...f, verified: true, severity: (sev.has(v?.severity) ? v.severity : f.severity) as Severity };
+    });
+}

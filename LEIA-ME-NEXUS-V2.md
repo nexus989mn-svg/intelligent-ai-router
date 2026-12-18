@@ -136,3 +136,13 @@ Cada filme leva uns 10 a 20 minutos e gasta bastante token da IA. Os guias de es
 - Toda voz nova passa por uma conferência automática (máquina do GitHub): se a amostra tem música, ruído ou som de fundo (quase sem pausas), a voz é separada (Demucs), o volume é ajustado e a amostra limpa vira a da voz. Vale para todos os motores. Botão "Conferir e limpar todas as vozes" para as que já existem.
 - OmniVoice com dois motores: Original (timbre mais fiel) e pt-BR (pronúncia). Escolhe sozinho o melhor trecho de 10 s de fala.
 - API assíncrona: `POST /api/public/v1/audio/speech` com `voice_id`, `input` e `callback_url` (ex.: `{{$execution.resumeUrl}}` de um nó Wait do n8n). Responde 202 `{ id }` na hora; quando fica pronto, faz POST no callback com `{ id, status: "succeeded", audio_url, mime, voice_id, text }` (ou `status: "failed"`). Sem `callback_url`, continua igual (resposta na hora).
+
+## V20 — Security Lab para contrato
+- Achados iguais viram **um item só** com a lista de todos os locais (ex.: "5 tabela(s) sem RLS").
+- RLS ligado em laço (`DO $$ … enable row level security`) é entendido; gravidade depende de o navegador falar direto com o banco.
+- **Mapa de rotas** (Next, TanStack, Supabase functions, Express/Hono/Fastify, FastAPI/Flask, Django, Laravel, Go, Spring, Rails): login, validação, limite de tentativas, webhooks assinados, uploads, admin.
+- **Barreiras de defesa**: 13 itens (cabeçalhos, rate limit, robôs, validação, senhas, cookies, webhooks, RLS, auditoria, segredos, lockfile, MFA, CSRF).
+- Novas regras: hash fraco de senha, segredo de JWT fixo, segredo em NEXT_PUBLIC_/VITE_, stack de erro devolvida, open redirect, SSRF.
+- IA atacante + **segunda IA confere**; o que ela derruba sai. Evidência precisa existir no arquivo.
+- **Varredura profunda** (workflow `nexus-security.yml`, usa o mesmo GITHUB_FILM_TOKEN): gitleaks, semgrep, osv-scanner, trivy, Postgres de teste com as migrações (RLS real), teste do site publicado sem gravar nada, e Strix opcional usando a Nexus como IA. O ZIP é apagado no fim.
+- **Baixar PDF**: capa com cliente e SHA-256 do ZIP, nota, problemas agrupados com locais e correção, superfície de ataque, barreiras, metodologia, limites e assinaturas.

@@ -23,6 +23,17 @@ function authOk(req: Request) {
   return h === `Bearer ${token}`;
 }
 
+/** Pentest com IA (Strix) no GitHub: usa a chave "<id do pedido>.<token do pedido>", que só vale enquanto ele roda. */
+async function jobKeyOk(req: Request) {
+  const m = /^Bearer ([0-9a-f-]{36})\.([0-9a-f]{48})$/i.exec(req.headers.get("authorization") || "");
+  if (!m) return false;
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data: job } = await (supabaseAdmin as any).from("mq_jobs").select("status, meta").eq("id", m[1]).eq("kind", "sec_deep").maybeSingle();
+  if (!job?.meta?.ai_attack) return false;
+  const { jobTokenOk } = await import("@/routes/api/public/film/job");
+  return jobTokenOk(`Bearer ${m[2]}`, job);
+}
+
 function json(data: unknown, init?: ResponseInit) {
   return new Response(JSON.stringify(data), {
     ...init,
@@ -120,7 +131,7 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           const limited = rateLimit(request, "v1/chat.completions");
           if (limited) return limited;
         }
-        if (!authOk(request)) {
+        if (!authOk(request) && !(await jobKeyOk(request))) {
           return json({ error: { message: "Unauthorized" } }, { status: 401 });
         }
         const body = await request.json().catch(() => null);

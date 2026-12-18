@@ -1,0 +1,52 @@
+# Varredura profunda de segurança pedida pelo Security Lab da Nexus.
+# Sem segredo no GitHub: a Nexus manda um token que só vale para esta auditoria.
+name: Nexus Seguranca
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Auditoria da Nexus
+        required: true
+      job_token:
+        description: Token do pedido (só vale para esta auditoria)
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: nexus-security-${{ inputs.job_id }}
+jobs:
+  auditoria:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - name: Esconder o token nos logs
+        run: echo "::add-mask::${{ inputs.job_token }}"
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/nexus-security
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar ferramentas
+        run: |
+          set -e
+          pip install -q semgrep "psycopg[binary]"
+          GL=$(curl -s https://api.github.com/repos/gitleaks/gitleaks/releases/latest | grep -o 'https://[^"]*linux_x64.tar.gz' | head -1)
+          curl -sSL "$GL" | sudo tar -xz -C /usr/local/bin gitleaks
+          curl -sSL -o /tmp/osv https://github.com/google/osv-scanner/releases/latest/download/osv-scanner_linux_amd64
+          sudo install /tmp/osv /usr/local/bin/osv-scanner
+          curl -sSfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+      - name: Auditar
+        env:
+          JOB_TOKEN: ${{ inputs.job_token }}
+          JOB_ID: ${{ inputs.job_id }}
+          PG_DSN: postgresql://postgres:postgres@localhost:5432/postgres
+        run: python tools/nexus-security/deep.py

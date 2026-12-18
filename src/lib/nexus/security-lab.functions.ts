@@ -108,11 +108,19 @@ autenticação/autorização ausente ou fraca, IDOR, injeção (SQL, comando, te
 SSRF, upload inseguro, segredos expostos, CORS, validação de entrada, uso de service_role,
 RLS desligado, webhooks sem assinatura, rate limit ausente em rota pública, vazamento de dados.
 Regras:
-- Não invente: cite arquivo e linha que existem no texto recebido.
+- Pense como um invasor: para cada rota e função que recebe dados de fora, diga como seria o ataque.
+- Siga as funções auxiliares: se a rota chama algo como me()/requireUser()/session() que confere login, ela TEM login.
+- Não invente: cite arquivo e linha que existem no texto recebido e copie o trecho exato em "evidence".
 - Se não tiver certeza, use severidade "baixa" e diga o que precisa ser confirmado.
 - Nada de recomendações genéricas sem ligação com o código.
 Responda APENAS com JSON: {"findings":[{"severity":"critica|alta|media|baixa","title":"...","file":"...","line":123,"evidence":"trecho curto","fix":"como corrigir"}]}
 Sem achados: {"findings":[]}`;
+
+const VERIFY_SYSTEM = `Você é um segundo auditor de segurança, cético. Recebe achados de outra IA e os arquivos.
+Para cada achado, confira no código se a falha existe DE VERDADE e é explorável.
+Derrube (real=false) o que for: falso positivo, já protegido por outra função, recomendação genérica, ou trecho que não existe.
+Ajuste a severidade quando a outra IA exagerou ou subestimou.
+Responda APENAS com JSON: {"verdicts":[{"id":"a1","real":true,"severity":"critica|alta|media|baixa","reason":"curto"}]}`;
 
 /** Revisão pela IA gratuita (especialidade "Segurança"). Achados ficam como "não confirmado". */
 export const secAiReview = createServerFn({ method: "POST" })
@@ -153,9 +161,40 @@ export const secAiReview = createServerFn({ method: "POST" })
       { specialty: "security" },
     );
     if (!r.ok) return { findings: [] as Finding[], model: null, error: r.error };
-    const { parseAiFindings } = await import("./security-lab/ai-findings");
-    const findings = parseAiFindings(r.text, new Set(data.files.map((f) => f.path)));
-    return { findings, model: `${r.provider_slug} · ${r.model}`, error: null };
+    const { parseAiFindings, applyVerdicts } = await import("./security-lab/ai-findings");
+    const found = parseAiFindings(r.text, new Set(data.files.map((f) => f.path)));
+    // evidência tem que existir de verdade no arquivo (senão é invenção)
+    const real = found.filter((f) => {
+      const file = data.files.find((x) => x.path === f.file);
+      const ev = f.evidence.replace(/^\d+:\s*/, "").trim().slice(0, 60);
+      return !!file && (!ev || file.content.includes(ev));
+    });
+    if (!real.length) return { findings: [] as Finding[], model: `${r.provider_slug} · ${r.model}`, error: null };
+    // segunda IA confere cada achado; o que ela derruba sai do relatório
+    const v = await runGateway(
+      admin,
+      {
+        messages: [
+          { role: "system", content: VERIFY_SYSTEM },
+          {
+            role: "user",
+            content: `${JSON.stringify(real.map((f) => ({ id: f.id, severity: f.severity, title: f.title, file: f.file, line: f.line, evidence: f.evidence })))}\n\n${numbered.slice(0, 50_000)}`,
+          },
+        ],
+        temperature: 0,
+        max_tokens: 1500,
+      },
+      {
+        specialty: "reasoning",
+        targets: process.env.PUTER_API_KEY ? [{ provider_slug: "puter", model_id: process.env.PUTER_SKILL_MODEL?.trim() || "claude-sonnet-5" }] : [],
+      },
+    );
+    const findings = applyVerdicts(real, v.ok ? v.text : "");
+    return {
+      findings,
+      model: `${r.provider_slug} · ${r.model}${v.ok ? ` + conferido por ${v.provider_slug} · ${v.model}` : ""}`,
+      error: null,
+    };
   });
 
 /** Baixa o ZIP de um repositório do GitHub (público; privado precisa de GITHUB_TOKEN). */
@@ -203,8 +242,11 @@ const FindingZ = z.object({
   line: z.number().nullable(),
   evidence: z.string().max(400),
   fix: z.string().max(600),
-  source: z.enum(["scanner", "osv", "ia"]),
+  source: z.enum(["scanner", "osv", "ia", "deep"]),
   confirmed: z.boolean(),
+  rule: z.string().max(120).optional(),
+  tool: z.string().max(60).optional(),
+  verified: z.boolean().optional(),
 });
 
 export const secSaveAudit = createServerFn({ method: "POST" })
@@ -219,6 +261,10 @@ export const secSaveAudit = createServerFn({ method: "POST" })
         depsChecked: z.number().int().min(0),
         aiModel: z.string().max(200).nullable(),
         previousId: z.string().uuid().nullable(),
+        sha256: z.string().regex(/^[0-9a-f]{64}$/).nullable().default(null),
+        client: z.string().max(160).default(""),
+        surface: z.array(z.any()).max(600).default([]),
+        defenses: z.array(z.any()).max(40).default([]),
       })
       .parse(d),
   )
@@ -239,6 +285,10 @@ export const secSaveAudit = createServerFn({ method: "POST" })
           files: data.filesScanned,
           deps: data.depsChecked,
           aiModel: data.aiModel,
+          sha256: data.sha256,
+          client: data.client || null,
+          surface: data.surface,
+          defenses: data.defenses,
         },
         previous_id: data.previousId,
         created_by: (context as any).userId ?? null,
@@ -325,4 +375,78 @@ export const secQueueStrix = createServerFn({ method: "POST" })
       .single();
     if (error) throw new Error(missingTable(error) ? TABLE_MSG : error.message);
     return { id: row.id as string, runnerToken: Boolean(process.env.NEXUS_RUNNER_TOKEN) };
+  });
+
+/** Varredura profunda, passo 1: lugar para enviar o ZIP (vai direto do aparelho para o armazenamento). */
+export const secDeepPrepare = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ auditId: z.string().uuid() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    if (!process.env.GITHUB_FILM_TOKEN) throw new Error("Falta o GITHUB_FILM_TOKEN para usar a máquina do GitHub.");
+    const admin = await db();
+    const path = `security/${data.auditId}-${Date.now()}.zip`;
+    const { data: up, error } = await admin.storage.from("nexus-media").createSignedUploadUrl(path);
+    if (error || !up) throw new Error(error?.message ?? "não consegui preparar o envio");
+    return { path, uploadUrl: up.signedUrl as string };
+  });
+
+/** Varredura profunda, passo 2: dispara a máquina do GitHub. Site e ataque com IA só com autorização. */
+export const secDeepStart = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        auditId: z.string().uuid(),
+        zipPath: z.string().regex(/^security\/[0-9a-f-]{36}-\d+\.zip$/),
+        url: z.string().url().max(300).nullable(),
+        aiAttack: z.boolean().default(false),
+        authorized: z.boolean(),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    if (data.url && !data.authorized) throw new Error("Confirme que o site é seu (ou que tem autorização por escrito) para testá-lo.");
+    if (data.url) {
+      const { safeCallbackUrl } = await import("./gh-jobs.server");
+      if (!safeCallbackUrl(data.url) || !/^https?:/.test(data.url)) throw new Error("Endereço do site inválido.");
+    }
+    const admin = await db();
+    const { data: audit, error } = await admin.from("nexus_security_audits").select("id, target, findings, summary").eq("id", data.auditId).single();
+    if (error || !audit) throw new Error("Auditoria não encontrada.");
+    const routes = ((audit.findings ?? []) as Finding[])
+      .filter((f) => f.rule === "route-no-auth" || f.rule === "admin-open")
+      .map((f) => {
+        const m = /^([A-Z,]+)\s+(\S+)/.exec(f.evidence);
+        return m ? { methods: m[1]!.split(","), path: m[2]!, needs_auth: true } : null;
+      })
+      .filter(Boolean)
+      .slice(0, 80);
+    const { createGhJob } = await import("./gh-jobs.server");
+    const job = await createGhJob(admin, {
+      kind: "sec_deep",
+      prompt: `Varredura profunda: ${audit.target}`,
+      model: "gitleaks+semgrep+osv+trivy+postgres",
+      source: "security",
+      workflow: "nexus-security.yml",
+      createdBy: (context as any).userId ?? null,
+      meta: { audit_id: audit.id, zip_path: data.zipPath, url: data.url, exposed: Boolean(data.url), ai_attack: Boolean(data.url && data.aiAttack), routes },
+    });
+    await admin
+      .from("nexus_security_audits")
+      .update({ summary: { ...(audit.summary ?? {}), deep: { job_id: job.id, status: "rodando", url: data.url } } })
+      .eq("id", audit.id);
+    return { jobId: job.id };
+  });
+
+/** Andamento da varredura profunda. */
+export const secDeepStatus = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ jobId: z.string().uuid() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const { data: j } = await admin.from("mq_jobs").select("status, error, meta, created_at, finished_at").eq("id", data.jobId).maybeSingle();
+    return j ? { status: j.status as string, stage: (j.meta as any)?.stage ?? null, error: j.error as string | null } : null;
   });
