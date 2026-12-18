@@ -175,3 +175,8 @@ Cada filme leva uns 10 a 20 minutos e gasta bastante token da IA. Os guias de es
 - **Criação ao vivo na conversa:** etapas, arquivos (com o código), testes, correções e a **prévia atualizando a cada etapa** (computador/celular). No fim: ZIP, segurança, "Ficou bom". Ajustes: é só continuar a conversa.
 - **Ferramentas da Nexus no projeto:** até 6 mídias por projeto (imagem, até 2 vídeos, narração) geradas pela fila de mídia, guiadas pelas fotos de referência.
 - **Estudos** (código, imagem, vídeo, 3D, lições) foram para **Inteligência → Biblioteca**. A aba "Criar projeto" saiu do menu.
+
+## V25 — Correções
+- Workflows do GitHub (projeto e segurança) avisam a Nexus quando falham no preparo, com o número da execução.
+- Chat: aviso quando a máquina do GitHub não começa em 6 minutos.
+- Time do Puter: "Conectar/Reconectar" sempre abre o login de novo (não reaproveita a conta temporária que o Puter cria sozinho) e avisa quando a conta conectada é temporária. Valores pequenos da cota com mais casas.

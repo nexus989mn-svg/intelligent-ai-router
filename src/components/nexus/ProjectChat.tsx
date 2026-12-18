@@ -117,6 +117,11 @@ export function ProjectLive({ jobId }: { jobId: string }) {
         </span>
       </div>
 
+      {running && !d.events.length && Date.now() - new Date(d.startedAt).getTime() > 6 * 60_000 && (
+        <p className="px-3 py-2 text-[11px] text-[var(--color-warning)]">
+          A máquina do GitHub ainda não começou. Se continuar assim, abra o GitHub → Actions → "Nexus Projeto" e me mande o print do erro.
+        </p>
+      )}
       {d.events.length > 0 && (
         <div className="px-3 py-2">
           {d.events.length > 12 && (

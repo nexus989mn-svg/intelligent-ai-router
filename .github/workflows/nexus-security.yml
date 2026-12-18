@@ -57,3 +57,12 @@ jobs:
           JOB_ID: ${{ inputs.job_id }}
           PG_DSN: postgresql://postgres:postgres@localhost:5432/postgres
         run: python tools/nexus-security/deep.py
+      - name: Avisar a Nexus se algo falhou antes do fim
+        if: failure()
+        env:
+          JOB_TOKEN: ${{ inputs.job_token }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: |
+          curl -s -X POST "https://intelligent-ai-router.lovable.app/api/public/film/job?id=$JOB_ID" \
+            -H "Authorization: Bearer $JOB_TOKEN" -H "Content-Type: application/json" \
+            -d "{\"stage\":\"falhou\",\"error\":\"A máquina do GitHub falhou no passo de preparo. Veja GitHub → Actions → ${{ github.workflow }} (execução ${{ github.run_id }}).\"}" || true
