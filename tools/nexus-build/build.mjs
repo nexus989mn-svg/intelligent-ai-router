@@ -458,42 +458,18 @@ window.addEventListener("securitypolicyviolation",function(e){add("Bloqueio de s
 window.addEventListener("load",function(){setTimeout(function(){var root=document.getElementById("root");if(root&&!root.children.length)add("A página carregou, mas o aplicativo não apareceu em #root. Verifique os módulos e os recursos do site.")},5000)});
 })();</script>`;
 
-/** Converte o entrypoint Vite em uma página autocontida. Recursos incompatíveis abortam a publicação, nunca geram uma prévia parcialmente quebrada. */
-export function inlinePreviewHtml(dir) {
+/** Mantém os bundles Vite como arquivos separados; módulos/chunks precisam ser carregados pela URL pública.
+ * Injeta apenas diagnóstico e armazenamento efêmero, sem reescrever JS/CSS.
+ */
+export function previewHtml(dir) {
   const file = path.join(dir, "index.html");
   let html = fs.readFileSync(file, "utf8");
-  if (!/<html[\s>]/i.test(html) || !/<body[\s>]/i.test(html)) throw new Error("index.html inválido");
-  // O bundle principal do Vite é inline; recusa chunks restantes em vez de publicar uma página que pode ficar branca.
-  const scripts = [...html.matchAll(/<script\b([^>]*)src=["']([^"']+)["'][^>]*>\s*<\/script>/gi)];
-  for (const m of scripts) {
-    const src = m[2];
-    if (/^(?:https?:)?\/\//i.test(src)) throw new Error("Prévia autocontida: script externo não permitido: " + src);
-    const rel = decodeURIComponent(src.split(/[?#]/)[0]).replace(/^\//, "");
-    const target = path.resolve(dir, rel);
-    if (!target.startsWith(path.resolve(dir) + path.sep) || !fs.existsSync(target)) throw new Error("Bundle da prévia ausente: " + src);
-    const js = fs.readFileSync(target, "utf8");
-    if (/(^|[;{}\n])\s*import\s*(?:["'{(])/m.test(js)) throw new Error("O bundle ainda depende de chunks JavaScript separados: " + src);
-    html = html.replace(m[0], '<script type="module">\n' + js.replace(/<\/script/gi, "<\\/script") + "\n</script>");
+  if (!/<html[\\s>]/i.test(html) || !/<head[\\s>]/i.test(html)) throw new Error("index.html inválido");
+  if (!html.includes("nexus-preview-error")) {
+    html = html.replace(/<head([^>]*)>/i, '<head$1><meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">'+PREVIEW_GUARD);
   }
-  const styles = [...html.matchAll(/<link\b(?=[^>]*rel=["']stylesheet["'])[^>]*href=["']([^"']+)["'][^>]*>/gi)];
-  for (const m of styles) {
-    const href=m[1];
-    if (/^(?:https?:)?\/\//i.test(href)) throw new Error("Prévia autocontida: folha externa não permitida: " + href);
-    const rel=decodeURIComponent(href.split(/[?#]/)[0]).replace(/^\//,"");
-    const target=path.resolve(dir,rel);
-    if (!target.startsWith(path.resolve(dir)+path.sep)||!fs.existsSync(target)) throw new Error("CSS da prévia ausente: "+href);
-    const css=fs.readFileSync(target,"utf8");
-    html=html.replace(m[0], '<style>\n'+css.replace(/<\/style/gi,"<\\/style")+"\n</style>");
-  }
-  if (/<script\b[^>]*\bsrc=|<link\b[^>]*\brel=["']stylesheet["'][^>]*\bhref=/i.test(html)) throw new Error("A prévia ainda referencia scripts ou CSS externos");
-  if (!html.includes("nexus-preview-error")) html=html.replace(/<head([^>]*)>/i, '<head$1><meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">'+PREVIEW_GUARD);
-  fs.writeFileSync(file,html);
-  return {html, bytes:Buffer.byteLength(html)};
-}
-
-/** Mantém o index e os bundles do Vite intactos. Só injeta o diagnóstico e desativa cache na página. */
-export function previewHtml(dir) {
-  return inlinePreviewHtml(dir);
+  fs.writeFileSync(file, html);
+  return { html, bytes: Buffer.byteLength(html) };
 }
 
 async function generateImages(job) {
