@@ -191,9 +191,10 @@ export const Route = createFileRoute("/api/public/film/job")({
         if (r.job.kind === "build" && b.op === "preview") {
           const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
           const m0 = fresh?.meta ?? r.job.meta;
+          const previewOk = (b as any).ok !== false;
           await r.db
             .from("mq_jobs")
-            .update({ meta: { ...m0, preview_ok: true, preview_files: Number((b as any).files) || 0, preview_version: (Number(m0.preview_version) || 0) + 1 } })
+            .update({ meta: { ...m0, preview_ok: previewOk, preview_files: previewOk ? Number((b as any).files) || 0 : 0, preview_version: (Number(m0.preview_version) || 0) + (previewOk ? 1 : 0) } })
             .eq("id", r.job.id);
           return json({ ok: true });
         }

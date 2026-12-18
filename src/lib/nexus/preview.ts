@@ -15,7 +15,11 @@ const TYPES: Record<string, string> = {
   ico: "image/x-icon",
   woff: "font/woff",
   woff2: "font/woff2",
+  woff: "font/woff",
   ttf: "font/ttf",
+  otf: "font/otf",
+  eot: "application/vnd.ms-fontobject",
+  wasm: "application/wasm",
   mp4: "video/mp4",
   webm: "video/webm",
   mp3: "audio/mpeg",
@@ -43,5 +47,5 @@ export const PREVIEW_HEADERS = {
   "Referrer-Policy": "no-referrer",
   // origem opaca: os módulos JS e as fontes do próprio site precisam de CORS liberado
   "Access-Control-Allow-Origin": "*",
-  "Cache-Control": "public, max-age=300",
+  "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
 };

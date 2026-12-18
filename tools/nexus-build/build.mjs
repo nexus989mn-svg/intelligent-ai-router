@@ -374,22 +374,39 @@ async function publishPreview(job, label) {
     if (!b.ok) return false;
     const dir = path.join(WORK, "dist-preview");
     previewHtml(dir);
+    const files = listFiles(dir);
+    if (!files.includes("index.html")) throw new Error("Vite não gerou dist-preview/index.html");
+    if (!files.length || files.length > 400) throw new Error(`Quantidade inválida de arquivos da prévia: ${files.length}`);
+    const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+    const refs = [...indexHtml.matchAll(/(?:src|href)=["']([^"']+)["']/g)].map((m) => m[1]).filter((u) => !/^https?:\/\//i.test(u) && /\.(?:m?js|css)(?:[?#]|$)/i.test(u));
+    for (const ref of refs) {
+      const clean = decodeURIComponent(ref.split(/[?#]/)[0]).replace(/^\//, "");
+      const asset = clean.split("/").slice(clean.split("/").indexOf("assets")).join("/");
+      if (!asset || !fs.existsSync(path.join(dir, asset))) throw new Error(`Arquivo referenciado não existe no build: ${ref}`);
+    }
     let total = 0;
     let sent = 0;
-    const files = listFiles(dir).slice(0, 400);
     const { createHash } = await import("node:crypto");
     for (const f of files) {
       const buf = fs.readFileSync(path.join(dir, f));
       total += buf.length;
-      if (total > 45 * 1024 * 1024) break;
+      if (total > 45 * 1024 * 1024) throw new Error("Prévia ultrapassou 45 MB; nenhum build parcial será marcado como pronto");
       const h = createHash("sha1").update(buf).digest("hex");
-      if (previewHashes.get(f) === h) continue;
+      const cacheKey = `${job.id}:${f}`;
+      if (previewHashes.get(cacheKey) === h) continue;
       await api("PUT", new Uint8Array(buf), `&part=site&path=${encodeURIComponent(f)}`, { "Content-Type": "application/octet-stream" });
-      previewHashes.set(f, h);
+      previewHashes.set(cacheKey, h);
       sent++;
     }
-    await api("POST", { op: "preview", files: files.length });
-    event("preview", `Prévia atualizada: ${label}`);
+    if (!files.includes("index.html")) throw new Error("index.html não foi incluído no upload");
+    await api("POST", { op: "preview", ok: true, files: files.length });
+    const check = await fetch(new URL(job.preview_base, `${NEXUS}/`), { headers: { "Cache-Control": "no-cache" } });
+    const checkType = check.headers.get("content-type") || "";
+    if (!check.ok || !checkType.includes("text/html")) {
+      await api("POST", { op: "preview", ok: false, files: 0 }).catch(() => {});
+      throw new Error(`Prévia não confirmou HTML após upload (${check.status}, ${checkType || "sem Content-Type"})`);
+    }
+    event("preview", `Prévia atualizada: ${label} (${files.length} arquivos, ${sent} enviados)`);
     fs.rmSync(dir, { recursive: true, force: true });
     return true;
   } catch (e) {
@@ -398,27 +415,24 @@ async function publishPreview(job, label) {
   }
 }
 
-/** Script que entra na prévia: o site roda isolado (sem localStorage) e, se der erro, mostra na tela em vez de ficar branco. */
+/** Diagnóstico da prévia. Não reescreve os bundles do Vite: módulos e chunks devem ser servidos como arquivos. */
 export const PREVIEW_GUARD = `<script>(function(){
-function mem(){var d={};return{getItem:function(k){return k in d?d[k]:null},setItem:function(k,v){d[k]=String(v)},removeItem:function(k){delete d[k]},clear:function(){d={}},key:function(i){return Object.keys(d)[i]||null},get length(){return Object.keys(d).length}}}
-["localStorage","sessionStorage"].forEach(function(n){try{window[n].getItem("x")}catch(e){try{Object.defineProperty(window,n,{value:mem(),configurable:true})}catch(_){}}});
-var errs=[];function show(){var b=document.getElementById("nexus-preview-error");if(!b){b=document.createElement("div");b.id="nexus-preview-error";b.style.cssText="position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483647;background:#2b0b0b;color:#ffd7d7;font:12px/1.4 monospace;padding:10px;border-radius:8px;border:1px solid #ff6b6b;max-height:40vh;overflow:auto;white-space:pre-wrap";(document.body||document.documentElement).appendChild(b)}b.textContent="Erro na prévia (copie e mande para a Nexus):\\n"+errs.join("\\n")}
-window.addEventListener("error",function(e){errs.push(String(e.message||e.error||"erro")+(e.filename?" @ "+e.filename.split("/").pop()+":"+e.lineno:""));show()});
-window.addEventListener("unhandledrejection",function(e){errs.push("Promise: "+String(e.reason&&e.reason.message||e.reason));show()});
-setTimeout(function(){var r=document.getElementById("root");if(r&&!r.children.length&&!errs.length){errs.push("A página não desenhou nada em 6 s (o app não montou).");show()}},6000);
+function memoryStorage(){var data={};return{getItem:function(k){return Object.prototype.hasOwnProperty.call(data,k)?data[k]:null},setItem:function(k,v){data[k]=String(v)},removeItem:function(k){delete data[k]},clear:function(){data={}},key:function(i){return Object.keys(data)[i]||null},get length(){return Object.keys(data).length}}}
+["localStorage","sessionStorage"].forEach(function(name){try{window[name].getItem("__nexus_test__")}catch(e){try{Object.defineProperty(window,name,{value:memoryStorage(),configurable:true})}catch(_){}}});
+var errs=[];function show(){var b=document.getElementById("nexus-preview-error");if(!b){b=document.createElement("div");b.id="nexus-preview-error";b.style.cssText="position:fixed;left:8px;right:8px;bottom:8px;z-index:2147483647;background:#2b0b0b;color:#ffd7d7;font:12px/1.4 monospace;padding:10px;border-radius:8px;border:1px solid #ff6b6b;max-height:40vh;overflow:auto;white-space:pre-wrap";(document.body||document.documentElement).appendChild(b)}b.textContent="Erro na prévia (copie e mande para a Nexus):\n"+errs.join("\n")}
+function add(s){errs.push(s);show()}
+window.addEventListener("error",function(e){add(String(e.message||e.error||"erro")+(e.filename?" @ "+e.filename.split("/").pop()+":"+e.lineno:""))});
+window.addEventListener("unhandledrejection",function(e){add("Promise: "+String(e.reason&&e.reason.message||e.reason))});
+window.addEventListener("load",function(){setTimeout(function(){var r=document.getElementById("root");if(r&&!r.children.length&&!errs.length)add("O HTML carregou, mas o React não inseriu conteúdo em #root. Verifique o entrypoint e os erros de módulo.")},6000)});
 })();</script>`;
 
-/** Mantém os assets do Vite como arquivos separados e só injeta o diagnóstico da prévia.
- * Os módulos usam a rota pública da própria prévia; ela já libera CORS para a origem opaca do iframe.
- * Não reescrever JS/CSS aqui: embutir bundles pode alterar o parsing e quebrar a aplicação em runtime.
- */
+/** Mantém o index e os bundles do Vite intactos. Só injeta o diagnóstico e desativa cache na página. */
 export function previewHtml(dir) {
   const file = path.join(dir, "index.html");
-  if (!fs.existsSync(file)) return;
+  if (!fs.existsSync(file)) throw new Error("index.html ausente no diretório da prévia");
   let html = fs.readFileSync(file, "utf8");
-  if (!html.includes('id="nexus-preview-guard"')) {
-    html = html.replace(/<head\b[^>]*>/i, (head) => `${head}<script id="nexus-preview-guard">${PREVIEW_GUARD.slice(8, -9)}</script>`);
-  }
+  if (!/<html[\s>]/i.test(html) || !/<body[\s>]/i.test(html)) throw new Error("index.html inválido: estrutura HTML incompleta");
+  if (!html.includes("nexus-preview-error")) html = html.replace(/<head([^>]*)>/i, `<head$1><meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">${PREVIEW_GUARD}`);
   fs.writeFileSync(file, html);
 }
 
