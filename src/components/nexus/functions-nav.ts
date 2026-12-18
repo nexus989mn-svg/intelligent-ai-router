@@ -7,6 +7,7 @@ import {
   BookOpenCheck,
   BrainCircuit,
   Bug,
+  Clapperboard,
   Code2,
   FileText,
   Image as ImageIcon,
@@ -43,8 +44,10 @@ export type SectionId =
   | "media_queue"
   | "voice_queue"
   | "mesh3d"
+  | "film_studio"
   | "agents"
   | "skills"
+  | "knowledge"
   | "security"
   | "ai_center"
   | "omniroute_panel"
@@ -96,6 +99,7 @@ export const FUNCTIONS: FunctionItem[] = [
     group: "Inteligência",
     hint: "Superpoderes da Nexus",
   },
+  { id: "knowledge", label: "Biblioteca", icon: BrainCircuit, group: "Inteligência", hint: "O que a Nexus estudou e aprendeu" },
   {
     id: "ai_center",
     label: "Modelos e especialidades",
@@ -190,6 +194,7 @@ export const FUNCTIONS: FunctionItem[] = [
   },
   { id: "voice_queue", label: "Voz", icon: Mic, group: "Criação", hint: "Narração e clone de voz" },
   { id: "mesh3d", label: "Gerador 3D", icon: Package, group: "Criação", hint: "Foto → modelo 3D" },
+  { id: "film_studio", label: "Filmes em código", icon: Clapperboard, group: "Criação", hint: "Estilo + tema → vídeo" },
   {
     id: "security",
     label: "Segurança",

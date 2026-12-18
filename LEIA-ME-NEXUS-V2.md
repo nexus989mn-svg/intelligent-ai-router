@@ -106,3 +106,28 @@ o OmniRoute desligado; pode rodar mais de uma vez).
 - **3D:** a fila aprende os limites do ZeroGPU grátis (últimas 24 h) e pula motor/conta que não cabe, sem gastar cota. Textura tenta Hunyuan 2.1 → 2.0 → TRELLIS.2. Sem GPU disponível, entra a **Textura pela foto** (projeção feita no aparelho; salva como modelo novo, o original fica).
 - **Mídia:** removidos Pollinations "turbo" (não existe mais) e Gemini 2.0 Image (saiu do ar).
 - **Security Lab:** especialidade Segurança com GLM grátis do OpenRouter (z-ai/glm-5.3:free, reserva ~z-ai/glm-latest:free).
+
+## V15 — Filmes em código (Lemo-Opuscar)
+
+Função **Criação → Filmes em código**: estilo + tema + duração → MP4 sem áudio. A IA da Nexus escreve o filme e uma máquina do GitHub Actions desenha quadro a quadro (`.github/workflows/nexus-film.yml` + `tools/nexus-film/agent.mjs`). Os pedidos ficam em `mq_jobs` com `kind = 'film'` (sem SQL novo).
+
+Configuração (uma vez):
+1. GitHub → Settings → Developer settings → Fine-grained tokens → novo token só para `intelligent-ai-router`, permissão **Actions: Read and write**. Cole na Nexus (Lovable → Secrets) como `GITHUB_FILM_TOKEN`.
+No GitHub não precisa configurar segredo: a cada filme a Nexus manda um token que só vale para aquele pedido.
+Opcionais na Nexus: `GITHUB_FILM_REPO` (padrão nexus989mn-svg/intelligent-ai-router) e `GITHUB_FILM_REF` (padrão main, depois master).
+
+Cada filme leva uns 10 a 20 minutos e gasta bastante token da IA. Os guias de estilo do Lemo-Opuscar são CC BY-NC 4.0.
+
+## V14 — Skills, Puter e provedores sem conta
+- Aba Skills: botão "Instalar skills" (19 skills da Nexus, incluindo Ponytail) e checagem de segurança ao salvar.
+- Chat → "+" → Claude no Puter: pedidos com skill vão primeiro para o Claude no Puter.
+- Provedores com `secret_name = 'KEYLESS'` funcionam sem chave (Kilo, LLM7, OVH).
+
+## V16 — A Nexus estuda
+- **Biblioteca** (Inteligência → Biblioteca): suba arquivos, PDFs, Word ou ZIP de projetos; "Estudar skills e conversas" coloca tudo que já existe. Busca por significado com o modelo de embeddings grátis da Cloudflare (bge-m3).
+- **Aprende com tudo**: toda resposta do chat vira exemplo; seguir a conversa +1, 👍 +2, refazer −1, 👎 −3. Pedidos parecidos recebem os exemplos aprovados. Nada com chave, senha ou cartão é guardado.
+- **Placar de modelos**: o modelo que mais acerta em cada tipo de tarefa (30 dias, mínimo 3 respostas) vai primeiro.
+- **Modo Turbo** (chat → "+"): planeja, faz em passos, outra IA confere, junta tudo; pedido curto = melhor de 3. Máximo 8 chamadas.
+- **Ponytail** entra sozinha em todo pedido de código.
+- SQL: `supabase/migrations/20261218030000_nexus_v16_estudo.sql` (colar no Lovable).
+- **Voz em português (OmniVoice pt-BR)**: em Voz → Clonar, o botão "Gerar em português" roda o modelo `edwixx/omnivoice-brpt-v15` (Apache-2.0) numa máquina do GitHub (`.github/workflows/nexus-voice.yml` + `tools/nexus-voice/clone.py`). Usa o mesmo `GITHUB_FILM_TOKEN` dos filmes. A primeira vez demora mais (baixa o modelo; depois fica em cache).

@@ -1,0 +1,48 @@
+# Filme em código (Lemo-Opuscar) pedido pela Nexus. A Nexus dispara este workflow com o id do pedido.
+# Não precisa de segredo no GitHub: a Nexus manda um token que só vale para aquele filme.
+name: Nexus Filme
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Pedido de filme da Nexus
+        required: true
+      job_token:
+        description: Token do pedido (só vale para este filme)
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: nexus-film
+  cancel-in-progress: false
+jobs:
+  filme:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Esconder o token nos logs
+        run: echo "::add-mask::${{ inputs.job_token }}"
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/nexus-film
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: ffmpeg 7
+        run: |
+          curl -fsSL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz -o "$RUNNER_TEMP/ff.tar.xz"
+          tar -xf "$RUNNER_TEMP/ff.tar.xz" -C "$RUNNER_TEMP"
+          sudo cp "$RUNNER_TEMP"/ffmpeg-*-amd64-static/ffmpeg "$RUNNER_TEMP"/ffmpeg-*-amd64-static/ffprobe /usr/local/bin/
+          ffmpeg -version | head -1
+      - name: Biblioteca Lemo-Opuscar
+        run: |
+          git clone --depth 1 https://github.com/lemomo-ai/lemo-opuscar "$RUNNER_TEMP/lemo"
+          cd "$RUNNER_TEMP/lemo"
+          npm ci --no-audit --no-fund
+          node node_modules/playwright-core/cli.js install --with-deps chromium-headless-shell
+      - name: Fazer o filme
+        env:
+          JOB_TOKEN: ${{ inputs.job_token }}
+          JOB_ID: ${{ inputs.job_id }}
+          LIB: ${{ runner.temp }}/lemo
+        run: node tools/nexus-film/agent.mjs

@@ -96,6 +96,12 @@ const VoicePanel = lazy(() =>
 const Mesh3DPanel = lazy(() =>
   import("@/components/nexus/Mesh3DPanel").then((m) => ({ default: m.Mesh3DPanel })),
 );
+const KnowledgePanel = lazy(() =>
+  import("@/components/nexus/KnowledgePanel").then((m) => ({ default: m.KnowledgePanel })),
+);
+const FilmPanel = lazy(() =>
+  import("@/components/nexus/FilmPanel").then((m) => ({ default: m.FilmPanel })),
+);
 const DesignStudioPanel = lazy(() =>
   import("@/components/nexus/DesignStudioPanel").then((m) => ({ default: m.DesignStudioPanel })),
 );
@@ -348,12 +354,14 @@ function AdminApp() {
             {section === "executor" && <ExecutorPanel />}
             {section === "missions" && <MissionsSection />}
             {section === "skills" && <SkillsPanel />}
+            {section === "knowledge" && <KnowledgePanel />}
             {section === "agents" && <AgentsPanel />}
             {section === "nexus_bolt" && <NexusBoltPanel />}
             {section === "smart_routing" && <SmartRoutingPanel />}
             {section === "media_queue" && <MediaQueuePanel />}
             {section === "voice_queue" && <VoicePanel />}
             {section === "mesh3d" && <Mesh3DPanel />}
+            {section === "film_studio" && <FilmPanel />}
             {section === "design_studio" && <DesignStudioPanel />}
             {section === "flows_guide" && <FlowsGuidePanel />}
             {section === "security" && <SecurityPanel />}

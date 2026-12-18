@@ -30,6 +30,8 @@ import {
   Search,
   Sparkles,
   SquarePen,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   X,
   Zap,
@@ -50,6 +52,7 @@ import {
   skillsList,
 } from "@/lib/nexus/chat.functions";
 import { askClaudeOnPuter, connectPuter, disconnectPuter, puterOn } from "@/lib/nexus/puter-client";
+import { chatFeedback } from "@/lib/nexus/knowledge.functions";
 import { agentsList } from "@/lib/nexus/agents.functions";
 import { publicGetStatus } from "@/lib/nexus/public.functions";
 import { useOmniAutoWake } from "./use-omni-autowake";
@@ -143,6 +146,24 @@ export function NexusChatPanel() {
   // Claude no Puter: usado primeiro quando o pedido ativa uma skill
   const [puter, setPuter] = useState(false);
   useEffect(() => setPuter(puterOn()), []);
+  // Modo Turbo: lembra a escolha neste aparelho
+  const [turbo, setTurbo] = useState(false);
+  useEffect(() => {
+    try {
+      setTurbo(localStorage.getItem("nexus-turbo") === "1");
+    } catch {
+      /* sem armazenamento */
+    }
+  }, []);
+  const toggleTurbo = () =>
+    setTurbo((v) => {
+      try {
+        localStorage.setItem("nexus-turbo", v ? "0" : "1");
+      } catch {
+        /* sem armazenamento */
+      }
+      return !v;
+    });
   const [sidebar, setSidebar] = useState(false);
   const [functionsOpen, setFunctionsOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -220,6 +241,7 @@ export function NexusChatPanel() {
           agentSlug: activeId ? undefined : agentSlug,
           regenerate: p.regenerate ?? false,
           puter,
+          turbo,
         },
       });
       if (!res?.puter) return res;
@@ -249,6 +271,7 @@ export function NexusChatPanel() {
             autoSkills: true,
             regenerate: true,
             puter: false,
+            turbo,
           },
         });
       }
@@ -680,16 +703,39 @@ export function NexusChatPanel() {
                     {puter ? "(ligado)" : "(conectar)"}
                   </span>
                 </button>
+                <button
+                  role="menuitem"
+                  title="Planeja, faz em passos, outra IA confere e junta tudo. Mais lento, resultado melhor."
+                  onClick={() => {
+                    setPlusOpen(false);
+                    toggleTurbo();
+                    toast.success(turbo ? "Modo Turbo desligado" : "Modo Turbo ligado");
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm hover:bg-white/[0.07]"
+                >
+                  <Zap className="size-4 text-primary" /> Modo Turbo{" "}
+                  <span className={turbo ? "text-[var(--color-cyan)]" : "text-muted-foreground"}>
+                    {turbo ? "(ligado)" : "(desligado)"}
+                  </span>
+                </button>
               </div>
             ) : null}
 
             <div className="rounded-[26px] border border-white/12 bg-[oklch(0.16_0.006_250/0.85)] p-2 shadow-[0_10px_40px_-10px_rgba(0,0,0,0.8)] backdrop-blur-xl focus-within:border-primary/45">
-              {attachments.length || tool !== "chat" || forcedSkills.length ? (
+              {attachments.length || tool !== "chat" || forcedSkills.length || turbo ? (
                 <div className="flex flex-wrap gap-1.5 px-2 pb-1.5 pt-1">
                   {tool !== "chat" && currentTool ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-2.5 py-1 text-xs text-primary">
                       <currentTool.icon className="size-3.5" /> {currentTool.label}
                       <button onClick={() => setTool("chat")} aria-label="Remover ferramenta">
+                        <X className="size-3" />
+                      </button>
+                    </span>
+                  ) : null}
+                  {turbo ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-2.5 py-1 text-xs text-primary">
+                      <Zap className="size-3.5" /> Turbo
+                      <button onClick={toggleTurbo} aria-label="Desligar Modo Turbo">
                         <X className="size-3" />
                       </button>
                     </span>
@@ -979,6 +1025,16 @@ function MessageView({
   onRegenerate?: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const feedback = useServerFn(chatFeedback);
+  const [vote, setVote] = useState<"up" | "down" | null>((m as any).meta?.vote ?? null);
+  const sendVote = async (v: "up" | "down") => {
+    setVote(v);
+    try {
+      await feedback({ data: { messageId: Number(m.id), vote: v } });
+    } catch {
+      setVote(null);
+    }
+  };
   if (m.role === "user") {
     return (
       <div className="flex justify-end">
@@ -1105,6 +1161,26 @@ function MessageView({
               {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
             </button>
           ) : null}
+          {typeof m.id === "number" && meta.ok ? (
+            <>
+              <button
+                onClick={() => sendVote("up")}
+                className={`inline-flex items-center rounded-md px-1.5 py-1 hover:bg-white/[0.07] ${vote === "up" ? "text-[var(--color-cyan)]" : "hover:text-foreground"}`}
+                aria-label="Gostei: a Nexus aprende com esta resposta"
+                aria-pressed={vote === "up"}
+              >
+                <ThumbsUp className="size-3.5" />
+              </button>
+              <button
+                onClick={() => sendVote("down")}
+                className={`inline-flex items-center rounded-md px-1.5 py-1 hover:bg-white/[0.07] ${vote === "down" ? "text-destructive" : "hover:text-foreground"}`}
+                aria-label="Não gostei"
+                aria-pressed={vote === "down"}
+              >
+                <ThumbsDown className="size-3.5" />
+              </button>
+            </>
+          ) : null}
           {canRegenerate ? (
             <button
               onClick={onRegenerate}
@@ -1118,6 +1194,16 @@ function MessageView({
             <span className="ml-1 font-mono">
               {meta.providerName ?? meta.provider}
               {meta.latencyMs ? ` · ${(meta.latencyMs / 1000).toFixed(1)}s` : ""}
+            </span>
+          ) : null}
+          {meta.turbo ? (
+            <span className="rounded-full border border-primary/40 px-1.5 text-primary" title={(meta.turbo.steps ?? []).join(" → ")}>
+              Turbo · {meta.turbo.calls} chamadas
+            </span>
+          ) : null}
+          {meta.learned ? (
+            <span className="rounded-full border border-white/15 px-1.5" title="Usou a biblioteca e exemplos que você aprovou">
+              estudou {meta.learned}
             </span>
           ) : null}
           {(meta.skills ?? []).map((s: any) => (

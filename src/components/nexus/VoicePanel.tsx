@@ -2,6 +2,7 @@
 // Aba separada, aditiva: usa a fila de voz (circular) e provedores já cadastrados.
 import { useRef, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
+import { VoiceGhBox } from "./VoiceGhBox";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
@@ -416,6 +417,9 @@ export function VoicePanel() {
               )}
               {speak.isPending ? "Gerando..." : "Gerar áudio"}
             </button>
+            {(tab === "clone" || (tab === "tts" && Boolean(voiceId))) && voiceId ? (
+              <VoiceGhBox voiceId={voiceId} text={text} />
+            ) : null}
           </Card>
 
           {result && (

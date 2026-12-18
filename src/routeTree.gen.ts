@@ -17,6 +17,7 @@ import { Route as AuthenticatedNexusRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as ApiExecutorSplatRouteImport } from './routes/api/executor/$'
 import { Route as ApiPublicExecutorSplatRouteImport } from './routes/api/public/executor/$'
+import { Route as ApiPublicFilmJobRouteImport } from './routes/api/public/film/job'
 import { Route as ApiPublicOmnirouteBackupRouteImport } from './routes/api/public/omniroute/backup'
 import { Route as ApiPublicSecurityRunnerRouteImport } from './routes/api/public/security/runner'
 import { Route as ApiPublicV1MessagesRouteImport } from './routes/api/public/v1/messages'
@@ -73,6 +74,11 @@ const ApiExecutorSplatRoute = ApiExecutorSplatRouteImport.update({
 const ApiPublicExecutorSplatRoute = ApiPublicExecutorSplatRouteImport.update({
   id: '/api/public/executor/$',
   path: '/api/public/executor/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicFilmJobRoute = ApiPublicFilmJobRouteImport.update({
+  id: '/api/public/film/job',
+  path: '/api/public/film/job',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicOmnirouteBackupRoute =
@@ -184,6 +190,7 @@ export interface FileRoutesByFullPath {
   '/api/executor/$': typeof ApiExecutorSplatRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
+  '/api/public/film/job': typeof ApiPublicFilmJobRoute
   '/api/public/omniroute/backup': typeof ApiPublicOmnirouteBackupRoute
   '/api/public/security/runner': typeof ApiPublicSecurityRunnerRoute
   '/api/public/v1/messages': typeof ApiPublicV1MessagesRoute
@@ -210,6 +217,7 @@ export interface FileRoutesByTo {
   '/api/executor/$': typeof ApiExecutorSplatRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
+  '/api/public/film/job': typeof ApiPublicFilmJobRoute
   '/api/public/omniroute/backup': typeof ApiPublicOmnirouteBackupRoute
   '/api/public/security/runner': typeof ApiPublicSecurityRunnerRoute
   '/api/public/v1/messages': typeof ApiPublicV1MessagesRoute
@@ -239,6 +247,7 @@ export interface FileRoutesById {
   '/api/executor/$': typeof ApiExecutorSplatRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
+  '/api/public/film/job': typeof ApiPublicFilmJobRoute
   '/api/public/omniroute/backup': typeof ApiPublicOmnirouteBackupRoute
   '/api/public/security/runner': typeof ApiPublicSecurityRunnerRoute
   '/api/public/v1/messages': typeof ApiPublicV1MessagesRoute
@@ -268,6 +277,7 @@ export interface FileRouteTypes {
     | '/api/executor/$'
     | '/admin/'
     | '/api/public/executor/$'
+    | '/api/public/film/job'
     | '/api/public/omniroute/backup'
     | '/api/public/security/runner'
     | '/api/public/v1/messages'
@@ -294,6 +304,7 @@ export interface FileRouteTypes {
     | '/api/executor/$'
     | '/admin'
     | '/api/public/executor/$'
+    | '/api/public/film/job'
     | '/api/public/omniroute/backup'
     | '/api/public/security/runner'
     | '/api/public/v1/messages'
@@ -322,6 +333,7 @@ export interface FileRouteTypes {
     | '/api/executor/$'
     | '/_authenticated/admin/'
     | '/api/public/executor/$'
+    | '/api/public/film/job'
     | '/api/public/omniroute/backup'
     | '/api/public/security/runner'
     | '/api/public/v1/messages'
@@ -348,6 +360,7 @@ export interface RootRouteChildren {
   AuthRoute: typeof AuthRoute
   ApiExecutorSplatRoute: typeof ApiExecutorSplatRoute
   ApiPublicExecutorSplatRoute: typeof ApiPublicExecutorSplatRoute
+  ApiPublicFilmJobRoute: typeof ApiPublicFilmJobRoute
   ApiPublicOmnirouteBackupRoute: typeof ApiPublicOmnirouteBackupRoute
   ApiPublicSecurityRunnerRoute: typeof ApiPublicSecurityRunnerRoute
   ApiPublicV1MessagesRoute: typeof ApiPublicV1MessagesRoute
@@ -424,6 +437,13 @@ declare module '@tanstack/react-router' {
       path: '/api/public/executor/$'
       fullPath: '/api/public/executor/$'
       preLoaderRoute: typeof ApiPublicExecutorSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/film/job': {
+      id: '/api/public/film/job'
+      path: '/api/public/film/job'
+      fullPath: '/api/public/film/job'
+      preLoaderRoute: typeof ApiPublicFilmJobRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/omniroute/backup': {
@@ -588,6 +608,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthRoute: AuthRoute,
   ApiExecutorSplatRoute: ApiExecutorSplatRoute,
   ApiPublicExecutorSplatRoute: ApiPublicExecutorSplatRoute,
+  ApiPublicFilmJobRoute: ApiPublicFilmJobRoute,
   ApiPublicOmnirouteBackupRoute: ApiPublicOmnirouteBackupRoute,
   ApiPublicSecurityRunnerRoute: ApiPublicSecurityRunnerRoute,
   ApiPublicV1MessagesRoute: ApiPublicV1MessagesRoute,

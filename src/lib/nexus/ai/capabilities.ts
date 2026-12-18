@@ -185,6 +185,8 @@ export function modelsEndpoint(
  * DeepInfra, Fireworks e Novita ficam de fora: só dão crédito inicial e depois cobram.
  */
 export const FREE_TIER_PROVIDERS = new Set([
+  // Puter: usa o crédito da conta Puter do dono (ele escolheu colocar), fica no fim da fila
+  "puter",
   // acesso anônimo, sem conta (catálogo do FreeLLMAPI)
   "llm7",
   "ovh",

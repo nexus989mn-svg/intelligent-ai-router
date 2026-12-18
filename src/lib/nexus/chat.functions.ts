@@ -133,6 +133,10 @@ const SendInput = z.object({
   regenerate: z.boolean().default(false),
   /** o navegador tem o Puter conectado: pedidos com skill vão primeiro para o Claude no Puter */
   puter: z.boolean().default(false),
+  /** Modo Turbo: planeja, faz em passos, confere e junta (mais chamadas, resultado melhor) */
+  turbo: z.boolean().default(false),
+  /** usar a biblioteca (RAG) nesta conversa */
+  library: z.boolean().default(true),
 });
 
 function titleFrom(text: string) {
@@ -211,6 +215,16 @@ export const chatSend = createServerFn({ method: "POST" })
         .limit(1)
         .maybeSingle();
       if (!lastUser) throw new Error("Nada para regenerar");
+      {
+        // a resposta refeita conta como ruim no aprendizado
+        const { data: gone } = await db
+          .from("nexus_messages")
+          .select("id")
+          .eq("conversation_id", conversationId)
+          .gt("id", lastUser.id);
+        const { penalize } = await import("./study.server");
+        await penalize(db, (gone ?? []).map((m: any) => Number(m.id)));
+      }
       await db
         .from("nexus_messages")
         .delete()
@@ -230,6 +244,11 @@ export const chatSend = createServerFn({ method: "POST" })
       preview:
         a.kind === "image" ? (a.data.length < 900_000 ? a.data : null) : a.data.slice(0, 400),
     }));
+    if (!skipUserInsert && data.conversationId) {
+      // seguiu a conversa sem refazer: as respostas anteriores foram aceitas
+      const { acceptPrevious } = await import("./study.server");
+      await acceptPrevious(db, conversationId);
+    }
     if (!skipUserInsert)
       await db.from("nexus_messages").insert({
         conversation_id: conversationId,
@@ -411,6 +430,11 @@ export const chatSend = createServerFn({ method: "POST" })
     ];
     const skillSpecialty = bindings.find((b) => b.specialty)?.specialty ?? null;
 
+    // ---------- o que a Nexus estudou: biblioteca + exemplos aprovados ----------
+    const { recall, learnFromAnswer, bestModel } = await import("./study.server");
+    const mem = await recall(db, userText, { library: data.library });
+    if (mem.text) system += `\n\n${mem.text}`;
+
     // ---------- navegação ----------
     let sources: { title: string; url: string }[] = [];
     const { needsWeb, extractUrls, buildWebContext } = await import("./web/web");
@@ -471,15 +495,37 @@ export const chatSend = createServerFn({ method: "POST" })
         hasImage: imageAttachments.length > 0,
         tool,
       });
-    let result = await runGateway(
-      db,
-      {
-        messages: [{ role: "system", content: system }, ...past, current],
-        temperature: 0.6,
-        max_tokens: 4096,
-      },
-      { specialty, targets: fixedTargets },
-    );
+    // Pedido de código: a skill de economia (Ponytail) entra sempre.
+    if (specialty === "code" && !skills.some((sk) => sk.slug === "ponytail")) {
+      const pony = (await loadSkills(db)).find((sk) => sk.slug === "ponytail" && sk.enabled);
+      if (pony) {
+        skills = [...skills, pony];
+        system += `\n\n### Skill: ${pony.name}\n${pony.instructions.slice(0, 4000)}`;
+      }
+    }
+    // Pedido com skill: o Claude do Puter (servidor, PUTER_API_KEY) vem primeiro; se falhar, segue a fila.
+    const skillTargets = skills.some((sk) => sk.slug !== "ponytail")
+      ? [{ provider_slug: "puter", model_id: process.env.PUTER_SKILL_MODEL?.trim() || "claude-sonnet-5" }]
+      : [];
+    // Placar: o modelo que mais acertou neste tipo de tarefa vem antes do resto da fila.
+    const learned = fixedTargets.length ? null : await bestModel(db, String(specialty ?? "chat"));
+    const targets = [...fixedTargets, ...skillTargets, ...(learned ? [learned] : [])];
+    let turboInfo: { calls: number; steps: string[] } | null = null;
+    let result: any;
+    if (data.turbo && !imageAttachments.length) {
+      const { runTurbo } = await import("./turbo.server");
+      result = await runTurbo(db, { system, past, current, userText, specialty, targets });
+      if (result.ok) turboInfo = result.turbo;
+    } else
+      result = await runGateway(
+        db,
+        {
+          messages: [{ role: "system", content: system }, ...past, current],
+          temperature: 0.6,
+          max_tokens: 4096,
+        },
+        { specialty, targets },
+      );
     // Imagem recusada por todos (provedores só de texto): tenta de novo descrevendo o anexo.
     if (!result.ok && imageAttachments.length) {
       result = await runGateway(db, {
@@ -511,6 +557,9 @@ export const chatSend = createServerFn({ method: "POST" })
           skills: skills.map((s) => ({ slug: s.slug, name: s.name })),
           sources,
           agent: agentSpec ? { slug: agentSpec.slug, name: agentSpec.name } : null,
+          specialty,
+          turbo: turboInfo,
+          learned: mem.used || 0,
         }
       : { tool: "chat", ok: false, error: result.error, tried: result.tried };
     const { data: msg } = await db
@@ -522,11 +571,24 @@ export const chatSend = createServerFn({ method: "POST" })
       .from("nexus_conversations")
       .update({ updated_at: new Date().toISOString() })
       .eq("id", conversationId);
-    if (result.ok)
+    if (result.ok) {
       await markSkillsUsed(
         db,
         skills.map((s) => s.slug),
       );
+      // toda resposta vira um exemplo; o uso (seguir, refazer, 👍/👎) dá a nota
+      if (msg?.id)
+        await learnFromAnswer(db, {
+          conversationId,
+          messageId: Number(msg.id),
+          task: String(specialty ?? "chat"),
+          prompt: userText,
+          answer: content,
+          provider: result.provider_slug,
+          model: result.model,
+          emb: mem.emb,
+        });
+    }
     return { conversationId, message: msg };
   });
 
@@ -582,6 +644,25 @@ export const chatSavePuter = createServerFn({ method: "POST" })
       db,
       data.skills.map((s) => s.slug),
     );
+    // aprende com a resposta do Claude também
+    const { data: lastUser } = await db
+      .from("nexus_messages")
+      .select("content")
+      .eq("conversation_id", data.conversationId)
+      .eq("role", "user")
+      .order("id", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const { learnFromAnswer } = await import("./study.server");
+    await learnFromAnswer(db, {
+      conversationId: data.conversationId,
+      messageId: Number(msg.id),
+      task: "chat",
+      prompt: String(lastUser?.content ?? ""),
+      answer: data.content,
+      provider: "puter",
+      model: data.model,
+    });
     return { conversationId: data.conversationId, message: msg };
   });
 
@@ -654,6 +735,19 @@ export const skillsSave = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     const { invalidateSkillsCache } = await import("./skills.server");
     invalidateSkillsCache();
+    // a skill nova/editada entra na biblioteca (se o V16 estiver ativo)
+    try {
+      const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+      const { indexDoc } = await import("./study.server");
+      await indexDoc(supabaseAdmin as any, {
+        source: "skill",
+        ref: data.slug,
+        title: `Skill: ${data.name}`,
+        text: `${data.description}\n\n${data.instructions}`,
+      });
+    } catch {
+      /* biblioteca é aditiva */
+    }
     return { ok: true };
   });
 

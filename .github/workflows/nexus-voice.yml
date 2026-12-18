@@ -1,0 +1,47 @@
+# Clonagem de voz em português (OmniVoice pt-BR) pedida pela Nexus. Sem GPU e sem segredo no GitHub:
+# a Nexus manda um token que só vale para aquele pedido.
+name: Nexus Voz
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Pedido de voz da Nexus
+        required: true
+      job_token:
+        description: Token do pedido (só vale para este áudio)
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: nexus-voice
+  cancel-in-progress: false
+jobs:
+  voz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Esconder o token nos logs
+        run: echo "::add-mask::${{ inputs.job_token }}"
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/nexus-voice
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Guardar modelos entre execuções
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface
+          key: nexus-voice-v1
+      - name: Instalar
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q --index-url https://download.pytorch.org/whl/cpu torch torchaudio
+          pip install -q omnivoice soundfile numpy
+      - name: Clonar a voz
+        env:
+          JOB_TOKEN: ${{ inputs.job_token }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: python tools/nexus-voice/clone.py
