@@ -464,10 +464,39 @@ window.addEventListener("load",function(){setTimeout(function(){var root=documen
 export function previewHtml(dir) {
   const file = path.join(dir, "index.html");
   let html = fs.readFileSync(file, "utf8");
-  if (!/<html[\\s>]/i.test(html) || !/<head[\\s>]/i.test(html)) throw new Error("index.html inválido");
-  if (!html.includes("nexus-preview-error")) {
-    html = html.replace(/<head([^>]*)>/i, '<head$1><meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">'+PREVIEW_GUARD);
-  }
+  if (!/<html[\s>]/i.test(html) || !/<head[\s>]/i.test(html)) throw new Error("index.html inválido");
+  if (html.includes("nexus-preview-error")) return { html, bytes: Buffer.byteLength(html) };
+  const local = (href) => {
+    const rel = decodeURIComponent(href.replace(/^https?:\/\/[^/]+/, "")).split(/[?#]/)[0];
+    const parts = rel.split("/").filter(Boolean);
+    const i = parts.indexOf("assets");
+    const f = i >= 0 ? path.join(dir, ...parts.slice(i)) : null;
+    return f && fs.existsSync(f) ? f : null;
+  };
+  html = html.replace(/<link\b[^>]*rel=["']stylesheet["'][^>]*>/gi, (m) => {
+    const href = /href=["']([^"']+)["']/i.exec(m)?.[1];
+    const f = href && local(href);
+    return f ? `<style>${fs.readFileSync(f, "utf8").replace(/<\/style/gi, "<\\/style")}</style>` : m;
+  });
+  const assetsDir = path.join(dir, "assets");
+  const jsCount = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir).filter((n) => /\.m?js$/i.test(n)).length : 0;
+  const mods = [];
+  html = html.replace(/<script\b[^>]*type=["']module["'][^>]*><\/script>/gi, (m) => {
+    const src = /src=["']([^"']+)["']/i.exec(m)?.[1];
+    const f = src && jsCount === 1 && local(src);
+    if (!f) {
+      mods.push(m);
+      return "";
+    }
+    const b64 = fs.readFileSync(f).toString("base64");
+    mods.push(
+      `<script type="module">const b=atob("${b64}"),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);await import(URL.createObjectURL(new Blob([u],{type:"text/javascript"})));</script>`,
+    );
+    return "";
+  });
+  // o módulo roda depois do <div id="root">
+  html = html.replace(/<\/body>/i, `${mods.join("\n")}</body>`);
+  html = html.replace(/<head([^>]*)>/i, '<head$1><meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">' + PREVIEW_GUARD);
   fs.writeFileSync(file, html);
   return { html, bytes: Buffer.byteLength(html) };
 }

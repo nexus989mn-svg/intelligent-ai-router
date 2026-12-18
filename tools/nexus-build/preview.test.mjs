@@ -5,31 +5,51 @@ import os from 'node:os';
 import path from 'node:path';
 import { previewHtml } from './build.mjs';
 
-test('previewHtml preserves Vite JS/CSS asset references and injects diagnostics', () => {
+function site(js) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-preview-'));
+  fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'assets', 'app.js'), js);
+  fs.writeFileSync(path.join(dir, 'assets', 'app.css'), '#root{color:red}</style>');
+  fs.writeFileSync(path.join(dir, 'index.html'), '<!doctype html><html><head><link rel="stylesheet" crossorigin href="/api/public/preview/id/key/assets/app.css"><script type="module" crossorigin src="/api/public/preview/id/key/assets/app.js"></script></head><body><div id="root"></div></body></html>');
+  return dir;
+}
+
+test('prévia em página única: CSS embutido, JS em base64 (nenhum trecho do código vira HTML)', () => {
+  const js = 'console.log("<!--<script>x</script>-->");document.getElementById("root").textContent="OK";';
+  const dir = site(js);
   try {
-    fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'assets', 'app.js'), 'document.getElementById("root").textContent="OK";');
-    fs.writeFileSync(path.join(dir, 'assets', 'app.css'), '#root{color:red}');
-    const original = '<!doctype html><html><head><link rel="stylesheet" crossorigin href="/api/public/preview/id/key/assets/app.css"><script type="module" crossorigin src="/api/public/preview/id/key/assets/app.js"></script></head><body><div id="root"></div></body></html>';
-    fs.writeFileSync(path.join(dir, 'index.html'), original);
     previewHtml(dir);
-    const result = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
-    assert.match(result, /href="\/api\/public\/preview\/id\/key\/assets\/app\.css"/);
-    assert.match(result, /src="\/api\/public\/preview\/id\/key\/assets\/app\.js"/);
-    assert.match(result, /nexus-preview-error/);
-    assert.match(result, /memoryStorage/);
-    assert.equal(fs.readFileSync(path.join(dir, 'assets', 'app.js'), 'utf8'), 'document.getElementById("root").textContent="OK";');
+    const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.doesNotMatch(html, /assets\/app\.(css|js)/);
+    assert.doesNotMatch(html, /<!--<script>/);
+    assert.match(html, /<style>#root\{color:red\}<\\\/style><\/style>/);
+    assert.ok(html.includes(Buffer.from(js).toString('base64')));
+    assert.ok(html.indexOf('<div id="root">') < html.indexOf('<script type="module">'));
+    assert.match(html, /nexus-preview-error/);
+    previewHtml(dir); // rodar de novo não duplica
+    assert.equal(fs.readFileSync(path.join(dir, 'index.html'), 'utf8'), html);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
-test('previewHtml rejects missing or malformed index.html', () => {
+test('com mais de um arquivo JS mantém os arquivos separados', () => {
+  const dir = site('import("./chunk.js")');
+  try {
+    fs.writeFileSync(path.join(dir, 'assets', 'chunk.js'), 'export default 1');
+    previewHtml(dir);
+    const html = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+    assert.match(html, /src="\/api\/public\/preview\/id\/key\/assets\/app\.js"/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('index.html quebrado é recusado', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-preview-invalid-'));
   try {
     fs.writeFileSync(path.join(dir, 'index.html'), '<div>broken</div>');
-    assert.throws(() => previewHtml(dir), /estrutura HTML incompleta/);
+    assert.throws(() => previewHtml(dir), /index\.html inválido/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
