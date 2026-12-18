@@ -542,6 +542,8 @@ export function References() {
 function PreviewFrame({ url, name }: { url: string; name: string }) {
   const [device, setDevice] = useState<"desktop" | "celular">("desktop");
   const [open, setOpen] = useState(true);
+  // URLs relativas precisam apontar para o app publicado, não para o host id-preview do editor Lovable.
+  const previewUrl = new URL(url, "https://intelligent-ai-router.lovable.app").toString();
   return (
     <div className="mt-2 rounded-lg border border-white/10 bg-black/30 p-2">
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -557,14 +559,14 @@ function PreviewFrame({ url, name }: { url: string; name: string }) {
             ))}
           </>
         )}
-        <a href={url} target="_blank" rel="noopener noreferrer" className="ml-auto text-primary">
+        <a href={previewUrl} target="_blank" rel="noopener noreferrer" className="ml-auto text-primary">
           Abrir em nova aba
         </a>
       </div>
       {open && (
         <div className="mt-2 flex justify-center overflow-hidden rounded-md bg-white">
           <iframe
-            src={url}
+            src={previewUrl}
             title={`Prévia de ${name}`}
             sandbox="allow-scripts allow-forms allow-popups allow-modals"
             loading="lazy"
