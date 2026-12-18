@@ -55,7 +55,10 @@ export function previewFile(rest: string) {
 
 /** A prévia roda isolada: o código gerado não enxerga a sessão da Nexus (CSP sandbox = origem opaca). */
 export const PREVIEW_HEADERS = {
-  "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-popups allow-modals; frame-ancestors 'self'",
+  // O isolamento é aplicado no atributo sandbox do iframe. Repetir CSP sandbox aqui
+  // cria uma segunda camada cumulativa sem benefício e pode quebrar a renderização.
+  // Mantemos proteções de framing, objetos e URL base no documento servido.
+  "Content-Security-Policy": "frame-ancestors 'self'; object-src 'none'; base-uri 'self'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   // origem opaca: os módulos JS e as fontes do próprio site precisam de CORS liberado
