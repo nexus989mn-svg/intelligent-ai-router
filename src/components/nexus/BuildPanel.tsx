@@ -567,7 +567,7 @@ function PreviewFrame({ url, name }: { url: string; name: string }) {
             src={url}
             title={`Prévia de ${name}`}
             sandbox="allow-scripts allow-forms allow-popups allow-modals"
-            loading="lazy"
+            loading="eager"
             className="block border-0"
             style={device === "desktop" ? { width: "100%", height: 560 } : { width: 390, maxWidth: "100%", height: 720 }}
           />
