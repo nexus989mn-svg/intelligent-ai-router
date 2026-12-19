@@ -353,7 +353,7 @@ function BuildCard({ r, onChange }: { r: any; onChange: () => void }) {
       {done && (
         <>
           <p className={`mt-2 ${r.buildOk ? "text-[oklch(0.8_0.16_150)]" : "text-[var(--color-warning)]"}`}>
-            {r.buildOk ? "Passou nas verificações." : "Há verificações pendentes: consulte o diagnóstico no ZIP ou peça ajuste."}
+            {r.buildOk ? "Compilou e passou nos testes." : "Entregue, mas ainda não compila: veja LEIA-ME-ERRO-DE-BUILD.md no ZIP ou peça ajuste."}
           </p>
           {r.audit && (
             <p className="mt-1 text-muted-foreground">
