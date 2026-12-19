@@ -81,6 +81,7 @@ export interface GatewayOptions {
   specialty?: SpecialtyId | null;
   /** modelos fixos (agente ou skill), tentados antes da especialidade */
   targets?: RouteTarget[];
+  strictTargets?: boolean;
 }
 
 // Despertador do OmniRoute no servidor: quando chega um pedido e o OmniRoute está ligado,
@@ -107,7 +108,8 @@ export async function runGateway(
 
   if (error) return { ok: false, error: error.message, attempts: 0, tried: [] };
   autoWakeOmni(allProviders);
-  const providers = (allProviders ?? []).filter((p: DbProvider) => isRetryable(p));
+  const allowedSlugs = new Set((opts.targets ?? []).map((t) => t.provider_slug));
+  const providers = (allProviders ?? []).filter((p: DbProvider) => isRetryable(p) && (!opts.strictTargets || allowedSlugs.has(p.slug)));
   if (providers.length === 0)
     return { ok: false, error: "No active providers configured", attempts: 0, tried: [] };
 
@@ -169,10 +171,8 @@ export async function runGateway(
   if ((opts.specialty || opts.targets?.length) && isAutoModel(requestedModel)) {
     try {
       const { specialtyTargets, orderBySpecialty } = await import("./ai/routes.server");
-      const r = orderBySpecialty(ordered, [
-        ...(opts.targets ?? []),
-        ...(await specialtyTargets(admin, opts.specialty)),
-      ]);
+      const specialty = opts.strictTargets ? [] : await specialtyTargets(admin, opts.specialty);
+      const r = orderBySpecialty(ordered, [...(opts.targets ?? []), ...specialty]);
       ordered = r.ordered;
       routeModels = r.models;
     } catch {
