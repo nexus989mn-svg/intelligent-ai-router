@@ -366,7 +366,7 @@ function BuildCard({ r, onChange }: { r: any; onChange: () => void }) {
               Trava contra cópia: {r.copy.ratio}% das linhas iguais às referências{r.copy.ratio <= 12 ? " (ok)" : ""}
             </p>
           )}
-          {r.preview && <PreviewFrame url={r.preview} name={r.name} />}
+          {r.preview && <PreviewFrame url={r.preview} name={r.name} version={r.previewVersion} />}
           {!r.preview && (r.shots.desktop || r.shots.celular) && (
             <div className="mt-2 grid grid-cols-[3fr_1fr] gap-2">
               {r.shots.desktop && (
@@ -539,7 +539,7 @@ export function References() {
 }
 
 /** Prévia ao vivo do site criado, como no chat: computador ou celular, e abrir em nova aba. */
-function PreviewFrame({ url, name }: { url: string; name: string }) {
+function PreviewFrame({ url, name, version }: { url: string; name: string; version: number }) {
   const [device, setDevice] = useState<"desktop" | "celular">("desktop");
   const [open, setOpen] = useState(true);
   return (
@@ -564,7 +564,8 @@ function PreviewFrame({ url, name }: { url: string; name: string }) {
       {open && (
         <div className="mt-2 flex justify-center overflow-hidden rounded-md bg-white">
           <iframe
-            src={url}
+            key={url + ':' + version}
+            src={url + '?v=' + version}
             title={`Prévia de ${name}`}
             sandbox="allow-scripts allow-forms allow-popups allow-modals"
             loading="eager"
