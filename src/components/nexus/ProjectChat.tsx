@@ -75,7 +75,7 @@ const ICON: Record<string, typeof Hammer> = {
   info: CircleAlert,
 };
 
-export function ProjectLive({ jobId, conversationId, onMessage, previewActive = true, onPreviewActivate }: { jobId: string; conversationId?: string | null; onMessage?: (msg: any) => void; previewActive?: boolean; onPreviewActivate?: (id: string) => void }) {
+export function ProjectLive({ jobId, conversationId, onMessage }: { jobId: string; conversationId?: string | null; onMessage?: (msg: any) => void }) {
   const fn = useServerFn(projectStatus);
   const retryFn = useServerFn(projectRetry);
   const retry = useMutation({
@@ -131,7 +131,7 @@ export function ProjectLive({ jobId, conversationId, onMessage, previewActive = 
         {running ? <Loader2 className="size-3.5 animate-spin text-primary" /> : d.status === "failed" ? <CircleAlert className="size-3.5 text-destructive" /> : <Check className="size-3.5 text-[oklch(0.8_0.16_150)]" />}
         <b className="truncate">{d.name}</b>
         <span className="text-muted-foreground">
-          {running ? d.stage ?? "na fila" : d.status === "failed" ? d.stage ?? "falhou" : d.buildOk ? "pronto" : "verificações pendentes"} · {Math.floor(secs / 60)}min {secs % 60}s
+          {running ? d.stage ?? "na fila" : d.status === "failed" ? "falhou" : d.buildOk ? "pronto" : "entregue com erro de build"} · {Math.floor(secs / 60)}min {secs % 60}s
         </span>
       </div>
 
@@ -184,11 +184,10 @@ export function ProjectLive({ jobId, conversationId, onMessage, previewActive = 
         </div>
       )}
 
-      {d.preview && previewActive ? (
+      {d.preview ? (
         <div className="border-t border-white/[0.07] p-2">
           <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
             <span className="text-muted-foreground">{running ? "Prévia ao vivo" : "Prévia"}</span>
-            {onPreviewActivate && <button onClick={() => onPreviewActivate("")} className="rounded px-2 py-0.5 text-muted-foreground">Pausar prévia</button>}
             <button onClick={() => setDevice("desktop")} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${device === "desktop" ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}>
               <Monitor className="size-3" /> Computador
             </button>
@@ -204,17 +203,11 @@ export function ProjectLive({ jobId, conversationId, onMessage, previewActive = 
               key={d.previewVersion}
               src={`${d.preview}?v=${d.previewVersion}`}
               title={`Prévia de ${d.name}`}
-              loading="eager"
               sandbox="allow-scripts allow-forms allow-popups allow-modals"
               className="block border-0"
               style={device === "desktop" ? { width: "100%", height: 520 } : { width: 390, maxWidth: "100%", height: 700 }}
             />
           </div>
-        </div>
-      ) : d.preview ? (
-        <div className="border-t border-white/[0.07] px-3 py-2 text-xs">
-          <button onClick={() => onPreviewActivate?.(jobId)} className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-2 text-primary"><Monitor className="size-3.5" /> Mostrar prévia</button>
-          <span className="ml-2 text-muted-foreground">As outras prévias ficam pausadas.</span>
         </div>
       ) : running ? (
         <p className="border-t border-white/[0.07] px-3 py-2 text-[11px] text-muted-foreground">A prévia aparece aqui assim que a primeira etapa ficar pronta.</p>
