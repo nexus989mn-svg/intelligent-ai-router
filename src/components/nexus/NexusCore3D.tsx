@@ -4,6 +4,7 @@
 // quadro estático com "menos movimento" e volta ao fundo 2D se o WebGL não existir.
 import { useEffect, useRef, useState } from "react";
 import { NexusCosmos } from "./NexusCosmos";
+import { animateDecoration } from "@/lib/nexus/decorative-animation";
 
 export interface NexusCore3DProps {
   className?: string;
@@ -256,17 +257,9 @@ export function NexusCore3D({
       };
       window.addEventListener("pointermove", onMove, { passive: true });
 
-      let visible = true;
-      const io = new IntersectionObserver(([en]) => (visible = en.isIntersecting));
-      io.observe(host);
-
-      let raf = 0;
-      let last = performance.now();
+      let stopAnimation = () => {};
       let t = 0;
-      const frame = (now: number) => {
-        const dt = Math.min(0.05, (now - last) / 1000);
-        last = now;
-        if (visible && !document.hidden) {
+      const frame = (dt: number) => {
           const b = boost.current;
           boost.current = Math.max(0, b - dt * 0.5);
           t += dt * (1 + b * 4);
@@ -285,21 +278,18 @@ export function NexusCore3D({
           root.rotation.y += (mx * 0.25 - root.rotation.y) * 0.04;
           root.rotation.x += (0.42 + my * 0.12 - root.rotation.x) * 0.04;
           renderer.render(scene, camera);
-        }
-        raf = requestAnimationFrame(frame);
       };
       if (reduce) {
         t = 6;
         galaxy.rotation.y = 0.4;
         renderer.render(scene, camera);
       } else {
-        raf = requestAnimationFrame(frame);
+        stopAnimation = animateDecoration(host, frame);
       }
 
       cleanup = () => {
-        cancelAnimationFrame(raf);
+        stopAnimation();
         ro.disconnect();
-        io.disconnect();
         window.removeEventListener("pointermove", onMove);
         scene.traverse((o: any) => {
           o.geometry?.dispose?.();
@@ -309,7 +299,9 @@ export function NexusCore3D({
             );
         });
         sprite.dispose();
+        coreGeo.dispose();
         renderer.dispose();
+        renderer.forceContextLoss();
         renderer.domElement.remove();
       };
     })();

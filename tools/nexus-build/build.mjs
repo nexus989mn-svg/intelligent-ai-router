@@ -30,9 +30,18 @@ async function api(method, body, query = "", extra = {}) {
   if (!r.ok) throw new Error(`Nexus ${method} ${r.status}: ${text.slice(0, 300)}`);
   return text ? JSON.parse(text) : {};
 }
-const stage = (s, extra = {}) => api("POST", { stage: s.slice(0, 40), ...extra }).catch((e) => console.error(e.message));
+/** Atualizações de status em ordem, evitando sobrescrever eventos ainda em trânsito. */
+export function createStatusQueue(send) {
+  let pending = Promise.resolve();
+  return (body) => {
+    pending = pending.then(() => send(body)).catch((e) => console.error(e.message));
+    return pending;
+  };
+}
+const updateStatus = createStatusQueue((body) => api("POST", body));
+const stage = (s, extra = {}) => updateStatus({ stage: s.slice(0, 40), ...extra });
 /** linha do tempo ao vivo no chat da Nexus */
-const event = (kind, text, extra = {}) => api("POST", { op: "event", kind, text, ...extra }).catch((e) => console.error(e.message));
+const event = (kind, text, extra = {}) => updateStatus({ op: "event", kind, text, ...extra });
 
 function sh(cmd, args, opts = {}) {
   return new Promise((ok) =>
@@ -272,7 +281,7 @@ function applyLive(files, label) {
   return touched;
 }
 
-function apply(files) {
+export function apply(files, dir = WORK) {
   const touched = [];
   for (const f of files) {
     if (f.path.endsWith(".json")) {
@@ -283,10 +292,14 @@ function apply(files) {
         continue;
       }
     }
-    const full = path.join(WORK, f.path);
+    const clean = safePath(f.path);
+    if (!clean) continue;
+    const full = path.join(dir, clean);
+    const content = f.content.endsWith("\n") ? f.content : `${f.content}\n`;
+    if (fs.existsSync(full) && fs.readFileSync(full, "utf8") === content) continue;
     fs.mkdirSync(path.dirname(full), { recursive: true });
-    fs.writeFileSync(full, f.content.endsWith("\n") ? f.content : `${f.content}\n`);
-    touched.push(f.path);
+    fs.writeFileSync(full, content);
+    touched.push(clean);
   }
   return touched;
 }
@@ -324,24 +337,48 @@ export function filesInLog(log, known) {
   return known.filter((f) => log.includes(f)).slice(0, 12);
 }
 
-async function fixLoop(job, label) {
+export async function fixLoop(job, label, deps = {}) {
+  const verify = deps.check ?? check;
+  const request = deps.ask ?? ask;
+  const write = deps.apply ?? applyLive;
+  const report = deps.event ?? event;
+  const update = deps.stage ?? stage;
+  const dir = deps.dir ?? WORK;
   const fixes = [];
+  let previous = "";
+  let repeats = 0;
   for (let i = 1; i <= FIX_TRIES; i++) {
-    const r = await check();
+    const r = await verify();
     if (r.ok) {
-      event("test", "Compilou e passou nos testes");
+      await report("test", "Compilou e passou nos testes");
       return { ok: true, fixes };
     }
-    await stage(`${label}: corrigindo (${i})`);
-    event("fix", `Erro encontrado, corrigindo (tentativa ${i})`, { code: r.log.split("\n").filter((l) => /error|erro|failed|TS\d+/i.test(l)).slice(0, 8).join("\n").slice(0, 1500), path: "erro" });
-    const focus = filesInLog(r.log, listFiles(WORK));
+    const diagnostic = r.log.replace(/\x1b\[[0-9;]*m/g, "").trim();
+    repeats = diagnostic === previous ? repeats + 1 : 0;
+    previous = diagnostic;
+    if (repeats >= 2) {
+      await report("info", "O mesmo erro persistiu após duas alterações. Interrompi esta correção sem declarar sucesso.");
+      return { ok: false, fixes, log: r.log };
+    }
+    await update(`${label}: corrigindo (${i})`);
+    await report("fix", `Erro encontrado; tentando corrigir (tentativa ${i})`, { code: r.log.split("\n").filter((l) => /error|erro|failed|TS\d+/i.test(l)).slice(0, 8).join("\n").slice(0, 1500), path: "erro" });
+    const focus = filesInLog(r.log, listFiles(dir));
     // Codex (lógica e correção) só quando as IAs da Nexus não resolveram
-    const strong = (job.strong ? i >= 2 : i >= 4) ? "codex" : false;
-    const files = await ask(job, `${pickContext(WORK, focus)}\n\nO projeto não passou:\n${r.log}\n\nCorrija a causa. Devolva só os arquivos alterados.`, { strong });
-    const touched = applyLive(files, "Correção");
+    const strong = (repeats > 0 || (job.strong ? i >= 2 : i >= 4)) ? "codex" : false;
+    const prompt = `${pickContext(dir, focus)}\n\nO projeto não passou:\n${r.log}\n\n${repeats ? "A correção anterior não resolveu este erro. Mude a abordagem; não repita a mesma solução.\n" : ""}Corrija a causa. Devolva só os arquivos alterados.`;
+    const files = await request(job, prompt, { strong });
+    let touched = write(files, "Correção");
+    if (!touched.length && strong !== "codex") {
+      await report("info", "A primeira resposta não alterou arquivos. Tentando outra rota para corrigir a causa.");
+      touched = write(await request(job, `${prompt}\n\nA resposta anterior não alterou nenhum arquivo. Entregue uma correção real, não uma explicação nem arquivos idênticos.`, { strong: "codex" }), "Correção");
+    }
+    if (!touched.length) {
+      await report("info", "A IA não alterou nenhum arquivo. O erro continua pendente; não considerei esta tentativa uma correção.");
+      return { ok: false, fixes, log: r.log };
+    }
     fixes.push({ error: r.log.split("\n").filter((l) => /error|erro|failed|cannot|not found|TS\d+/i.test(l)).slice(0, 6).join("\n").slice(0, 800), files: touched });
   }
-  const last = await check();
+  const last = await verify();
   return { ok: last.ok, fixes, log: last.log };
 }
 
@@ -582,6 +619,10 @@ export function qualityIssues(dir, type) {
   const ui = all.filter((x) => /\.(tsx|jsx)$/.test(x.f));
   const code = ui.map((x) => x.t).join("\n");
   const out = [];
+  const styles = listFiles(dir).filter((f) => /^src\/.*\.css$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
+  const defined = new Set([...styles.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+  const missing = [...new Set([...styles.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)].map((m) => m[1]))].filter((token) => !defined.has(token));
+  if (missing.length) out.push(`CSS incompleto: variáveis sem definição (${missing.slice(0, 12).join(", ")}). Restaure o design system e os estilos base; não substitua o CSS inteiro por um trecho de correção.`);
   if (/whatsappLink\(|wa\.me\//.test(code) && !/<WhatsAppIcon\b/.test(code))
     out.push("Os botões de WhatsApp estão sem o ícone oficial: coloque <WhatsAppIcon /> (src/components/BrandIcons.tsx) em todos.");
   for (const x of ui)
@@ -648,6 +689,7 @@ const MOTION_SPY = () => {
 /** Conferência visual: abre o site como um visitante e confere responsividade, menu do celular, movimento e tela vazia. */
 export async function visualIssues(job) {
   const out = [];
+  let browser;
   const port = 4300 + Math.floor(Math.random() * 600);
   const server = spawn("npx", ["vite", "preview", "--port", String(port), "--strictPort", "--host", "127.0.0.1"], { cwd: WORK, stdio: "ignore", detached: true });
   const landing = job.type !== "sistema";
@@ -657,7 +699,7 @@ export async function visualIssues(job) {
       await new Promise((r) => setTimeout(r, 1000));
     }
     const { chromium } = await import("playwright-core");
-    const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+    browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
     const url = `http://127.0.0.1:${port}${landing ? "/" : "/login"}`;
     const open = async (vp, spy = false) => {
       const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1, hasTouch: vp.width < 800, isMobile: vp.width < 800 });
@@ -782,10 +824,11 @@ export async function visualIssues(job) {
       }
       await ctx.close();
     }
-    await browser.close();
   } catch (e) {
     console.error("conferência visual:", e.message);
+    out.push(`Não foi possível concluir a conferência visual: ${String(e.message).slice(0, 300)}`);
   } finally {
+    await browser?.close().catch(() => {});
     killTree(server);
   }
   return [...new Set(out)];
@@ -818,27 +861,48 @@ async function artDirection(job, plan) {
 }
 
 /** Confere (código + navegador) e corrige até ficar no padrão. */
-async function qualityGate(job, res, fixes) {
+export async function qualityGate(job, res, fixes, deps = {}) {
+  const inspect = deps.inspect ?? (async () => [...qualityIssues(WORK, job.type), ...(await visualIssues(job))]);
+  const request = deps.ask ?? ask;
+  const write = deps.apply ?? applyLive;
+  const verify = deps.check ?? (() => fixLoop(job, "pós-qualidade"));
+  const report = deps.event ?? event;
+  const update = deps.stage ?? stage;
+  const dir = deps.dir ?? WORK;
+  let previous = "";
+  let repeats = 0;
   for (let round = 1; round <= 3 && res.ok; round++) {
-    await stage(`conferência de qualidade (${round})`);
-    const issues = [...qualityIssues(WORK, job.type), ...(await visualIssues(job))];
+    await update(`conferência de qualidade (${round})`);
+    const issues = [...new Set(await inspect())];
     if (!issues.length) {
-      event("test", "Conferência de qualidade: tudo no padrão");
+      await report("test", "Conferência de qualidade: tudo no padrão");
       return res;
     }
-    event("fix", `Conferência de qualidade: ${issues.length} problema(s), corrigindo (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 2500), path: "qualidade" });
-    const files = await ask(
-      job,
-      `${pickContext(WORK)}\n\nA conferência de qualidade reprovou o projeto. Corrija TODOS estes problemas, com capricho de estúdio (não remendo):\n${issues.map((x) => `- ${x}`).join("\n")}\n\nDevolva os arquivos alterados completos.`,
-      { strong: "claude" },
-    );
-    if (!applyLive(files, "Qualidade").length) break;
-    const again = await fixLoop(job, "pós-qualidade");
+    const diagnostic = [...issues].sort().join("\n");
+    repeats = diagnostic === previous ? repeats + 1 : 0;
+    previous = diagnostic;
+    if (repeats >= 2) break;
+    await report("fix", `Conferência: ${issues.length} problema(s); tentando corrigir (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 2500), path: "qualidade" });
+    const prompt = `${pickContext(dir, filesInLog(diagnostic, listFiles(dir)))}\n\nA conferência de qualidade reprovou o projeto. Corrija TODOS estes problemas:\n${issues.map((x) => `- ${x}`).join("\n")}\n\n${repeats ? "Os mesmos problemas persistem. Mude a abordagem e corrija a causa nos arquivos responsáveis, incluindo CSS. Não repita a solução anterior.\n" : ""}Devolva os arquivos alterados completos.`;
+    const files = await request(job, prompt, { strong: repeats ? "codex" : "claude" });
+    let touched = write(files, "Qualidade");
+    if (!touched.length && !repeats) {
+      await report("info", "A primeira resposta não alterou arquivos. Tentando outra rota para os problemas da conferência.");
+      touched = write(await request(job, `${prompt}\n\nA resposta anterior não alterou nenhum arquivo. Corrija o código e o CSS de verdade, preservando o conteúdo do cliente. Não devolva arquivos idênticos.`, { strong: "codex" }), "Qualidade");
+    }
+    if (!touched.length) {
+      await report("info", "A IA não alterou arquivos para os problemas encontrados. A conferência permanece reprovada.");
+      return { ...res, ok: false, log: `Conferência pendente:\n${diagnostic}` };
+    }
+    const again = await verify();
     fixes.push(...again.fixes);
     res = again;
   }
-  const left = res.ok ? qualityIssues(WORK, job.type) : [];
-  if (left.length) event("info", `Ainda ficou fora do padrão: ${left.join(" · ").slice(0, 600)}`);
+  const left = res.ok ? [...new Set(await inspect())] : [];
+  if (left.length) {
+    await report("info", `Problemas não resolvidos após a conferência: ${left.join(" · ").slice(0, 600)}`);
+    return { ...res, ok: false, log: `Conferência pendente:\n${left.join("\n")}` };
+  }
   return res;
 }
 
@@ -908,6 +972,7 @@ async function main() {
   await stage("instalando e testando");
   let res = await fixLoop(job, "testes");
   let copyInfo = null;
+  let needsFinalQuality = false;
   const fixes = [...res.fixes];
 
   // revisão de qualidade por outra IA (Gemini no Puter): compara com o plano e as skills e melhora
@@ -940,6 +1005,7 @@ async function main() {
         { strong: "claude" },
       );
       if (!applyLive(files, "Reescrita própria").length) break;
+      needsFinalQuality = true;
       res = await fixLoop(job, "pós-reescrita");
       fixes.push(...res.fixes);
       c = copyCheck(WORK, job.fingerprint, basePrints);
@@ -951,7 +1017,7 @@ async function main() {
   event("step", "Auditoria de segurança");
   let auditResult = await audit();
   const grave = (auditResult?.findings ?? []).filter((f) => ["critica", "alta"].includes(f.severity) && f.confirmed);
-  if (grave.length) {
+  if (grave.length && res.ok) {
     await stage("corrigindo segurança");
     const files = await ask(
       job,
@@ -962,13 +1028,20 @@ async function main() {
       { strong: "codex" },
     );
     if (applyLive(files, "Segurança").length) {
+      needsFinalQuality = true;
       const again = await fixLoop(job, "pós-segurança");
       fixes.push(...again.fixes);
       res = again;
       auditResult = (await audit()) ?? auditResult;
     }
+    const pending = (auditResult?.findings ?? []).filter((f) => ["critica", "alta"].includes(f.severity) && f.confirmed);
+    if (pending.length) {
+      await event("info", `${pending.length} problema(s) de segurança continuam confirmados. Não declarei a correção concluída.`);
+      res = { ...res, ok: false, log: `Segurança pendente:\n${pending.map((f) => `${f.title} em ${f.file}`).join("\n")}` };
+    }
   }
   if (auditResult) await api("POST", { op: "audit", ...auditResult, copy: copyInfo }).catch((e) => console.error(e.message));
+  if (needsFinalQuality && res.ok) res = await qualityGate(job, res, fixes);
 
   if (res.ok) {
     await stage("tirando prints");
@@ -980,9 +1053,11 @@ async function main() {
   }
 
   // prévia final (já com correções, revisão e segurança)
-  if (res.ok) await publishPreview(job, "versão final");
+  if (res.ok && !(await publishPreview(job, "versão final"))) {
+    res = { ...res, ok: false, log: "Não foi possível confirmar a publicação da prévia final." };
+  }
 
-  if (fixes.length) {
+  if (res.ok && fixes.length) {
     await stage("aprendendo com os erros");
     try {
       const r = await api("POST", {
@@ -1007,11 +1082,11 @@ async function main() {
   if (!res.ok)
     fs.writeFileSync(
       path.join(WORK, "LEIA-ME-ERRO-DE-BUILD.md"),
-      `# O projeto ainda não compila\n\nA Nexus tentou corrigir ${FIX_TRIES} vezes. Último erro:\n\n\`\`\`\n${(res.log || "").slice(-4000)}\n\`\`\`\n`,
+      `# O projeto ainda tem verificações pendentes\n\nA Nexus não confirmou a correção. Último diagnóstico:\n\n\`\`\`\n${(res.log || "").slice(-4000)}\n\`\`\`\n`,
     );
-  event("done", res.ok ? "Pronto: compilou, passou nos testes e a prévia está no ar" : "Entregue, mas ainda com erro de build");
+  await event("done", res.ok ? "Pronto: compilou, passou nas verificações e a prévia foi confirmada" : "Correção pendente: consulte o diagnóstico. O ZIP foi preservado.");
   await stage("empacotando");
-  await api("PUT", await zipProject(), "", { "Content-Type": "application/zip", "x-build-ok": res.ok ? "1" : "0" });
+  await api("PUT", await zipProject(), "", { "Content-Type": "application/zip", "x-build-ok": res.ok ? "1" : "0", "x-build-error": encodeURIComponent((res.log || "").slice(-600)) });
   console.log(res.ok ? "=== Pronto: compilou e passou nos testes" : "=== Entregue com erro de build (veja o LEIA-ME)");
 }
 

@@ -140,6 +140,10 @@ export function NexusChatPanel() {
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
+  const [selectedPreview, setSelectedPreview] = useState<string | null>(null);
+  const latestPreview = [...messages].reverse().find((m) => m.meta?.tool === "project" && m.meta?.phase === "build" && m.meta?.jobId)?.meta?.jobId as string | undefined;
+  const previewJobId = selectedPreview ?? latestPreview;
+  useEffect(() => setSelectedPreview(null), [activeId, latestPreview]);
   const [input, setInput] = useState("");
   const [tool, setTool] = useState<Tool>("chat");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -623,6 +627,8 @@ export function NexusChatPanel() {
                 <MessageView
                   key={m.id}
                   m={m}
+                  previewActive={m.meta?.jobId === previewJobId}
+                  onPreviewActivate={setSelectedPreview}
                   canRegenerate={m.id === lastAssistantId && !pending}
                   onRegenerate={regenerate}
                   onTalk={(slug) => {
@@ -1046,7 +1052,11 @@ function MessageView({
   onRegenerate,
   onProjectMessage,
   conversationId,
+  previewActive,
+  onPreviewActivate,
 }: {
+  previewActive?: boolean;
+  onPreviewActivate?: (id: string) => void;
   conversationId?: string | null;
   m: Msg;
   onTalk?: (slug: string) => void;
@@ -1166,7 +1176,7 @@ function MessageView({
           <ProjectPlanActions messageId={m.id} approved={Boolean(meta.approved)} onMessage={onProjectMessage} />
         ) : null}
         {meta.tool === "project" && meta.phase === "build" && meta.jobId ? (
-          <ProjectLive jobId={meta.jobId} conversationId={conversationId} onMessage={(msg) => onProjectMessage?.(msg)} />
+          <ProjectLive jobId={meta.jobId} conversationId={conversationId} previewActive={previewActive} onPreviewActivate={onPreviewActivate} onMessage={(msg) => onProjectMessage?.(msg)} />
         ) : null}
         {meta.sources?.length ? (
           <div className="mt-2 flex flex-wrap gap-1.5">

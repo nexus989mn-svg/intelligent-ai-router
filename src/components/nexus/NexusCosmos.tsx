@@ -2,6 +2,7 @@
 // e fórmulas douradas orbitando. Canvas 2D leve: DPR limitado, pausa fora da tela/aba
 // oculta e quadro estático quando o sistema pede menos movimento.
 import { useEffect, useRef } from "react";
+import { animateDecoration } from "@/lib/nexus/decorative-animation";
 
 const DIGITS = "0123456789";
 const GLYPHS = "01∑∫λπΔ∞≈√∂φψΩ{}[]<>/=+*#";
@@ -65,9 +66,7 @@ export function NexusCosmos({
       dpr = 1;
     let rings: Ring[] = [];
     let drops: Drop[] = [];
-    let raf = 0;
-    let visible = true;
-    let last = performance.now();
+    let stopAnimation = () => {};
     let t = 0;
 
     const build = () => {
@@ -188,19 +187,12 @@ export function NexusCosmos({
       }
     };
 
-    const loop = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      if (visible && !document.hidden) draw(dt);
-      raf = requestAnimationFrame(loop);
-    };
-
     build();
     if (reduce) {
       t = 12;
       draw(0);
     } else {
-      raf = requestAnimationFrame(loop);
+      stopAnimation = animateDecoration(canvas, draw);
     }
 
     const ro = new ResizeObserver(() => {
@@ -208,13 +200,9 @@ export function NexusCosmos({
       if (reduce) draw(0);
     });
     ro.observe(canvas);
-    const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
-    io.observe(canvas);
-
     return () => {
-      cancelAnimationFrame(raf);
+      stopAnimation();
       ro.disconnect();
-      io.disconnect();
     };
   }, [cx, cy, intensity]);
 

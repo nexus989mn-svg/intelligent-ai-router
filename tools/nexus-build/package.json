@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "description": "Ferramentas da máquina do GitHub (Criar projeto e auditoria). Fica separado do package.json da Nexus.",
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  },
   "dependencies": {
     "playwright-core": "1.49.1",
     "tsx": "4.19.2"

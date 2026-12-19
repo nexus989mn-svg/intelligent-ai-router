@@ -422,15 +422,21 @@ export const Route = createFileRoute("/api/public/film/job")({
           if (up.error) return json({ error: up.error.message }, 500);
           const signed = await r.db.storage.from(BUCKET).createSignedUrl(zipPath, SIGNED_TTL);
           const started = fresh?.started_at ? new Date(fresh.started_at).getTime() : Date.now();
+          const buildOk = request.headers.get("x-build-ok") === "1";
+          let buildError = "";
+          try { buildError = decodeURIComponent(request.headers.get("x-build-error") ?? ""); } catch { /* usa a mensagem padrão */ }
+          const { buildDeliveryState } = await import("@/lib/nexus/build-delivery");
+          const delivery = buildDeliveryState(buildOk, buildError);
           await r.db
             .from("mq_jobs")
             .update({
-              status: "succeeded",
+              status: delivery.status,
+              error: delivery.error,
               output_url: signed.data?.signedUrl ?? null,
               output_mime: "application/zip",
               finished_at: new Date().toISOString(),
               latency_ms: Math.min(2_000_000_000, Date.now() - started),
-              meta: { ...meta, stage: "pronto", zip_path: zipPath, build_ok: request.headers.get("x-build-ok") === "1" },
+              meta: { ...meta, stage: delivery.stage, zip_path: zipPath, build_ok: buildOk },
             })
             .eq("id", r.job.id);
           // V35: pedidos feitos no chat durante a construção viram o próximo ajuste
@@ -442,9 +448,9 @@ export const Route = createFileRoute("/api/public/film/job")({
           }
           const { notifyApiJob } = await import("@/lib/nexus/api/keys.server");
           await notifyApiJob({ ...r.job, meta }, {
-            status: "pronto",
+            status: delivery.stage,
             zip_url: signed.data?.signedUrl ?? null,
-            build_ok: request.headers.get("x-build-ok") === "1",
+            build_ok: buildOk,
             screenshots: meta.shots ?? {},
             security: meta.audit_summary ?? null,
             result: `/api/public/v1/projects/${r.job.id}`,

@@ -1,5 +1,14 @@
 # Roadmap
 
+## Correção da criação de sites (19/dez/2026)
+- [x] Detectar correções sem alterações, tentar outra rota e interromper erros repetidos sem progresso.
+- [x] Conferir novamente o site após a última correção e não declarar sucesso com problemas pendentes.
+- [x] Reduzir seis prévias simultâneas a uma; pausa e troca validadas no navegador.
+- [x] Pausar animações durante a digitação; chat, Logs, Provedores e menu móvel validados.
+- [x] Executar testes finais: 30 testes passaram; compilação sem erros.
+- [x] Responder sobre sites cinematográficos e inspecionar a confeitaria: CSS incompleto; adicionar detecção de variáveis sem definição.
+- [ ] Validar uma nova criação completa com os provedores reais após publicação e sincronização do runner no GitHub.
+
 - [x] Corrigir pedidos de tabela de preços: interpretação, células e preços alinhados, criação sem gerador; pedido real pesquisou três referências, retornou completed e mostrou a imagem no painel.
 - [x] Incorporar ícones pertinentes aos serviços e identidade visual do nicho; tabela de barbearia inspecionada com tesoura, navalha, combo e emblema, sem foto recortada.
 

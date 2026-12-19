@@ -35,3 +35,13 @@ test("as regras de qualidade valem para landing e sistema", () => {
   assert.ok(QUALITY.landing.some((r) => /WhatsAppIcon/.test(r)));
   assert.ok(QUALITY.sistema.some((r) => /Painel/.test(r)));
 });
+
+test("reprova CSS de remendo que perdeu o design system", () => {
+  const dir = proj("export default () => <header>Site</header>");
+  try {
+    fs.writeFileSync(path.join(dir, "src/styles.css"), ".menu{color:var(--color-surface);gap:var(--space-sm)}");
+    assert.match(qualityIssues(dir, "landing").join("\n"), /CSS incompleto.*--color-surface/);
+    fs.writeFileSync(path.join(dir, "src/styles.css"), ":root{--color-surface:white;--space-sm:8px}.menu{color:var(--color-surface);gap:var(--space-sm)}");
+    assert.ok(!qualityIssues(dir, "landing").some((issue) => issue.includes("CSS incompleto")));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
