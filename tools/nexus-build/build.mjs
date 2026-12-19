@@ -869,7 +869,7 @@ async function qualityGate(job, res, fixes) {
     remaining = [...qualityIssues(WORK, job.type), ...(await visualIssues(job))];
     if (remaining.length) {
       event("fix", `Reprovado: ${remaining.length} problema(s) continuam após as tentativas de correção`, { code: remaining.map((x) => `- ${x}`).join("\n").slice(0, 3500), path: "qualidade" });
-      return { ok: false, fixes, log: `Conferência de qualidade reprovada:\n${remaining.join("\n")}` };
+      return { ok: false, qualityRejected: true, fixes, log: `Conferência de qualidade reprovada:\n${remaining.join("\n")}` };
     }
   }
   return res;
@@ -1012,12 +1012,15 @@ async function main() {
     }
   }
 
-  // Prévia final é requisito de aprovação. Falha de upload/leitura não pode virar status succeeded.
-  if (res.ok) {
+  // Se o build compilou mas a auditoria visual reprovou, mantenha a versão disponível
+  // para inspeção do usuário. Só bloqueia a prévia quando a compilação em si falhou.
+  if (res.ok || res.qualityRejected) {
     const previewOk = await publishPreview(job, "versão final");
-    if (!previewOk) {
+    if (!previewOk && res.ok) {
       res = { ok: false, fixes, log: "A prévia final falhou na publicação ou na conferência de leitura dos arquivos. O projeto não pode ser marcado como concluído." };
       event("fix", res.log);
+    } else if (!previewOk) {
+      event("info", "A versão compilou, mas a prévia não pôde ser publicada; o projeto continua reprovado na qualidade.");
     }
   }
 
