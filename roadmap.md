@@ -86,3 +86,10 @@
 - [x] Criador de agentes por nicho (pesquisa, skills, autoteste) e aba Agentes.
 - [x] Busca de skills públicas (SKILL.md) e skills escritas pela Nexus, com revisão.
 - [ ] Validar ao vivo: navegação a partir do servidor publicado, clone pelos Spaces do Hugging Face, Meshy/Tripo com chave real, streaming em cada provedor.
+
+## Ensino de sites cinematográficos (19/dez/2026)
+- [x] Reforçar a skill existente com direção, receitas de cenas e validação honesta; planejamento e construção recebem as instruções.
+- [x] Adicionar estudos de chocolate, perfume e arquitetura preservando a referência existente; registros confirmados na Biblioteca.
+- [x] Exibir demonstrações de movimento na Biblioteca, uma cena ativa por vez; três cenas inspecionadas.
+- [x] Conferir seleção dos estudos, animação, modo reduzido e compilação: nove testes passaram, navegador desktop/celular sem erros e build OK.
+- [ ] Validar site completo criado pela Nexus com este ensino após publicar e sincronizar o runner; as demonstrações não são sites finais aprovados.

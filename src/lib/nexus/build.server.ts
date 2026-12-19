@@ -179,11 +179,12 @@ export async function buildSkills(admin: any, phase: "plan" | "build", type: Bui
     add("grill-me", [], 1900);
     if (type === "landing") add("premium-business-websites", ["2.", "4.", "7.", "8.", "10."], 5000);
     else add("planejamento-de-projeto", [], 800);
+    add("cinematic-web-studio", ["Teaching workflow", "Scene recipes"], 1800);
   } else {
     // V35: a direção cinematográfica vale para landing E sistema (o painel também precisa ser bonito)
     if (type === "landing") add("premium-business-websites", ["7.", "8.", "10.", "11.", "12.", "15."], 6500);
     else add("premium-business-websites", ["7.", "11.", "15."], 3000);
-    add("cinematic-web-studio", ["Creative direction", "Motion and 3D", "Performance and accessibility"], 3200);
+    add("cinematic-web-studio", ["Creative direction", "Motion and 3D", "Teaching workflow", "Scene recipes", "Performance and accessibility"], 5400);
     if (type === "sistema") add("revisao-de-codigo", [], 600);
     add("ponytail", ["The smallest complete change"], 1200);
   }
