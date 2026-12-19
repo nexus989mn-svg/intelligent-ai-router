@@ -427,26 +427,28 @@ async function publishPreview(job, label) {
     // Confere TODOS os recursos locais declarados no HTML e no CSS antes de publicar.
     // Não basta verificar JS/CSS: imagens inexistentes produzem uma página parcialmente quebrada.
     const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+    // Reúne recursos locais do HTML e dos CSS, preservando a pasta de origem
+    // para resolver corretamente URLs relativas (ex.: ../images/foto.webp).
     const resourceRefs = [];
-    for (const m of indexHtml.matchAll(/(?:src|href|poster)=["']([^"'#]+)["']/gi)) resourceRefs.push(m[1]);
+    const addRef = (ref, from = "index.html") => resourceRefs.push({ ref: String(ref || "").trim(), from });
+    for (const m of indexHtml.matchAll(/(?:src|href|poster)=["']([^"'#]+)["']/gi)) addRef(m[1]);
     for (const m of indexHtml.matchAll(/srcset=["']([^"']+)["']/gi)) {
-      for (const candidate of m[1].split(",")) resourceRefs.push(candidate.trim().split(/\\s+/)[0]);
+      for (const candidate of m[1].split(",")) addRef(candidate.trim().split(/\s+/)[0]);
     }
-    for (const cssFile of files.filter((f) => /\\.css$/i.test(f))) {
+    for (const cssFile of files.filter((f) => /\.css$/i.test(f))) {
       const css = fs.readFileSync(path.join(dir, cssFile), "utf8");
-      for (const m of css.matchAll(/url\\(\\s*["']?([^"'\\)]+)["']?\\s*\\)/gi)) resourceRefs.push(m[1].trim());
+      for (const m of css.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/gi)) addRef(m[1], cssFile);
     }
     const missing = [];
-    for (const ref of [...new Set(resourceRefs)]) {
-      if (!ref || /^(?:data:|blob:|https?:|mailto:|tel:|#|javascript:)/i.test(ref)) continue;
+    for (const { ref, from } of resourceRefs) {
+      if (!ref || /^(?:data:|blob:|https?:|\/\/|mailto:|tel:|#|javascript:)/i.test(ref)) continue;
       let clean;
       try { clean = decodeURIComponent(ref.split(/[?#]/)[0]); } catch { missing.push(`URL inválida: ${ref}`); continue; }
       if (!clean || clean.endsWith("/")) continue;
-      const normalized = clean.replace(/^\\.\\//, "").replace(/^\\//, "");
-      const assetIndex = normalized.split("/").indexOf("assets");
-      const rel = assetIndex >= 0 ? normalized.split("/").slice(assetIndex).join("/") : normalized;
-      const candidate = path.resolve(dir, rel);
-      if (!candidate.startsWith(path.resolve(dir) + path.sep) || !fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
+      const base = clean.startsWith("/") ? dir : path.dirname(path.join(dir, from));
+      const candidate = path.resolve(base, clean.replace(/^\//, ""));
+      const root = path.resolve(dir);
+      if ((candidate !== root && !candidate.startsWith(root + path.sep)) || !fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
         missing.push(ref);
       }
     }
