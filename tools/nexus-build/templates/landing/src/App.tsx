@@ -1,4 +1,5 @@
 import { Reveal } from "./components/Reveal";
+import { WhatsAppIcon } from "./components/BrandIcons";
 import { SITE, whatsappLink } from "./lib/site";
 
 export default function App() {
@@ -7,9 +8,14 @@ export default function App() {
     <>
       <header className="nav">
         <a href="#inicio" className="brand">{SITE.name}</a>
+        {/* menu: um link para cada seção; no celular vira botão que abre a lista */}
+        <nav aria-label="Seções">
+          <a href="#inicio">Início</a>
+          {SITE.services.length > 0 && <a href="#servicos">Serviços</a>}
+        </nav>
         {wa && (
           <a className="btn btn-small" href={wa} target="_blank" rel="noopener noreferrer">
-            Falar no WhatsApp
+            <WhatsAppIcon size={18} /> Falar no WhatsApp
           </a>
         )}
       </header>
@@ -20,7 +26,7 @@ export default function App() {
             <p className="lead">{SITE.tagline}</p>
             {wa && (
               <a className="btn" href={wa} target="_blank" rel="noopener noreferrer">
-                Pedir orçamento
+                <WhatsAppIcon size={20} /> Pedir orçamento
               </a>
             )}
           </Reveal>

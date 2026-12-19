@@ -170,15 +170,20 @@ export const Route = createFileRoute("/api/public/film/job")({
           const role = { claude: "design", codex: "logic", review: "review" }[String(want)] as "design" | "logic" | "review" | undefined;
           const { puterTargets } = await import("@/lib/nexus/puter-team.server");
           const teamTargets = r.job.kind === "build" && role ? await puterTargets(r.db, role) : [];
+          // V35: sem Puter, o projeto vai para os modelos mais fortes da fila antes dos rápidos/fracos
+          const { STRONG_FALLBACK, isWeakModel } = await import("@/lib/nexus/build-quality");
+          const targets = r.job.kind === "build" && role ? [...teamTargets, ...STRONG_FALLBACK.filter((t) => !teamTargets.some((x) => x.provider_slug === t.provider_slug))] : teamTargets;
           const res = await runGateway(
             r.db,
-            { messages: b.messages, max_tokens: 12000, temperature: r.job.kind === "build" ? 0.2 : 0.4 },
+            { messages: b.messages, max_tokens: 16000, temperature: r.job.kind === "build" ? 0.3 : 0.4 },
             {
               specialty: "code" as any,
-              targets: teamTargets,
+              targets,
             },
           );
-          return res.ok ? json({ content: res.text, model: `${res.provider_slug} · ${res.model}` }) : json({ error: res.error ?? "IA indisponível" }, 502);
+          return res.ok
+            ? json({ content: res.text, model: `${res.provider_slug} · ${res.model}`, weak: isWeakModel(String(res.model ?? "")) })
+            : json({ error: res.error ?? "IA indisponível" }, 502);
         }
         // pedido pela API: a revisão por IA (com segunda conferência) roda aqui, com os arquivos que o runner escolheu
         if (r.job.kind === "sec_deep" && b.op === "sec_ai") {
@@ -338,6 +343,11 @@ export const Route = createFileRoute("/api/public/film/job")({
             },
           })
           .eq("id", r.job.id);
+        // V35: a versão falhou, mas os pedidos anotados não se perdem (a Nexus avisa no chat)
+        if (failed && r.job.kind === "build" && r.job.meta?.queued?.length) {
+          const { startQueuedAdjust } = await import("@/lib/nexus/build-chat.server");
+          await startQueuedAdjust(r.db, r.job.id).catch(() => undefined);
+        }
         return json({ ok: true });
       },
       PUT: async ({ request }) => {
@@ -423,6 +433,13 @@ export const Route = createFileRoute("/api/public/film/job")({
               meta: { ...meta, stage: "pronto", zip_path: zipPath, build_ok: request.headers.get("x-build-ok") === "1" },
             })
             .eq("id", r.job.id);
+          // V35: pedidos feitos no chat durante a construção viram o próximo ajuste
+          try {
+            const { startQueuedAdjust } = await import("@/lib/nexus/build-chat.server");
+            await startQueuedAdjust(r.db, r.job.id);
+          } catch (e) {
+            console.error("ajuste anotado:", e);
+          }
           const { notifyApiJob } = await import("@/lib/nexus/api/keys.server");
           await notifyApiJob({ ...r.job, meta }, {
             status: "pronto",

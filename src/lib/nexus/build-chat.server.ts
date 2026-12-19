@@ -153,11 +153,60 @@ export function planMarkdown(plan: BuildPlan, type: BuildType, extras: { basedOn
     .join("\n");
 }
 
+/** Pergunta (não pedido de mudança): "?" no fim ou começa com palavra de pergunta. */
+export function isQuestion(text: string) {
+  const t = text.trim().toLowerCase();
+  if (/\?\s*$/.test(t)) return true;
+  return /^(como|o que|oque|qual|quais|quanto|quando|onde|por que|porque|pq|cad[eê]|ser[aá] que|voc[eê] (sabe|consegue|pode me (dizer|explicar))|me explica|explica)\b/.test(t);
+}
+
+/** V35: quando uma versão termina, os pedidos anotados durante a construção viram um ajuste automático. */
+export async function startQueuedAdjust(db: any, jobId: string) {
+  const { data: job } = await db.from("mq_jobs").select("id, status, meta").eq("id", jobId).maybeSingle();
+  const queued = (job?.meta?.queued ?? []) as { text: string; conversationId: string; userId: string | null; assets?: ChatAsset[] }[];
+  if (!job || !queued.length) return null;
+  const conv = queued[queued.length - 1]!.conversationId;
+  const changes = queued.map((q, i) => (queued.length > 1 ? `${i + 1}. ${q.text}` : q.text)).join("\n").slice(0, 3900);
+  let content: string;
+  let meta: ProjectMeta;
+  if (job.status !== "succeeded") {
+    content = `Esta versão não terminou, então ainda não apliquei o que você pediu:\n${changes}\n\nToque em **Tentar de novo** e depois mande de novo.`;
+    meta = { tool: "project", phase: "info" };
+  } else {
+    try {
+      const F = await import("./build.functions");
+      const r = await F.buildStartCore(
+        F.buildStartInput.parse({
+          type: job.meta?.type,
+          brief: job.meta?.brief,
+          plan: job.meta?.plan,
+          adjustOf: job.id,
+          changes,
+          assets: [...((job.meta?.assets ?? []) as ChatAsset[]), ...queued.flatMap((q) => q.assets ?? [])].slice(0, 12),
+          visual: job.meta?.visual ?? "",
+        }),
+        queued[queued.length - 1]!.userId ?? null,
+      );
+      content = `Versão pronta. Já comecei o ajuste que você pediu durante a construção:\n${changes}`;
+      meta = { tool: "project", phase: "build", jobId: r.id, type: job.meta?.type, plan: job.meta?.plan, ok: true };
+    } catch (e: any) {
+      content = `Não consegui começar o ajuste anotado: ${String(e?.message ?? e).slice(0, 200)}`;
+      meta = { tool: "project", phase: "info", ok: false };
+    }
+  }
+  const { data: msg } = await db.from("nexus_messages").insert({ conversation_id: conv, role: "assistant", content, meta }).select("id").single();
+  await db.from("nexus_conversations").update({ updated_at: new Date().toISOString() }).eq("id", conv);
+  // a tela da construção mostra a mensagem nova sozinha (projectStatus devolve nextMessage)
+  const { data: fresh } = await db.from("mq_jobs").select("meta").eq("id", job.id).single();
+  await db.from("mq_jobs").update({ meta: { ...(fresh?.meta ?? job.meta), queued: [], queued_done: queued.length, queued_message_id: msg?.id ?? null } }).eq("id", job.id);
+  return meta.jobId ?? null;
+}
+
 /** Um turno do modo projeto no chat. Devolve o texto e o meta da resposta da Nexus. */
 export async function projectChatTurn(
   db: any,
   p: { conversationId: string; message: string; attachments: { kind: string; name: string; data: string; mode?: string }[]; userId: string | null },
-): Promise<{ content: string; meta: ProjectMeta }> {
+): Promise<{ content: string; meta: ProjectMeta; passthrough?: boolean }> {
   const { data: last } = await db
     .from("nexus_messages")
     .select("id, meta")
@@ -171,11 +220,19 @@ export async function projectChatTurn(
   // depois de um projeto entregue (ou em construção): ajuste em cima dele
   if (prev?.phase === "build" && prev.jobId) {
     const { data: job } = await db.from("mq_jobs").select("id, status, meta").eq("id", prev.jobId).maybeSingle();
-    if (job && ["queued", "running"].includes(job.status))
+    if (job && ["queued", "running"].includes(job.status)) {
+      // V35: pergunta durante a construção vai para o chat normal (ela responde na hora)
+      if (isQuestion(p.message)) return { content: "", meta: { tool: "project", phase: "info" }, passthrough: true };
+      // pedido de mudança: fica anotado e vira ajuste sozinho quando esta versão terminar
+      const { data: fresh } = await db.from("mq_jobs").select("meta").eq("id", job.id).single();
+      const m = fresh?.meta ?? job.meta ?? {};
+      const queued = [...((m.queued ?? []) as any[]), { text: p.message.slice(0, 2000), conversationId: p.conversationId, userId: p.userId, assets: newAssets, at: new Date().toISOString() }].slice(-8);
+      await db.from("mq_jobs").update({ meta: { ...m, queued } }).eq("id", job.id);
       return {
-        content: "Ainda estou construindo a versão atual. Assim que terminar, me mande o ajuste que eu faço em cima dela.",
+        content: `Anotado${queued.length > 1 ? ` (${queued.length} pedidos na fila)` : ""}. Assim que esta versão terminar, eu começo o ajuste sozinha com: "${p.message.slice(0, 160)}". Enquanto isso, pode me perguntar o que quiser.`,
         meta: { tool: "project", phase: "info" },
       };
+    }
     if (job?.status === "succeeded") {
       const F = await import("./build.functions");
       const r = await F.buildStartCore(

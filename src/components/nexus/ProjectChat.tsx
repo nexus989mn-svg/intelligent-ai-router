@@ -89,7 +89,8 @@ export function ProjectLive({ jobId, conversationId, onMessage }: { jobId: strin
     queryFn: () => fn({ data: { id: jobId } }),
     refetchInterval: (query) => {
       const d = query.state.data as any;
-      return !d || ["queued", "running"].includes(d.status) ? 3000 : false;
+      // continua olhando enquanto há pedido anotado esperando virar ajuste
+      return !d || ["queued", "running"].includes(d.status) || (d.queuedCount > 0 && !d.nextMessage) ? 3000 : false;
     },
   });
   const [device, setDevice] = useState<"desktop" | "celular">("desktop");
@@ -99,6 +100,17 @@ export function ProjectLive({ jobId, conversationId, onMessage }: { jobId: strin
   const listRef = useRef<HTMLOListElement>(null);
   const d = q.data;
   const running = !d || ["queued", "running"].includes(d.status);
+  const shownNext = useRef<number | null>(null);
+  const sawRunning = useRef(false);
+  if (running && d) sawRunning.current = true;
+  useEffect(() => {
+    const nm = d?.nextMessage;
+    // só quando a construção terminou com a tela aberta (ao recarregar, a mensagem já vem na conversa)
+    if (nm && sawRunning.current && shownNext.current !== nm.id) {
+      shownNext.current = nm.id;
+      onMessage?.(nm);
+    }
+  }, [d?.nextMessage, onMessage]);
   useEffect(() => {
     if (running) listRef.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
   }, [d?.events.length, running]);
@@ -122,6 +134,12 @@ export function ProjectLive({ jobId, conversationId, onMessage }: { jobId: strin
           {running ? d.stage ?? "na fila" : d.status === "failed" ? "falhou" : d.buildOk ? "pronto" : "entregue com erro de build"} · {Math.floor(secs / 60)}min {secs % 60}s
         </span>
       </div>
+
+      {running && d.queuedCount > 0 && (
+        <p className="border-b border-white/[0.07] px-3 py-1.5 text-[11px] text-primary">
+          {d.queuedCount} pedido(s) anotado(s): começo o ajuste assim que esta versão terminar.
+        </p>
+      )}
 
       {running && !d.events.length && Date.now() - new Date(d.startedAt).getTime() > 6 * 60_000 && (
         <p className="px-3 py-2 text-[11px] text-[var(--color-warning)]">

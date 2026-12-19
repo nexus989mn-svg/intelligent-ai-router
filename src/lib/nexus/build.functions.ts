@@ -192,12 +192,15 @@ async function buildStartInner(data: z.infer<typeof buildStartInput>, userId: st
     if (!data.changes.trim()) throw new Error("Escreva o que ajustar.");
     baseId = prev.id;
     if (!assets.length) assets = prev.meta?.assets ?? [];
-  } else {
-    // V22: projeto novo nunca parte do código de outro; usa os estudos de técnica
-    const studies = await studiesFor(admin, data.type, data.brief, await briefEmbedding(data.brief));
-    studyIds = studies.top.map((x) => x.id);
-    modelId = studyIds[0] ?? null;
   }
+  // V22: projeto novo nunca parte do código de outro; usa os estudos de técnica.
+  // V35: o ajuste também recebe os estudos (antes ia sem nenhum).
+  const studies = await studiesFor(admin, data.type, `${data.brief}\n${data.changes ?? ""}`, await briefEmbedding(data.brief));
+  studyIds = studies.top.map((x) => x.id);
+  if (!data.adjustOf) modelId = studyIds[0] ?? null;
+  // V35: sem cota no Puter, avisa na linha do tempo que o código vai sair de um modelo mais fraco que o Claude
+  const { puterQuota, ensurePuterToken } = await import("./puter-team.server");
+  const puterOk = Boolean(await ensurePuterToken(admin)) && (await puterQuota(admin)).ok;
   const { createGhJob } = await import("./gh-jobs.server");
   const job = await createGhJob(admin, {
     kind: "build",
@@ -217,8 +220,9 @@ async function buildStartInner(data: z.infer<typeof buildStartInput>, userId: st
       adjust_of: data.adjustOf,
       changes: data.adjustOf ? data.changes : null,
       study_ids: studyIds,
-      // Claude e Codex só quando ainda não existe estudo desse tipo (ou quando as correções travam)
-      strong: !data.adjustOf && studyIds.length === 0,
+      // V35: sempre no modelo forte (Claude/Codex no Puter; sem cota, o melhor disponível)
+      strong: true,
+      puter_ok: puterOk,
     },
   });
   return { id: job.id, fromModel: Boolean(modelId) };

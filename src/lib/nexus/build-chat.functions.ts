@@ -65,7 +65,15 @@ export const projectStatus = createServerFn({ method: "GET" })
       .maybeSingle();
     if (!j) return null;
     const m = j.meta ?? {};
+    // V35: pedido anotado durante a construção já virou o próximo ajuste → a tela mostra a mensagem nova
+    let nextMessage: any = null;
+    if (m.queued_message_id) {
+      const { data: nm } = await (await db()).from("nexus_messages").select("id, role, content, attachments, meta, created_at").eq("id", m.queued_message_id).maybeSingle();
+      nextMessage = nm ?? null;
+    }
     return {
+      queuedCount: Array.isArray(m.queued) ? m.queued.length : 0,
+      nextMessage,
       id: j.id as string,
       name: j.prompt as string,
       status: j.status as string,

@@ -280,18 +280,21 @@ export const chatSend = createServerFn({ method: "POST" })
     const started = Date.now();
 
     // ---------- criar site ou sistema (plano → aprovar → construção ao vivo) ----------
+    let projectPassthrough = false;
     if (tool === "project") {
       const { projectChatTurn } = await import("./build-chat.server");
-      let content: string;
+      let content = "";
       let meta: any;
       try {
         const r = await projectChatTurn(db, { conversationId: conversationId!, message: data.message, attachments: data.attachments, userId: context.userId });
         content = r.content;
         meta = { ...r.meta, latencyMs: Date.now() - started };
+        projectPassthrough = Boolean(r.passthrough); // V35: pergunta durante a construção → resposta normal
       } catch (e: any) {
         content = `Não consegui montar agora: ${String(e?.message ?? e).slice(0, 300)}`;
         meta = { tool: "project", phase: "info", ok: false };
       }
+      if (!projectPassthrough) {
       const { data: msg } = await db
         .from("nexus_messages")
         .insert({ conversation_id: conversationId, role: "assistant", content, meta })
@@ -299,6 +302,7 @@ export const chatSend = createServerFn({ method: "POST" })
         .single();
       await db.from("nexus_conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId);
       return { conversationId, message: msg };
+      }
     }
 
     // ---------- criar agente ----------

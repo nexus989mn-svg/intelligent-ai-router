@@ -151,6 +151,27 @@ function printsOf(dir) {
   return out;
 }
 
+// V35: padrão de qualidade. O que o dono reclamou vira regra fixa e é conferido em qualityIssues().
+export const QUALITY = {
+  common: [
+    "- Ícones de rede SEMPRE os oficiais de src/components/BrandIcons.tsx: WhatsApp = <WhatsAppIcon />, Instagram = <InstagramIcon />. Proibido ícone de telefone em botão de WhatsApp e proibido mostrar Instagram só como texto \"@perfil\" (sempre ícone + link para o perfil).",
+    "- Telefone na tela sempre formatado com phoneDisplay() de src/lib/site.ts: (11) 93620-0449. Nunca números colados.",
+    "- Português correto (acentos, crase, maiúsculas). Revise cada texto antes de devolver.",
+    "- Nada de espaço vazio: nenhuma seção com buraco grande sem conteúdo; conteúdo nunca fica invisível esperando animação (sem JS ou com prefers-reduced-motion tudo aparece).",
+  ],
+  landing: [
+    "- Cabeçalho com MENU de navegação: links para as seções (Início, a vitrine/serviços, sobre, contato…) e botão de contato; no celular vira botão de menu (aria-expanded) que abre a lista.",
+    "- Cinematográfico de verdade: pelo menos UMA cena de rolagem ligada ao negócio com gsap + ScrollTrigger (pin/scrub: camadas, revelação, transformação), transições entre seções, tipografia display grande, ritmo de seções alternando (tela cheia, grade, faixa, citação). Lista de cards um embaixo do outro NÃO é cinematográfico.",
+    "- Hero de tela cheia com imagem/vídeo, título forte e chamada principal visível sem rolar.",
+  ],
+  sistema: [
+    "- Menu lateral (no celular, gaveta) com TODAS as páginas, começando pelo Painel (dashboard) com indicadores, gráfico ou lista recente vindos do banco.",
+    "- Visual premium também no painel: tipografia, espaçamento, estados vazios bonitos, carregamento e erro tratados.",
+  ],
+};
+QUALITY.landing = [...QUALITY.landing, ...QUALITY.common];
+QUALITY.sistema = [...QUALITY.sistema, ...QUALITY.common];
+
 export function rules(job) {
   const kind =
     job.type === "landing"
@@ -168,8 +189,12 @@ export function rules(job) {
           "Valide toda entrada de formulário. Nada de chave secreta no front.",
         ];
   return [
-    "Você é um desenvolvedor sênior construindo um projeto real que vai ser entregue a um cliente.",
+    "Você é um diretor de arte e desenvolvedor sênior construindo um projeto real que vai ser entregue a um cliente exigente. Capricho vale mais que velocidade: entregue o nível de um estúdio premiado, nunca um modelo genérico.",
     ...kind,
+    "",
+    "PADRÃO DE QUALIDADE (obrigatório, a Nexus confere antes de entregar):",
+    ...QUALITY[job.type === "sistema" ? "sistema" : "landing"],
+    ...(job.direction ? ["", "DIREÇÃO DE ARTE aprovada para este projeto (siga à risca):", job.direction] : []),
     "Textos da interface em português do Brasil. Não invente avaliações, números, preços, endereços ou telefones que não estejam no pedido.",
     "O site também roda numa subpasta (prévia): arquivos de public/ sempre com `${import.meta.env.BASE_URL}assets/nome` (nunca \"/assets/...\" fixo)" + (job.type === "sistema" ? " e mantenha basename={import.meta.env.BASE_URL.replace(/\\/$/, \"\") || \"/\"} no BrowserRouter." : "."),
     "Não adicione dependências novas a menos que seja indispensável (se adicionar, devolva o package.json inteiro).",
@@ -195,6 +220,26 @@ export function rules(job) {
 }
 
 // ---------- IA ----------
+/** Mostra na linha do tempo qual IA escreveu e avisa quando foi um modelo fraco. */
+function noteModel(job, r) {
+  if (!r?.model) return;
+  job.models = job.models ?? new Set();
+  if (job.models.has(r.model)) return;
+  job.models.add(r.model);
+  event("info", r.weak ? `Atenção: esta parte foi escrita por ${r.model}, um modelo mais fraco que o Claude (o Puter está sem cota ou fora). O resultado pode ficar abaixo do esperado.` : `IA usada: ${r.model}`);
+}
+
+/** Pede texto livre (sem arquivos) à IA forte. */
+async function askText(job, system, user, strong = "claude") {
+  try {
+    const r = await api("POST", { op: "ai", messages: [{ role: "system", content: system }, { role: "user", content: user }], strong });
+    noteModel(job, r);
+    return String(r.content || "").trim();
+  } catch (e) {
+    console.error("IA:", e.message);
+    return "";
+  }
+}
 async function ask(job, user, { strong = false } = {}) {
   const messages = [
     { role: "system", content: rules(job) },
@@ -203,6 +248,7 @@ async function ask(job, user, { strong = false } = {}) {
   for (let i = 0; i < 3; i++) {
     try {
       const r = await api("POST", { op: "ai", messages, strong });
+      noteModel(job, r);
       const files = parseFiles(r.content || "");
       if (files.length) return files;
       messages.push({ role: "assistant", content: String(r.content || "").slice(0, 2000) }, {
@@ -318,7 +364,7 @@ async function audit() {
 // ---------- prints ----------
 export async function screenshots(job) {
   const shots = [];
-  const server = spawn("npx", ["vite", "preview", "--port", "4173", "--strictPort", "--host", "127.0.0.1"], { cwd: WORK, stdio: "ignore" });
+  const server = spawn("npx", ["vite", "preview", "--port", "4173", "--strictPort", "--host", "127.0.0.1"], { cwd: WORK, stdio: "ignore", detached: true });
   try {
     for (let i = 0; i < 30; i++) {
       const ok = await fetch("http://127.0.0.1:4173/").then((r) => r.ok, () => false);
@@ -345,7 +391,7 @@ export async function screenshots(job) {
     }
     await browser.close();
   } finally {
-    server.kill();
+    killTree(server);
   }
   return shots;
 }
@@ -373,7 +419,8 @@ async function publishPreview(job, label) {
     if (!b.ok) return false;
     const dir = path.join(WORK, "dist-preview");
     previewHtml(dir);
-    const files = listFiles(dir);
+    // V35: arquivo oculto vazio (.gitkeep) não vai para a prévia (a conferência recusava "arquivo vazio" e a prévia não subia)
+    const files = listFiles(dir).filter((f) => !path.basename(f).startsWith(".") && fs.statSync(path.join(dir, f)).size > 0);
     if (!files.includes("index.html")) throw new Error("Vite não gerou dist-preview/index.html");
     if (!files.length || files.length > 400) throw new Error(`Quantidade inválida de arquivos da prévia: ${files.length}`);
 
@@ -458,8 +505,10 @@ window.addEventListener("securitypolicyviolation",function(e){add("Bloqueio de s
 window.addEventListener("load",function(){setTimeout(function(){var root=document.getElementById("root");if(root&&!root.children.length)add("A página carregou, mas o aplicativo não apareceu em #root. Verifique os módulos e os recursos do site.")},5000)});
 })();</script>`;
 
-/** Mantém os bundles Vite como arquivos separados; módulos/chunks precisam ser carregados pela URL pública.
- * Injeta apenas diagnóstico e armazenamento efêmero, sem reescrever JS/CSS.
+/** Prévia em página única (como na V28), sem o erro "Unexpected token '<'".
+ * O CSS entra num <style>. O JS NÃO entra como texto dentro do HTML: entra em base64 e roda via Blob,
+ * assim nenhum trecho do código (ex.: "<!--", "<script", "</script") é lido pelo navegador como HTML.
+ * Se o site tiver mais de um arquivo JS (partes carregadas sob demanda), mantém os arquivos separados.
  */
 export function previewHtml(dir) {
   const file = path.join(dir, "index.html");
@@ -501,6 +550,186 @@ export function previewHtml(dir) {
   return { html, bytes: Buffer.byteLength(html) };
 }
 
+// ---------- V35: qualidade ----------
+/** Encerra o npx E o vite que ele abriu (senão o próximo teste enxerga o site antigo). */
+function killTree(child) {
+  try {
+    process.kill(-child.pid, "SIGTERM");
+  } catch {
+    child.kill();
+  }
+}
+/** Garante os ícones oficiais no projeto (ajustes partem de ZIPs antigos sem eles). */
+function ensureBrandIcons(job) {
+  const dest = path.join(WORK, "src", "components", "BrandIcons.tsx");
+  if (!fs.existsSync(dest)) {
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.copyFileSync(path.join(HERE, "templates", job.type === "sistema" ? "sistema" : "landing", "src", "components", "BrandIcons.tsx"), dest);
+  }
+  const site = path.join(WORK, "src", "lib", "site.ts");
+  if (fs.existsSync(site) && !fs.readFileSync(site, "utf8").includes("phoneDisplay")) {
+    const tpl = fs.readFileSync(path.join(HERE, "templates", "landing", "src", "lib", "site.ts"), "utf8");
+    const helpers = tpl.slice(tpl.indexOf("/** Telefone para MOSTRAR"));
+    if (/export const SITE\b/.test(fs.readFileSync(site, "utf8"))) fs.appendFileSync(site, `\n${helpers}`);
+  }
+}
+
+/** Conferência por código: o que o dono já reclamou não pode voltar. */
+export function qualityIssues(dir, type) {
+  const all = listFiles(dir)
+    .filter((f) => /^src\/.*\.(tsx|jsx|ts|js)$/.test(f) && !/BrandIcons|\.test\.|vite-env/.test(f))
+    .map((f) => ({ f, t: fs.readFileSync(path.join(dir, f), "utf8") }));
+  const ui = all.filter((x) => /\.(tsx|jsx)$/.test(x.f));
+  const code = ui.map((x) => x.t).join("\n");
+  const out = [];
+  if (/whatsappLink\(|wa\.me\//.test(code) && !/<WhatsAppIcon\b/.test(code))
+    out.push("Os botões de WhatsApp estão sem o ícone oficial: coloque <WhatsAppIcon /> (src/components/BrandIcons.tsx) em todos.");
+  for (const x of ui)
+    if (/whats/i.test(x.t) && /\b(Phone|PhoneCall|PhoneIcon|PhoneOutgoing)\b/.test(x.t))
+      out.push(`${x.f}: ícone de telefone no WhatsApp. Troque por <WhatsAppIcon />.`);
+  if (/instagram/i.test(code) && !/<InstagramIcon\b/.test(code))
+    out.push("Instagram aparece sem o ícone oficial (só texto/@). Use <InstagramIcon /> com link para o perfil (instagramLink()).");
+  for (const x of ui) {
+    if (/\{\s*SITE\.(whatsapp|phone|telefone|tel)\s*\}/.test(x.t)) out.push(`${x.f}: telefone mostrado cru. Use {phoneDisplay()}.`);
+    for (const m of x.t.matchAll(/>([^<>{}]*)</g)) if (/\b\d{10,13}\b/.test(m[1].replace(/[\s.-]/g, ""))) out.push(`${x.f}: número colado na tela ("${m[1].trim().slice(0, 40)}"). Formate com phoneDisplay().`);
+  }
+  if (type !== "sistema") {
+    const navs = [...code.matchAll(/<nav\b[\s\S]*?<\/nav>/g)].map((m) => m[0]);
+    if (!navs.some((n) => (n.match(/href=/g) ?? []).length >= 3 || /\.map\(/.test(n)))
+      out.push("Falta o MENU no cabeçalho: <nav> com links para as seções (mínimo 3) e botão de contato.");
+    if (!/aria-expanded/.test(code)) out.push("Falta o menu do celular: botão (aria-expanded) que abre a lista de seções.");
+    if (!/ScrollTrigger/.test(code)) out.push("Não tem nenhuma cena cinematográfica: crie pelo menos uma cena de rolagem com gsap + ScrollTrigger (pin/scrub) ligada ao negócio.");
+  } else {
+    const layout = all.find((x) => /Layout\.tsx$/.test(x.f))?.t ?? "";
+    if (!/painel|dashboard/i.test(layout)) out.push("O menu lateral precisa começar pelo Painel (dashboard) com indicadores.");
+  }
+  return [...new Set(out)].slice(0, 15);
+}
+
+/** Conferência visual: abre o site como um visitante (celular e computador) e procura buraco vazio, menu sumido e erro. */
+export async function visualIssues(job) {
+  const out = [];
+  const port = 4300 + Math.floor(Math.random() * 600);
+  const server = spawn("npx", ["vite", "preview", "--port", String(port), "--strictPort", "--host", "127.0.0.1"], { cwd: WORK, stdio: "ignore", detached: true });
+  try {
+    for (let i = 0; i < 30; i++) {
+      if (await fetch(`http://127.0.0.1:${port}/`).then((r) => r.ok, () => false)) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    const { chromium } = await import("playwright-core");
+    const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+    const start = job.type === "landing" ? "/" : "/login";
+    for (const [name, vp] of [["celular", { width: 390, height: 844 }], ["computador", { width: 1440, height: 900 }]]) {
+      const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1 });
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(`http://127.0.0.1:${port}${start}`, { waitUntil: "networkidle" }).catch(() => {});
+      // rola como um visitante para disparar as animações
+      const h = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
+      for (let y = 0; y < Math.min(h, 30000); y += 350) {
+        await page.evaluate((v) => window.scrollTo(0, v), y);
+        await page.waitForTimeout(90);
+      }
+      await page.waitForTimeout(800);
+      const png = await page.screenshot({ fullPage: true, type: "png" }).catch(() => null);
+      if (png) {
+        const a = await page.evaluate(async (b64) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${b64}`;
+          await img.decode();
+          const c = document.createElement("canvas");
+          c.width = img.width;
+          c.height = img.height;
+          const g = c.getContext("2d");
+          g.drawImage(img, 0, 0);
+          const d = g.getImageData(0, 0, c.width, c.height).data;
+          let run = 0, best = 0, at = 0;
+          for (let y = 0; y < c.height; y++) {
+            let min = 765, max = 0;
+            for (let x = 0; x < c.width; x += 3) {
+              const i = (y * c.width + x) * 4;
+              const v = d[i] + d[i + 1] + d[i + 2];
+              if (v < min) min = v;
+              if (v > max) max = v;
+            }
+            if (max - min < 24) {
+              run++;
+              if (run > best) { best = run; at = y - run + 1; }
+            } else run = 0;
+          }
+          return { best, at, height: c.height };
+        }, png.toString("base64")).catch(() => null);
+        if (a && a.best >= vp.height * 0.55)
+          out.push(`No ${name} tem um buraco vazio de ${a.best}px (a ${Math.round((a.at / a.height) * 100)}% da página): conteúdo escondido esperando animação ou seção sem nada. Tudo tem que aparecer e preencher a tela.`);
+      }
+      if (job.type === "landing" && name === "computador") {
+        const links = await page.evaluate(() => [...document.querySelectorAll("header a, header button")].filter((e) => e.getBoundingClientRect().width > 0).length).catch(() => 0);
+        if (links < 4) out.push("No computador o cabeçalho mostra só o nome: o menu com as seções tem que aparecer.");
+      }
+      for (const e of errors.slice(0, 3)) out.push(`Erro no navegador (${name}): ${e.slice(0, 200)}`);
+      await ctx.close();
+    }
+    await browser.close();
+  } catch (e) {
+    console.error("conferência visual:", e.message);
+  } finally {
+    killTree(server);
+  }
+  return out;
+}
+
+/** Direção de arte antes de escrever código (conceito, cena de rolagem, tipografia, paleta, ritmo). */
+async function artDirection(job, plan) {
+  const file = path.join(WORK, "DIRECAO-DE-ARTE.md");
+  const previous = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  await stage("direção de arte");
+  event("step", job.changes ? "Revendo a direção de arte com o seu pedido" : "Direção de arte (antes de escrever código)");
+  const text = await askText(
+    job,
+    [
+      "Você é o diretor de arte de um estúdio premiado de sites cinematográficos. Escreva a DIREÇÃO DE ARTE que o desenvolvedor vai seguir à risca.",
+      "Responda em markdown, até 3500 caracteres, com: 1) conceito visual em uma frase; 2) a cena de rolagem assinatura (o que o visitante vê no começo, o que muda ao rolar, estado final, ligada ao negócio); 3) tipografia (2 fontes do Google Fonts) e escala; 4) paleta com códigos; 5) ordem das seções com o ritmo de cada uma (tela cheia, grade, faixa…) e como o menu leva a cada uma; 6) microinterações; 7) como fica no celular.",
+      "Padrão obrigatório:",
+      ...QUALITY[job.type === "sistema" ? "sistema" : "landing"],
+      ...(job.studies?.length ? ["", "Aprenda com estes estudos de técnica (a forma de fazer, sem copiar):", ...job.studies.map((st) => `## ${st.name}\n${st.study.slice(0, 3000)}`)] : []),
+      ...(job.visual ? ["", `Estilo das fotos de referência: ${job.visual}`] : []),
+      ...(job.skills ? ["", job.skills.slice(0, 6000)] : []),
+    ].join("\n"),
+    `Pedido do cliente:\n${job.brief}\n\nPlano:\n${plan}${job.changes ? `\n\nO cliente reprovou a versão anterior e pediu:\n${job.changes}` : ""}${previous ? `\n\nDireção anterior (melhore, não repita os erros):\n${previous.slice(0, 3000)}` : ""}${job.generated?.length ? `\n\nMídias já criadas: ${job.generated.join(", ")}` : ""}`,
+  );
+  if (text.length > 200) {
+    fs.writeFileSync(file, `${text.replace(/^```\w*\n?|```$/g, "").trim()}\n`);
+    event("file", "Direção de arte", { files: ["DIRECAO-DE-ARTE.md"], path: "DIRECAO-DE-ARTE.md", code: text.slice(0, 2500) });
+  }
+  job.direction = fs.existsSync(file) ? fs.readFileSync(file, "utf8").slice(0, 4000) : null;
+}
+
+/** Confere (código + navegador) e corrige até ficar no padrão. */
+async function qualityGate(job, res, fixes) {
+  for (let round = 1; round <= 3 && res.ok; round++) {
+    await stage(`conferência de qualidade (${round})`);
+    const issues = [...qualityIssues(WORK, job.type), ...(await visualIssues(job))];
+    if (!issues.length) {
+      event("test", "Conferência de qualidade: tudo no padrão");
+      return res;
+    }
+    event("fix", `Conferência de qualidade: ${issues.length} problema(s), corrigindo (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 2500), path: "qualidade" });
+    const files = await ask(
+      job,
+      `${pickContext(WORK)}\n\nA conferência de qualidade reprovou o projeto. Corrija TODOS estes problemas, com capricho de estúdio (não remendo):\n${issues.map((x) => `- ${x}`).join("\n")}\n\nDevolva os arquivos alterados completos.`,
+      { strong: "claude" },
+    );
+    if (!applyLive(files, "Qualidade").length) break;
+    const again = await fixLoop(job, "pós-qualidade");
+    fixes.push(...again.fixes);
+    res = again;
+  }
+  const left = res.ok ? qualityIssues(WORK, job.type) : [];
+  if (left.length) event("info", `Ainda ficou fora do padrão: ${left.join(" · ").slice(0, 600)}`);
+  return res;
+}
+
 async function generateImages(job) {
   const list = (job.images ?? []).slice(0, 6);
   const out = [];
@@ -536,13 +765,16 @@ async function main() {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, bytes);
   }
+  ensureBrandIcons(job);
   event("step", job.base ? "Abrindo o projeto anterior para ajustar" : `Começando: ${job.plan?.name ?? "projeto"}`);
+  if (job.studies?.length) event("info", `Estudando: ${job.studies.map((st) => st.name).join(", ")}`);
   if (!job.base && job.images?.length) {
     event("step", `Criando ${job.images.length} mídia(s) com as ferramentas da Nexus${job.references?.length ? " (guiadas pelas suas fotos de referência)" : ""}`);
     job.generated = await generateImages(job);
   }
   const assetNote = job.assets?.length ? `\nFotos do cliente para usar no site, em public/assets/ (use com \`\${import.meta.env.BASE_URL}assets/nome\`): ${job.assets.join(", ")}` : "";
   const plan = typeof job.plan === "string" ? job.plan : JSON.stringify(job.plan, null, 2);
+  await artDirection(job, plan);
   const steps = job.changes
     ? [{ title: "Ajustes pedidos", detail: job.changes }]
     : (job.plan?.steps ?? [{ title: "Construir", detail: job.brief }]);
@@ -554,7 +786,7 @@ async function main() {
       job,
       `Pedido do cliente:\n${job.brief}\n\nPlano aprovado:\n${plan}${assetNote}\n\n${job.base ? "Este projeto partiu de um trabalho aprovado de outro cliente: troque TODO o conteúdo (nomes, textos, contatos, imagens) pelo deste pedido e mantenha só a qualidade e a estrutura.\n\n" : ""}${pickContext(WORK)}\n\nAgora faça a etapa ${i + 1} de ${steps.length}: ${s.title}\n${s.detail ?? ""}`,
       // divisão: Claude no visual/texto, Codex na lógica/dados
-      { strong: job.strong ? (s.who === "logic" ? "codex" : "claude") : false },
+      { strong: s.who === "logic" ? "codex" : "claude" },
     );
     applyLive(files, s.title);
     console.log(`etapa ${i + 1}: ${files.length} arquivo(s)`);
@@ -569,11 +801,11 @@ async function main() {
   // revisão de qualidade por outra IA (Gemini no Puter): compara com o plano e as skills e melhora
   if (res.ok) {
     await stage("revisão de qualidade");
-    event("step", "Revisão de qualidade por outra IA");
+    event("step", "Revisão de direção de arte");
     const files = await ask(
       job,
-      `Pedido do cliente:\n${job.brief}\n\nPlano aprovado:\n${plan}\n\n${pickContext(WORK)}\n\nVocê é o revisor. Confira se o projeto cumpre o plano e as skills (visual, responsivo, acessibilidade, desempenho, textos sem dado inventado). Corrija o que estiver abaixo do nível de um trabalho profissional. Se estiver tudo bom, devolva só o arquivo src/App.tsx sem mudanças.`,
-      { strong: "review" },
+      `Pedido do cliente:\n${job.brief}\n\nPlano aprovado:\n${plan}\n\n${pickContext(WORK)}\n\n${job.changes ? `O cliente pediu neste ajuste:\n${job.changes}\nConfira se CADA item foi feito de verdade.\n\n` : ""}Você é o revisor exigente de um estúdio premiado. Compare com a DIREÇÃO DE ARTE e o PADRÃO DE QUALIDADE: menu, ícones oficiais, telefone formatado, cena cinematográfica com ScrollTrigger, ritmo de seções, sem buracos vazios, português correto, celular. Refaça o que estiver genérico ou abaixo do nível. Se estiver tudo bom, devolva só o arquivo src/App.tsx sem mudanças.`,
+      { strong: "claude" },
     );
     if (applyLive(files, "Revisão").length) {
       const again = await fixLoop(job, "pós-revisão");
@@ -581,6 +813,8 @@ async function main() {
       res = again;
     }
   }
+
+  res = await qualityGate(job, res, fixes);
 
   if (res.ok && !job.base && job.fingerprint?.length) {
     const basePrints = printsOf(path.join(HERE, "templates", job.type));

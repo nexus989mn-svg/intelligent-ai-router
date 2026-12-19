@@ -180,12 +180,11 @@ export async function buildSkills(admin: any, phase: "plan" | "build", type: Bui
     if (type === "landing") add("premium-business-websites", ["2.", "4.", "7.", "8.", "10."], 5000);
     else add("planejamento-de-projeto", [], 800);
   } else {
-    if (type === "landing") {
-      add("premium-business-websites", ["7.", "8.", "10.", "11.", "12."], 5500);
-      add("cinematic-web-studio", ["Creative direction", "Motion and 3D", "Performance and accessibility"], 2600);
-    } else {
-      add("revisao-de-codigo", [], 600);
-    }
+    // V35: a direção cinematográfica vale para landing E sistema (o painel também precisa ser bonito)
+    if (type === "landing") add("premium-business-websites", ["7.", "8.", "10.", "11.", "12.", "15."], 6500);
+    else add("premium-business-websites", ["7.", "11.", "15."], 3000);
+    add("cinematic-web-studio", ["Creative direction", "Motion and 3D", "Performance and accessibility"], 3200);
+    if (type === "sistema") add("revisao-de-codigo", [], 600);
     add("ponytail", ["The smallest complete change"], 1200);
   }
   if (picks.length) {
@@ -206,11 +205,12 @@ export async function allStudies(db: any, type: BuildType): Promise<Study[]> {
     .order("created_at", { ascending: false })
     .limit(300);
   return ((data ?? []) as any[])
-    .filter((j) => j.meta?.type === type && j.meta?.study && (j.kind === "build_ref" ? j.meta?.active !== false : j.meta?.approved === true))
+    // V35: referência de técnica (ex.: ZIP da barbearia) vale para qualquer tipo; projeto aprovado só para o mesmo tipo
+    .filter((j) => j.meta?.study && (j.kind === "build_ref" ? j.meta?.active !== false : j.meta?.type === type && j.meta?.approved === true))
     .map((j) => ({
       id: j.id,
       name: j.kind === "build_ref" ? j.prompt : (j.meta?.plan?.name ?? j.prompt),
-      type,
+      type: (j.meta?.type ?? type) as BuildType,
       study: String(j.meta.study),
       fingerprint: Array.isArray(j.meta.fingerprint) ? j.meta.fingerprint : [],
       emb: Array.isArray(j.meta.emb) ? j.meta.emb : null,
@@ -218,7 +218,7 @@ export async function allStudies(db: any, type: BuildType): Promise<Study[]> {
     }));
 }
 
-/** Os 3 estudos mais parecidos com o pedido + a impressão digital de TODOS (a trava contra cópia vale para todos). */
+/** Estudos para o projeto (referências sempre + aprovados parecidos) + a impressão digital de TODOS (a trava contra cópia vale para todos). */
 export async function studiesFor(db: any, type: BuildType, brief: string, emb: number[] | null) {
   const all = await allStudies(db, type);
   const ranked = all
@@ -226,7 +226,10 @@ export async function studiesFor(db: any, type: BuildType, brief: string, emb: n
     .sort((a, b) => b.score - a.score);
   const fp = new Set<string>();
   for (const s of all) for (const h of s.fingerprint) if (fp.size < 20_000) fp.add(h);
-  return { top: ranked.slice(0, 3).map((x) => x.s), fingerprint: [...fp], total: all.length };
+  // V35: estudos que você mandou (referências) entram SEMPRE (até 2); os aprovados mais parecidos completam até 4
+  const refs = ranked.filter((x) => x.s.source === "referencia").slice(0, 2);
+  const approved = ranked.filter((x) => x.s.source === "aprovado").slice(0, 4 - refs.length);
+  return { top: [...refs, ...approved].map((x) => x.s), fingerprint: [...fp], total: all.length };
 }
 
 /** IA forte (Claude pelo Puter, se houver) escreve o estudo de técnica. */
