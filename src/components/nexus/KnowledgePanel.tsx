@@ -30,19 +30,23 @@ export function KnowledgePanel() {
     mutationFn: async (files: File[]) => {
       let chunks = 0;
       let skipped = 0;
+      let semantic = true;
+      let studiedFiles = 0;
       for (const f of files) {
         if (f.size > 10 * 1024 * 1024) throw new Error(`${f.name} passa de 10 MB`);
         const r: any = await add({ data: { name: f.name, mime: f.type, base64: await toB64(f) } });
         chunks += r.chunks;
         skipped += r.skipped;
+        studiedFiles += r.files ?? 0;
+        semantic = semantic && r.semantic !== false;
       }
-      return { chunks, skipped };
+      return { chunks, skipped, semantic, files: studiedFiles };
     },
     onSuccess: (r) => {
       if (r.semantic === false) {
-        toast.warning(`Salvo na biblioteca: ${r.chunks} trecho(s). A busca por significado está temporariamente indisponível; a Nexus usará busca por palavras até o Cloudflare voltar.`);
+        toast.warning(`Salvo na biblioteca: ${r.files} arquivo(s), ${r.chunks} trecho(s). A busca por significado está temporariamente indisponível; a Nexus usará busca por palavras até o Cloudflare voltar.`);
       } else {
-        toast.success(`Estudado: ${r.chunks} trecho(s)${r.skipped ? `. ${r.skipped} arquivo(s) com chave ou senha ficaram de fora.` : ""}`);
+        toast.success(`Estudado: ${r.files} arquivo(s), ${r.chunks} trecho(s)${r.skipped ? `. ${r.skipped} arquivo(s) com chave ou senha ficaram de fora.` : ""}`);
       }
       q.refetch();
     },
