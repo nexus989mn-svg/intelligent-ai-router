@@ -19,7 +19,7 @@ export function fnv(text: string) {
 }
 
 const CODE = /\.(m?[jt]sx?|cjs|vue|svelte|css|scss|html|astro)$/i;
-const SKIP = /(^|\/)(node_modules|dist|build|\.next|vendor|public)\//;
+const SKIP = /(^|\/)(node_modules|\.git|dist|build|\.next|vendor|coverage)\//;
 
 /** Impressão digital do código: hashes das linhas significativas (até 6000). */
 export function fingerprint(files: { path: string; content: string }[], max = 6000) {
