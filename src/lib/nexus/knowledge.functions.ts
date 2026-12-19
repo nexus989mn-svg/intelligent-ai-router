@@ -58,16 +58,29 @@ export async function knowledgeAddCore(data: z.infer<typeof knowledgeAddInput>, 
   const { looksSecret } = await import("./study");
   const bytes = Uint8Array.from(atob(data.base64.replace(/^data:[^,]+,/, "")), (c) => c.charCodeAt(0));
   const files: { name: string; text: string }[] = [];
-  if (/\.zip$/i.test(data.name)) {
-    const { unzipSync, strFromU8 } = await import("fflate");
-    const all = unzipSync(bytes);
-    for (const [path, b] of Object.entries(all)) {
-      if (SKIP_PATH.test(`/${path}`) || !TEXT_EXT.test(path) || b.length > 400_000 || /(^|\/)\.env/.test(path)) continue;
-      files.push({ name: `${data.name}/${path}`, text: strFromU8(b) });
+  // Alguns Androids/navegadores enviam ZIP sem extensão ou com MIME genérico.
+  const zipMagic = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b &&
+    ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06) || (bytes[2] === 0x07 && bytes[3] === 0x08));
+  const isZip = /\\.zip$/i.test(data.name) || /application\\/(?:zip|x-zip-compressed)/i.test(data.mime) || zipMagic;
+  if (isZip) {
+    let all: Record<string, Uint8Array>;
+    try {
+      const { unzipSync } = await import("fflate");
+      all = unzipSync(bytes);
+    } catch {
+      throw new Error("O ZIP não pôde ser aberto. Verifique se o arquivo está completo e não protegido por senha.");
+    }
+    for (const [rawPath, b] of Object.entries(all)) {
+      const path = rawPath.replace(/\\\\/g, "/").replace(/^\\/+/, "");
+      if (!path || path.endsWith("/") || SKIP_PATH.test(`/${path}`) || !TEXT_EXT.test(path) || b.length > 400_000 || /(^|\\/)\\.env/i.test(path)) continue;
+      files.push({ name: `${data.name}/${path}`, text: new TextDecoder("utf-8", { fatal: false }).decode(b) });
       if (files.length >= 120) break;
     }
+    if (!files.length) {
+      throw new Error("O ZIP abriu, mas não encontrei arquivos de texto/código compatíveis. Envie um ZIP com arquivos como .html, .css, .js, .ts, .tsx, .json, .md ou .txt.");
+    }
   } else if (TEXT_EXT.test(data.name) || data.mime.startsWith("text/")) {
-    files.push({ name: data.name, text: new TextDecoder().decode(bytes) });
+    files.push({ name: data.name, text: new TextDecoder("utf-8", { fatal: false }).decode(bytes) });
   } else {
     const t = await fileToText(data.name, bytes, data.mime);
     if (!t) throw new Error("Não consegui ler esse arquivo. Tente PDF, Word, texto ou ZIP.");
@@ -78,7 +91,7 @@ export async function knowledgeAddCore(data: z.infer<typeof knowledgeAddInput>, 
   let semantic = true;
   for (const f of files) {
     if (looksSecret(f.text)) {
-      skipped++; // arquivo com chave/senha não entra
+      skipped++;
       continue;
     }
     const indexed = await indexDoc(db, { source: "upload", ref: f.name, title: f.name, text: f.text });
