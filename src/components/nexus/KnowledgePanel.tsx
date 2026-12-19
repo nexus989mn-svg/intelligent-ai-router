@@ -2,7 +2,6 @@
 import { useRef, useState } from "react";
 import { Learned, References } from "./BuildPanel";
 import { MediaRefsPanel } from "./MediaRefsPanel";
-import { CinematicExamples } from "./CinematicExamples";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
@@ -148,7 +147,6 @@ export function KnowledgePanel() {
         ))}
       </div>
       <StudiesSection />
-      <CinematicExamples />
     </div>
   );
 }
