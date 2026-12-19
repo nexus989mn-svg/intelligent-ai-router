@@ -5,6 +5,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import type { BoltActionKind } from "./actions";
 import { LOCAL_ACTION_KINDS } from "./actions";
+import { z } from "zod";
 
 async function assertAdmin(ctx: { supabase: any; userId: string; claims?: any }) {
   const { requireAdmin } = await import("@/lib/nexus/security.server");
@@ -176,7 +177,20 @@ export const boltCreateProject = createServerFn({ method: "POST" })
 
 export const boltUpdateProject = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: { id: string; patch: Record<string, unknown> }) => d)
+  .inputValidator((d: unknown) =>
+    z.object({
+      id: z.string().uuid(),
+      patch: z.object({
+        name: z.string().trim().min(1).max(120).optional(),
+        description: z.string().max(2000).nullable().optional(),
+        framework: z.string().max(80).nullable().optional(),
+        language: z.string().max(80).nullable().optional(),
+        runner_id: z.string().uuid().nullable().optional(),
+        git_url: z.string().url().max(500).nullable().optional(),
+        git_branch: z.string().max(120).nullable().optional(),
+      }).strict(),
+    }).parse(d),
+  )
   .handler(async ({ data, context }) => {
     await assertAdmin(context);
     const { data: row, error } = await context.supabase

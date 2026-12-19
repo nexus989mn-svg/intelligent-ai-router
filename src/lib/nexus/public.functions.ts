@@ -6,28 +6,24 @@ export const publicGetStatus = createServerFn({ method: "GET" }).handler(async (
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { data: providers } = await supabaseAdmin
     .from("providers")
-    .select("name, slug, status, enabled, queue_position, last_used_at")
+    .select("name, slug, status, enabled, queue_position, last_used_at, request_count")
     .order("queue_position", { ascending: true });
 
   const active = (providers ?? []).filter((p) => p.enabled && p.status === "active");
-  const { count: totalRequests } = await supabaseAdmin
-    .from("request_logs")
-    .select("*", { count: "exact", head: true });
-  const { data: lastOk } = await supabaseAdmin
-    .from("request_logs")
-    .select("ts, provider_slug")
-    .eq("success", true)
-    .order("ts", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  // Agregados públicos vêm do contador dos provedores, sem ler o histórico privado de chamadas.
+  const totalRequests = (providers ?? []).reduce((sum, p) => sum + Number(p.request_count ?? 0), 0);
+  const lastActivity = (providers ?? []).reduce<string | null>((latest, p) => {
+    if (!p.last_used_at) return latest;
+    return !latest || p.last_used_at > latest ? p.last_used_at : latest;
+  }, null);
 
   return {
     online: active.length > 0,
     activeCount: active.length,
     totalProviders: providers?.length ?? 0,
     currentProvider: active[0]?.name ?? null,
-    totalRequests: totalRequests ?? 0,
-    lastActivity: lastOk?.ts ?? null,
+    totalRequests,
+    lastActivity,
   };
 });
 

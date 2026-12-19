@@ -15,6 +15,13 @@
       "when": 1795100231043,
       "tag": "0001_mesh3d_models",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797683987184,
+      "tag": "0002_secure_invited_admin_roles",
+      "breakpoints": true
     }
   ]
 }

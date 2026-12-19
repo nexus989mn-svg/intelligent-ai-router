@@ -12,7 +12,7 @@ const CORS = {
 
 function authOk(req: Request) {
   const token = process.env.NEXUS_GATEWAY_TOKEN;
-  if (!token) return true;
+  if (!token) return false;
   return (req.headers.get("authorization") || "") === `Bearer ${token}`;
 }
 
@@ -47,10 +47,12 @@ export async function handleMediaRequest(request: Request, forcedKind?: (typeof 
     if (!sampleUrl && !voiceId)
       return json({ error: { message: "voice_id (voz clonada) obrigatório" } }, { status: 400 });
     if (voiceId) {
+      const voiceValue = String(voiceId);
+      const isUuid = /^[0-9a-f-]{36}$/i.test(voiceValue);
       const { data: v } = await supabaseAdmin
         .from("mq_voices")
         .select("id, name, provider, external_voice_id, language, sample_url")
-        .or(`id.eq.${voiceId},name.eq.${voiceId}`)
+        .eq(isUuid ? "id" : "name", voiceValue)
         .maybeSingle();
       if (!v) return json({ error: { message: "Voz clonada não encontrada" } }, { status: 404 });
 
@@ -87,7 +89,8 @@ export async function handleMediaRequest(request: Request, forcedKind?: (typeof 
       }
       if (!v.sample_url)
         return json({ error: { message: "Voz sem amostra de áudio" } }, { status: 400 });
-      sampleUrl = v.sample_url;
+      const { freshVoiceSampleUrl } = await import("@/lib/nexus/media/voice-sample.server");
+      sampleUrl = await freshVoiceSampleUrl(supabaseAdmin, v.sample_url);
     }
   }
 

@@ -485,7 +485,11 @@ async function notifyCustomerCallback(task: { customer_data?: unknown; requested
 }
 
 export async function saveScreenshotBytes(taskId: string, label: string | null, bytes: Uint8Array, contentType = "image/png") {
-  const ext = contentType.includes("jpeg") ? "jpg" : "png";
+  if (bytes.length > 15 * 1024 * 1024) throw new Error("screenshot_too_large");
+  const { assertFileKind } = await import("@/lib/nexus/file-validation");
+  const kind = assertFileKind(bytes, ["png", "jpeg"]);
+  contentType = kind === "jpeg" ? "image/jpeg" : "image/png";
+  const ext = kind === "jpeg" ? "jpg" : "png";
   const path = `${taskId}/${Date.now()}-${(label || "shot").replace(/[^a-z0-9_-]/gi, "")}.${ext}`;
   const up = await supabaseAdmin.storage.from(SHOTS_BUCKET).upload(path, bytes, { contentType, upsert: false });
   if (up.error) throw new Error(up.error.message);

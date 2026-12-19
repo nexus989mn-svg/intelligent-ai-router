@@ -40,13 +40,15 @@ export async function createGhJob(
 export async function startVoicePrep(db: any, voice: { id: string; name: string; sample_url: string }) {
   if (!process.env.GITHUB_FILM_TOKEN || !voice.sample_url) return null;
   try {
+    const { freshVoiceSampleUrl } = await import("./media/voice-sample.server");
+    const refUrl = await freshVoiceSampleUrl(db, voice.sample_url);
     return await createGhJob(db, {
       kind: "voice_prep",
       prompt: `Limpar amostra: ${voice.name}`,
       model: "demucs",
       source: "voice",
       workflow: "nexus-voice.yml",
-      meta: { voice_id: voice.id, voice_name: voice.name, ref_url: voice.sample_url },
+      meta: { voice_id: voice.id, voice_name: voice.name, ref_url: refUrl },
     });
   } catch {
     return null;

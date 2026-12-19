@@ -1,5 +1,12 @@
 # Roadmap
 
+## Correção dos alertas selecionados (19/dez/2026)
+- [x] Exigir credencial nas rotas públicas selecionadas, inclusive quando o segredo não estiver configurado.
+- [x] Exigir e-mail confirmado para administrador convidado e revogar acesso ao remover o convite.
+- [x] Validar conteúdo real dos uploads selecionados, isolar prévias e restringir campos persistidos.
+- [x] Remover a credencial exposta da documentação e encurtar links privados selecionados.
+- [x] Concluir testes, nova verificação e atualização do estado dos alertas: 39 corrigidos, 21 não aplicáveis; 26 alertas fora da seleção permanecem para revisão futura.
+
 ## Correção da criação de sites (19/dez/2026)
 - [x] Detectar correções sem alterações, tentar outra rota e interromper erros repetidos sem progresso.
 - [x] Conferir novamente o site após a última correção e não declarar sucesso com problemas pendentes.

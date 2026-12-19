@@ -554,7 +554,7 @@ Grouq API Key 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
 
 Open Router Key - Design - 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
 
-Cerebras Cloud - csk-pp52fej6m6e23dythkvrmm8hy8m65849pwf6c5682wfhhc84
+Cerebras Cloud - configure somente pelo segredo CEREBRAS_API_KEY (credencial anterior removida da documentação)
 
 Cloudflare Token API cfut_InHa8Evnp1APgy1aWnHrKpzIlsCqDehBwb1X6OUOff4194d8
 

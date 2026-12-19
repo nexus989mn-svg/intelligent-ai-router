@@ -19,7 +19,7 @@ function json(data: unknown, init?: ResponseInit) {
 
 function authOk(req: Request) {
   const token = process.env["NEXUS_GATEWAY_TOKEN"];
-  if (!token) return true;
+  if (!token) return false;
   const header = req.headers.get("authorization") || "";
   return header === `Bearer ${token}` || req.headers.get("x-api-key") === token;
 }
@@ -97,9 +97,20 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
             /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
               value,
             );
-          let query = supabaseAdmin.from("executor_companies").select("id, enabled, name, slug");
-          query = isUuid ? query.eq("id", value) : query.or(`slug.eq.${value},name.eq.${value}`);
-          let { data: matches } = await query.limit(2);
+          let matches: any[] | null = null;
+          if (isUuid) {
+            const result = await supabaseAdmin.from("executor_companies").select("id, enabled, name, slug").eq("id", value).limit(2);
+            matches = result.data;
+          } else {
+            // Valores ficam em filtros separados: texto da empresa nunca vira sintaxe PostgREST.
+            const [bySlug, byName] = await Promise.all([
+              supabaseAdmin.from("executor_companies").select("id, enabled, name, slug").eq("slug", value).limit(2),
+              supabaseAdmin.from("executor_companies").select("id, enabled, name, slug").eq("name", value).limit(2),
+            ]);
+            matches = [...(bySlug.data ?? []), ...(byName.data ?? [])].filter(
+              (row, index, rows) => rows.findIndex((candidate) => candidate.id === row.id) === index,
+            );
+          }
           let found = matches ?? [];
           if (!found.length) {
             // Igual ao Executor: a primeira chamada de uma empresa nova a registra,
@@ -121,7 +132,7 @@ export const Route = createFileRoute("/api/public/v1/design/jobs")({
               const again = await supabaseAdmin
                 .from("executor_companies")
                 .select("id, enabled, name, slug")
-                .or(`id.eq.${id},slug.eq.${slug}`)
+                .eq(isUuid ? "id" : "slug", isUuid ? id : slug)
                 .limit(1);
               if (!again.data?.length)
                 return json(

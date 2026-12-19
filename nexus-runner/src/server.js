@@ -22,10 +22,15 @@ if (!TOKEN) console.warn("[runner] NEXUS_RUNNER_TOKEN vazio — modo INSEGURO");
 await fs.mkdir(ROOT, { recursive: true });
 
 const app = Fastify({ logger: { level: "info" } });
-await app.register(websocket);
+await app.register(websocket, {
+  options: {
+    // Recusa o handshake antes de alocar um socket para chamadores sem credencial.
+    verifyClient: (info, done) => done(authOk(info.req), 401, "Unauthorized"),
+  },
+});
 
 function authOk(req) {
-  if (!TOKEN) return true;
+  if (!TOKEN) return false;
   return req.headers.authorization === `Bearer ${TOKEN}`;
 }
 

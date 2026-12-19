@@ -57,10 +57,14 @@ async function projectZip(b: Record<string, any>): Promise<{ bytes: Uint8Array; 
   if (typeof b.zip_base64 === "string" && b.zip_base64.length > 100) {
     const bytes = b64ToBytes(b.zip_base64);
     if (bytes.length > MAX_ZIP) throw new Error("ZIP maior que 25 MB");
+    const { assertFileKind } = await import("../file-validation");
+    assertFileKind(bytes, ["zip"]);
     return { bytes, name: String(b.name ?? "projeto.zip").slice(0, 120) };
   }
   if (typeof b.zip_url === "string") {
     const { bytes } = await fetchBytes(b.zip_url, MAX_ZIP);
+    const { assertFileKind } = await import("../file-validation");
+    assertFileKind(bytes, ["zip"]);
     return { bytes, name: String(b.name ?? b.zip_url.split("/").pop() ?? "projeto.zip").slice(0, 120) };
   }
   if (typeof b.github === "string" && b.github.trim()) {

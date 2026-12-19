@@ -96,6 +96,9 @@ export async function mesh3dPrepareCore(data: z.infer<typeof mesh3dPrepareInput>
     bytes: b64ToBytes(data.imageBase64),
     mime: data.mime === "image/jpg" ? "image/jpeg" : data.mime,
   };
+  const { assertFileKind } = await import("./file-validation");
+  const imageKind = assertFileKind(original.bytes, ["png", "jpeg", "webp"]);
+  original.mime = `image/${imageKind}`;
   const ext = (original.mime.split("/")[1] ?? "png").replace("jpeg", "jpg");
   const imagePath = `photos/${crypto.randomUUID()}.${ext}`;
   const up = await supabaseAdmin.storage
@@ -225,7 +228,9 @@ export async function mesh3dGenerateCore(data: z.infer<typeof mesh3dGenerateInpu
   const engineRemoveBg = data.removeBackground;
   const ext = (mime.split("/")[1] ?? "png").replace("jpeg", "jpg");
   const inBytes = engine?.bytes ?? bytes;
-  const inMime = engine?.mime ?? mime;
+  const { assertFileKind } = await import("./file-validation");
+  const inputKind = assertFileKind(inBytes, ["png", "jpeg", "webp"]);
+  const inMime = `image/${inputKind}`;
   const inExt = (inMime.split("/")[1] ?? "png").replace("jpeg", "jpg");
   if (!imagePath) {
     imagePath = `photos/${crypto.randomUUID()}.${ext}`;
@@ -554,7 +559,7 @@ export const mesh3dList = createServerFn({ method: "GET" })
       ),
     );
     const { data: signed } = paths.length
-      ? await context.supabase.storage.from("mesh3d").createSignedUrls(paths, 3600)
+      ? await context.supabase.storage.from("mesh3d").createSignedUrls(paths, 300)
       : { data: [] as any[] };
     const map = new Map((signed ?? []).map((x: any) => [x.path, x.signedUrl]));
     return rows.map((r: any) => ({
@@ -659,9 +664,12 @@ export const mesh3dSavePreview = createServerFn({ method: "POST" })
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const path = `previews/${data.id}.glb`;
+    const bytes = b64ToBytes(data.glbBase64);
+    const { assertFileKind } = await import("./file-validation");
+    assertFileKind(bytes, ["glb"]);
     const up = await supabaseAdmin.storage
       .from("mesh3d")
-      .upload(path, b64ToBytes(data.glbBase64), { contentType: "model/gltf-binary", upsert: true });
+      .upload(path, bytes, { contentType: "model/gltf-binary", upsert: true });
     if (up.error) throw new Error(up.error.message);
     await mergeSettings(supabaseAdmin, data.id, { preview_path: path });
     const sig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(path, 3600);
@@ -688,9 +696,12 @@ export const mesh3dSavePainted = createServerFn({ method: "POST" })
     if (!src) throw new Error("model_not_found");
     const fileName = "textura-foto.glb";
     const modelPath = `models/${crypto.randomUUID()}/${fileName}`;
+    const bytes = b64ToBytes(data.glbBase64);
+    const { assertFileKind } = await import("./file-validation");
+    assertFileKind(bytes, ["glb"]);
     const up = await supabaseAdmin.storage
       .from("mesh3d")
-      .upload(modelPath, b64ToBytes(data.glbBase64), { contentType: "model/gltf-binary" });
+      .upload(modelPath, bytes, { contentType: "model/gltf-binary" });
     if (up.error) throw new Error(`save_model: ${up.error.message}`);
     const { data: row, error } = await supabaseAdmin
       .from("mesh3d_models")

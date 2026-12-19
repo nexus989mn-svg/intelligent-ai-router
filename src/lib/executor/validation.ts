@@ -2,14 +2,12 @@
 import { z } from "zod";
 import { EXECUTOR_ACTIONS } from "./types";
 
-export const CustomerSchema = z
-  .object({
-    name: z.string().min(2).max(120).optional(),
-    phone: z.string().min(8).max(30).optional(),
-    email: z.string().email().max(160).optional(),
-    notes: z.string().max(1000).optional(),
-  })
-  .passthrough();
+export const CustomerSchema = z.object({
+  name: z.string().min(2).max(120).optional(),
+  phone: z.string().min(8).max(30).optional(),
+  email: z.string().email().max(160).optional(),
+  notes: z.string().max(1000).optional(),
+});
 
 export const CreateTaskSchema = z.object({
   /** Aceita o UUID interno, o slug ou o nome exato cadastrado da empresa. */
@@ -51,7 +49,7 @@ export const LogSchema = z.object({
 export const ScreenshotSchema = z.object({
   label: z.string().max(120).nullable().optional(),
   /** PNG/JPEG em base64 (sem prefixo data:). */
-  data_base64: z.string().min(64),
+  data_base64: z.string().min(64).max(20_000_000),
 });
 
 /** Normaliza telefone para dígitos (mantém + inicial). */

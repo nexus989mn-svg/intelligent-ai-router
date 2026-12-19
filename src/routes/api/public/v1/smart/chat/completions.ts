@@ -13,7 +13,7 @@ const JSONH = { "Content-Type": "application/json", ...CORS };
 
 function authOk(req: Request) {
   const token = process.env.NEXUS_GATEWAY_TOKEN;
-  if (!token) return true;
+  if (!token) return false;
   return (req.headers.get("authorization") || "") === `Bearer ${token}`;
 }
 

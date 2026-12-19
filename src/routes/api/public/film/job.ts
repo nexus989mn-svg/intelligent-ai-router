@@ -84,7 +84,8 @@ export const Route = createFileRoute("/api/public/film/job")({
         if (new URL(request.url).searchParams.get("asset") === "ref") {
           const url = r.job.meta?.ref_url;
           if (!["voice_gh", "voice_prep"].includes(r.job.kind) || !url) return json({ error: "sem amostra" }, 404);
-          const a = await fetch(url);
+          const { freshVoiceSampleUrl } = await import("@/lib/nexus/media/voice-sample.server");
+          const a = await fetch(await freshVoiceSampleUrl(r.db, url));
           if (!a.ok) return json({ error: `amostra indisponível (${a.status})` }, 502);
           return new Response(a.body, { headers: { "Content-Type": a.headers.get("content-type") ?? "application/octet-stream" } });
         }
@@ -408,6 +409,8 @@ export const Route = createFileRoute("/api/public/film/job")({
           const { data: fresh } = await r.db.from("mq_jobs").select("meta, started_at").eq("id", r.job.id).single();
           const meta = { ...(fresh?.meta ?? r.job.meta) };
           if (part && /^shot-(desktop|celular)$/.test(part)) {
+            const { assertFileKind } = await import("@/lib/nexus/file-validation");
+            assertFileKind(bytes, ["png"]);
             const shotPath = `builds/${r.job.id}/${part}.png`;
             const up = await r.db.storage.from(BUCKET).upload(shotPath, bytes, { contentType: "image/png", upsert: true });
             if (up.error) return json({ error: up.error.message }, 500);
@@ -418,6 +421,8 @@ export const Route = createFileRoute("/api/public/film/job")({
           }
           if (part) return json({ error: "parte inválida" }, 400);
           const zipPath = `builds/${r.job.id}.zip`;
+          const { assertFileKind } = await import("@/lib/nexus/file-validation");
+          assertFileKind(bytes, ["zip"]);
           const up = await r.db.storage.from(BUCKET).upload(zipPath, bytes, { contentType: "application/zip", upsert: true });
           if (up.error) return json({ error: up.error.message }, 500);
           const signed = await r.db.storage.from(BUCKET).createSignedUrl(zipPath, SIGNED_TTL);
@@ -459,13 +464,15 @@ export const Route = createFileRoute("/api/public/film/job")({
         }
         const prep = r.job.kind === "voice_prep";
         const voice = r.job.kind === "voice_gh";
+        const { assertFileKind } = await import("@/lib/nexus/file-validation");
+        assertFileKind(bytes, [prep ? "wav" : voice ? "mp3" : "mp4"]);
         const mime = prep ? "audio/wav" : voice ? "audio/mpeg" : "video/mp4";
         const path = prep
           ? `voices/clean/${r.job.meta?.voice_id}-${Date.now()}.wav`
           : `${voice ? "voice" : "film"}/${new Date().toISOString().slice(0, 10)}/${r.job.id}.${voice ? "mp3" : "mp4"}`;
         const up = await r.db.storage.from(BUCKET).upload(path, bytes, { contentType: mime, upsert: true });
         if (up.error) return json({ error: up.error.message }, 500);
-        const signed = await r.db.storage.from(BUCKET).createSignedUrl(path, SIGNED_TTL);
+        const signed = await r.db.storage.from(BUCKET).createSignedUrl(path, prep ? 300 : SIGNED_TTL);
         const started = r.job.started_at ? new Date(r.job.started_at).getTime() : Date.now();
         await r.db
           .from("mq_jobs")
@@ -479,8 +486,8 @@ export const Route = createFileRoute("/api/public/film/job")({
           })
           .eq("id", r.job.id);
         // amostra limpa passa a ser a da voz (a original fica guardada no pedido)
-        if (prep && r.job.meta?.voice_id && signed.data?.signedUrl)
-          await r.db.from("mq_voices").update({ sample_url: signed.data.signedUrl }).eq("id", r.job.meta.voice_id);
+        if (prep && r.job.meta?.voice_id)
+          await r.db.from("mq_voices").update({ sample_url: `storage://${BUCKET}/${path}` }).eq("id", r.job.meta.voice_id);
         if (r.job.meta?.api?.callback_url) {
           const { notifyApiJob } = await import("@/lib/nexus/api/keys.server");
           await notifyApiJob(r.job, { status: "pronto", url: signed.data?.signedUrl ?? null, mime });

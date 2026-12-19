@@ -18,7 +18,7 @@ const CORS = {
 
 function authOk(req: Request) {
   const token = process.env.NEXUS_GATEWAY_TOKEN;
-  if (!token) return true; // open if not configured (initial bootstrap)
+  if (!token) return false;
   const h = req.headers.get("authorization") || "";
   return h === `Bearer ${token}`;
 }
@@ -190,15 +190,17 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
                 { status: 400 },
               );
             }
+            const voiceValue = String(voiceId);
             const { data: v } = await supabaseAdmin
               .from("mq_voices")
               .select("sample_url")
-              .or(`id.eq.${voiceId},name.eq.${voiceId}`)
+              .eq(/^[0-9a-f-]{36}$/i.test(voiceValue) ? "id" : "name", voiceValue)
               .maybeSingle();
             if (!v?.sample_url) {
               return json({ error: { message: "Voz clonada não encontrada" } }, { status: 404 });
             }
-            sampleUrl = v.sample_url;
+            const { freshVoiceSampleUrl } = await import("@/lib/nexus/media/voice-sample.server");
+            sampleUrl = await freshVoiceSampleUrl(supabaseAdmin, v.sample_url);
           }
           const mr = await runMedia(supabaseAdmin, {
             kind: mediaKind,

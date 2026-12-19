@@ -14,7 +14,7 @@ const CORS = {
 
 function authOk(req: Request) {
   const token = process.env.NEXUS_GATEWAY_TOKEN;
-  if (!token) return true;
+  if (!token) return false;
   const bearer = req.headers.get("authorization") || "";
   return bearer === `Bearer ${token}` || req.headers.get("x-api-key") === token;
 }

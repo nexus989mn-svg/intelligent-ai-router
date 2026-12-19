@@ -173,7 +173,11 @@ export const mqListVoices = createServerFn({ method: "GET" })
       )
       .order("created_at", { ascending: false });
     if (error) throw new Error(error.message);
-    return data ?? [];
+    const { freshVoiceSampleUrl } = await import("./voice-sample.server");
+    return await Promise.all((data ?? []).map(async (voice) => ({
+      ...voice,
+      sample_url: voice.sample_url ? await freshVoiceSampleUrl(context.supabase, voice.sample_url) : "",
+    })));
   });
 
 /** Quais pontes premium estão configuradas (chaves presentes). */
@@ -266,15 +270,18 @@ export const mqCreateVoice = createServerFn({ method: "POST" })
     const { b64ToBytes } = await import("./providers");
     const provider = data.provider ?? "free";
     const bytes = b64ToBytes(data.fileBase64);
-    const safe = data.fileName.replace(/[^\w.-]/g, "_");
-    const path = `voices/${context.userId}/${Date.now()}-${safe}`;
+    const { assertFileKind } = await import("../file-validation");
+    const kind = assertFileKind(bytes, ["wav", "mp3", "ogg", "flac", "mp4", "webm"]);
+    const contentType = kind === "mp3" ? "audio/mpeg" : kind === "mp4" ? "audio/mp4" : `audio/${kind}`;
+    const extension = kind === "mp3" ? "mp3" : kind === "mp4" ? "m4a" : kind;
+    const path = `voices/${context.userId}/${Date.now()}-${crypto.randomUUID()}.${extension}`;
     const up = await supabaseAdmin.storage
       .from("nexus-media")
-      .upload(path, bytes, { contentType: data.contentType || "audio/wav", upsert: true });
+      .upload(path, bytes, { contentType, upsert: true });
     if (up.error) throw new Error(up.error.message);
     const signed = await supabaseAdmin.storage
       .from("nexus-media")
-      .createSignedUrl(path, 60 * 60 * 24 * 365);
+      .createSignedUrl(path, 300);
 
     let externalVoiceId: string | null = null;
     if (provider !== "free") {
@@ -284,8 +291,8 @@ export const mqCreateVoice = createServerFn({ method: "POST" })
         description: data.description,
         language: data.language ?? "pt",
         bytes,
-        fileName: safe,
-        contentType: data.contentType || "audio/wav",
+        fileName: path.split("/").pop()!,
+        contentType,
       });
       if (!res.ok || !res.externalVoiceId)
         throw new Error(res.error ?? `Falha ao clonar em ${provider}`);
@@ -303,7 +310,7 @@ export const mqCreateVoice = createServerFn({ method: "POST" })
         external_voice_id: externalVoiceId,
         status: "ready",
         sample_seconds: data.seconds ?? null,
-        sample_url: signed.data?.signedUrl ?? "",
+        sample_url: `storage://nexus-media/${path}`,
         created_by: context.userId,
       })
       .select(
@@ -316,7 +323,7 @@ export const mqCreateVoice = createServerFn({ method: "POST" })
       const { startVoicePrep } = await import("../gh-jobs.server");
       await startVoicePrep(supabaseAdmin as any, row as any);
     }
-    return row;
+    return row ? { ...row, sample_url: signed.data?.signedUrl ?? "" } : row;
   });
 
 export const mqDeleteVoice = createServerFn({ method: "POST" })
@@ -382,11 +389,12 @@ export const mqSpeakVoice = createServerFn({ method: "POST" })
       });
 
     const { runMedia } = await import("./router");
+    const { freshVoiceSampleUrl } = await import("./voice-sample.server");
     return await runMedia(supabaseAdmin, {
       kind: "voice_clone",
       text: data.text,
       language: data.language ?? voice.language ?? "pt",
-      sampleUrl: voice.sample_url,
+      sampleUrl: await freshVoiceSampleUrl(supabaseAdmin, voice.sample_url),
       source: "panel",
       createdBy: context.userId,
       strictClone: true,

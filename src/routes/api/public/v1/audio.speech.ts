@@ -6,6 +6,7 @@
 //   { id, status: "succeeded", audio_url, mime, voice_id, text } (ou status "failed" + error).
 import { createFileRoute } from "@tanstack/react-router";
 import { handleMediaRequest } from "./media/generations";
+import { bearerCredentialOk } from "@/lib/nexus/http-auth";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -58,7 +59,7 @@ export const Route = createFileRoute("/api/public/v1/audio/speech")({
         if (body?.callback_url) {
           const { safeCallbackUrl, createGhJob } = await import("@/lib/nexus/gh-jobs.server");
           const callback = safeCallbackUrl(body.callback_url);
-          const authOk = (headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim() === process.env.NEXUS_GATEWAY_TOKEN;
+          const authOk = bearerCredentialOk(headers, process.env["NEXUS_GATEWAY_TOKEN"]);
           const text = String(body.input ?? body.text ?? "").trim();
           if (!authOk) return Response.json({ error: "unauthorized" }, { status: 401, headers: CORS });
           if (!callback) return Response.json({ error: "callback_url inválido" }, { status: 400, headers: CORS });
