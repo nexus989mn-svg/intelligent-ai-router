@@ -822,8 +822,11 @@ export function NexusChatPanel() {
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   onFocus={() => setPlusOpen(false)}
+                  enterKeyHint="enter"
                   onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    // No celular (tela de toque) o Enter pula linha; envia pelo botão. No computador, Enter envia e Shift+Enter pula linha.
+                    const touch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
+                    if (e.key === "Enter" && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
                       e.preventDefault();
                       submit();
                     }
