@@ -424,19 +424,34 @@ async function publishPreview(job, label) {
     if (!files.includes("index.html")) throw new Error("Vite não gerou dist-preview/index.html");
     if (!files.length || files.length > 400) throw new Error(`Quantidade inválida de arquivos da prévia: ${files.length}`);
 
-    // Confere os assets referenciados no HTML antes de publicar.
+    // Confere TODOS os recursos locais declarados no HTML e no CSS antes de publicar.
+    // Não basta verificar JS/CSS: imagens inexistentes produzem uma página parcialmente quebrada.
     const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
-    const refs = [...indexHtml.matchAll(/(?:src|href)=["']([^"']+)["']/g)]
-      .map((m) => m[1])
-      .filter((u) => !/^https?:\/\//i.test(u) && /\.(?:m?js|css)(?:[?#]|$)/i.test(u));
-    for (const ref of refs) {
-      const clean = decodeURIComponent(ref.split(/[?#]/)[0]).replace(/^\//, "");
-      const parts = clean.split("/");
-      const assetIndex = parts.indexOf("assets");
-      const asset = assetIndex >= 0 ? parts.slice(assetIndex).join("/") : "";
-      if (!asset || !fs.existsSync(path.join(dir, asset))) {
-        throw new Error(`Arquivo referenciado não existe no build: ${ref}`);
+    const resourceRefs = [];
+    for (const m of indexHtml.matchAll(/(?:src|href|poster)=["']([^"'#]+)["']/gi)) resourceRefs.push(m[1]);
+    for (const m of indexHtml.matchAll(/srcset=["']([^"']+)["']/gi)) {
+      for (const candidate of m[1].split(",")) resourceRefs.push(candidate.trim().split(/\\s+/)[0]);
+    }
+    for (const cssFile of files.filter((f) => /\\.css$/i.test(f))) {
+      const css = fs.readFileSync(path.join(dir, cssFile), "utf8");
+      for (const m of css.matchAll(/url\\(\\s*["']?([^"'\\)]+)["']?\\s*\\)/gi)) resourceRefs.push(m[1].trim());
+    }
+    const missing = [];
+    for (const ref of [...new Set(resourceRefs)]) {
+      if (!ref || /^(?:data:|blob:|https?:|mailto:|tel:|#|javascript:)/i.test(ref)) continue;
+      let clean;
+      try { clean = decodeURIComponent(ref.split(/[?#]/)[0]); } catch { missing.push(`URL inválida: ${ref}`); continue; }
+      if (!clean || clean.endsWith("/")) continue;
+      const normalized = clean.replace(/^\\.\\//, "").replace(/^\\//, "");
+      const assetIndex = normalized.split("/").indexOf("assets");
+      const rel = assetIndex >= 0 ? normalized.split("/").slice(assetIndex).join("/") : normalized;
+      const candidate = path.resolve(dir, rel);
+      if (!candidate.startsWith(path.resolve(dir) + path.sep) || !fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
+        missing.push(ref);
       }
+    }
+    if (missing.length) {
+      throw new Error(`Recursos locais ausentes no site (${missing.length}): ${missing.slice(0, 20).join(", ")}`);
     }
 
     let total = 0;
