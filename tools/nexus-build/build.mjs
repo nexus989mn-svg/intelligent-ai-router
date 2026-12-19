@@ -337,8 +337,12 @@ async function fixLoop(job, label) {
     const focus = filesInLog(r.log, listFiles(WORK));
     // Codex (lógica e correção) só quando as IAs da Nexus não resolveram
     const strong = (job.strong ? i >= 2 : i >= 4) ? "codex" : false;
-    const files = await ask(job, `${pickContext(WORK, focus)}\n\nO projeto não passou:\n${r.log}\n\nCorrija a causa. Devolva só os arquivos alterados.`, { strong });
-    const touched = applyLive(files, "Correção");
+    let files = await ask(job, `${pickContext(WORK, focus)}\n\nO projeto não passou:\n${r.log}\n\nCorrija a causa raiz de TODOS os erros. Não esconda erro, não desative teste, não remova funcionalidade e não use any/ignore para mascarar TypeScript. Devolva os arquivos alterados completos.`, { strong });
+    let touched = applyLive(files, "Correção");
+    if (!touched.length) {
+      const retry = await ask(job, `${pickContext(WORK, focus)}\n\nA tentativa anterior não corrigiu nada. Resolva estes erros de forma concreta:\n${r.log}\n\nRetorne pelo menos um arquivo completo alterado no formato exigido. Não mascare nem desative testes.`, { strong: "codex" });
+      touched = applyLive(retry, "Correção Codex");
+    }
     fixes.push({ error: r.log.split("\n").filter((l) => /error|erro|failed|cannot|not found|TS\d+/i.test(l)).slice(0, 6).join("\n").slice(0, 800), files: touched });
   }
   const last = await check();
@@ -846,21 +850,29 @@ async function artDirection(job, plan) {
 /** Confere (código + navegador) e corrige até ficar no padrão. */
 async function qualityGate(job, res, fixes) {
   let remaining = [];
-  for (let round = 1; round <= 3 && res.ok; round++) {
-    await stage(`conferência de qualidade (${round})`);
+  const maxRounds = 8;
+  for (let round = 1; round <= maxRounds && res.ok; round++) {
+    await stage(`conferência de qualidade (${round}/${maxRounds})`);
     const issues = [...qualityIssues(WORK, job.type), ...(await visualIssues(job))];
     if (!issues.length) {
       event("test", "Conferência de qualidade: tudo no padrão");
       return res;
     }
     remaining = issues;
-    event("fix", `Conferência de qualidade: ${issues.length} problema(s), corrigindo (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 3500), path: "qualidade" });
-    const files = await ask(
-      job,
-      `${pickContext(WORK)}\n\nA conferência de qualidade reprovou o projeto. Corrija TODOS estes problemas, incluindo recursos ausentes, imagens quebradas e erros de JavaScript. Não declare pronto enquanto qualquer problema persistir:\n${issues.map((x) => `- ${x}`).join("\n")}\n\nDevolva os arquivos alterados completos.`,
-      { strong: "claude" },
-    );
-    if (!applyLive(files, "Qualidade").length) break;
+    event("fix", `Conferência de qualidade: ${issues.length} problema(s), corrigindo (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 5000), path: "qualidade" });
+    const prompt = `${pickContext(WORK)}\n\nA auditoria encontrou problemas reais no projeto. Corrija cada item abaixo no código, não apenas explique. Preserve as funcionalidades existentes. Não esconda erros com CSS, não desative verificações, não remova recursos e não declare concluído enquanto houver falhas. Devolva os arquivos completos alterados.\n\n${issues.map((x) => `- ${x}`).join("\n")}`;
+    const primary = round % 2 ? "claude" : "codex";
+    let files = await ask(job, prompt, { strong: primary });
+    let touched = applyLive(files, `Qualidade (${primary})`);
+    if (!touched.length) {
+      const fallback = primary === "claude" ? "codex" : "claude";
+      files = await ask(job, `${prompt}\n\nA resposta anterior não trouxe arquivos corrigidos. Faça a correção agora e retorne arquivos completos no formato obrigatório.`, { strong: fallback });
+      touched = applyLive(files, `Qualidade (${fallback})`);
+    }
+    if (!touched.length) {
+      event("fix", "A IA não devolveu uma correção aplicável; repetindo a análise com os erros e arquivos exatos.", { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 5000), path: "qualidade" });
+      continue;
+    }
     const again = await fixLoop(job, "pós-qualidade");
     fixes.push(...again.fixes);
     res = again;
@@ -868,7 +880,7 @@ async function qualityGate(job, res, fixes) {
   if (res.ok) {
     remaining = [...qualityIssues(WORK, job.type), ...(await visualIssues(job))];
     if (remaining.length) {
-      event("fix", `Reprovado: ${remaining.length} problema(s) continuam após as tentativas de correção`, { code: remaining.map((x) => `- ${x}`).join("\n").slice(0, 3500), path: "qualidade" });
+      event("fix", `Reprovado: ${remaining.length} problema(s) continuam após ${maxRounds} rodadas de correção`, { code: remaining.map((x) => `- ${x}`).join("\n").slice(0, 5000), path: "qualidade" });
       return { ok: false, qualityRejected: true, fixes, log: `Conferência de qualidade reprovada:\n${remaining.join("\n")}` };
     }
   }
