@@ -39,7 +39,11 @@ export function KnowledgePanel() {
       return { chunks, skipped };
     },
     onSuccess: (r) => {
-      toast.success(`Estudado: ${r.chunks} trecho(s)${r.skipped ? `. ${r.skipped} arquivo(s) com chave ou senha ficaram de fora.` : ""}`);
+      if (r.semantic === false) {
+        toast.warning(`Salvo na biblioteca: ${r.chunks} trecho(s). A busca por significado está temporariamente indisponível; a Nexus usará busca por palavras até o Cloudflare voltar.`);
+      } else {
+        toast.success(`Estudado: ${r.chunks} trecho(s)${r.skipped ? `. ${r.skipped} arquivo(s) com chave ou senha ficaram de fora.` : ""}`);
+      }
       q.refetch();
     },
     onError: (e: any) => toast.error(e.message),
