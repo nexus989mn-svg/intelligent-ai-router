@@ -63,7 +63,21 @@ export async function recall(admin: any, query: string, opts: { library?: boolea
   const q = query.trim().slice(0, 2000);
   if (q.length < 3) return { text: "", emb: null as number[] | null, used: 0 };
   const e = await embed([q]);
-  if (!e) return { text: "", emb: null, used: 0 };
+  if (!e) {
+    if (opts.library === false) return { text: "", emb: null, used: 0 };
+    const terms = [...new Set(q.toLocaleLowerCase("pt-BR").match(/[\\p{L}\\p{N}_-]{3,}/gu) ?? [])].slice(0, 6);
+    if (!terms.length) return { text: "", emb: null, used: 0 };
+    const filters = terms.map((t) => {
+      const safe = t.replace(/[%,()]/g, "");
+      return `content.ilike.%${safe}%,title.ilike.%${safe}%`;
+    }).join(",");
+    const result = await admin.from("nexus_knowledge").select("source, ref, title, content").or(filters).limit(30);
+    const rows = (result?.data ?? []) as any[];
+    const scored = rows.map((row) => ({ ...row, similarity: terms.reduce((n, t) => n + ((`${row.title} ${row.content}`).toLocaleLowerCase("pt-BR").includes(t) ? 1 : 0), 0) / terms.length }))
+      .filter((row) => row.similarity > 0).sort((x, y) => y.similarity - x.similarity).slice(0, 5);
+    const text = recallPrompt(scored, []);
+    return { text, emb: null, used: scored.length };
+  }
   const vec = toVec(e[0]!);
   const [k, x] = await Promise.all([
     opts.library === false
@@ -167,23 +181,24 @@ export async function bestModel(admin: any, task: string) {
 /** Coloca um texto na biblioteca (troca a versão anterior do mesmo arquivo/skill). */
 export async function indexDoc(admin: any, d: { source: string; ref: string; title: string; text: string }) {
   const chunks = chunkText(d.text).slice(0, 400);
-  if (!chunks.length) return { chunks: 0 };
-  const embs = await embed(chunks.map((c) => `${d.title}\n${c}`));
-  if (!embs) throw new Error("O Cloudflare não gerou os vetores agora. Tente de novo em instantes.");
-  await admin.from("nexus_knowledge").delete().eq("source", d.source).eq("ref", d.ref);
+  if (!chunks.length) return { chunks: 0, semantic: false };
+  // O embedding é opcional: falha do serviço externo não pode impedir salvar a biblioteca.
+  const embs = await embed(chunks.map((c) => `${d.title}\\n${c}`));
   const rows = chunks.map((content, i) => ({
     source: d.source,
     ref: d.ref,
     chunk: i,
     title: d.title.slice(0, 200),
     content,
-    embedding: toVec(embs[i]!),
+    embedding: embs?.[i] ? toVec(embs[i]) : null,
   }));
+  const del = await admin.from("nexus_knowledge").delete().eq("source", d.source).eq("ref", d.ref);
+  if (del.error) throw new Error(del.error.message);
   for (let i = 0; i < rows.length; i += 50) {
     const { error } = await admin.from("nexus_knowledge").insert(rows.slice(i, i + 50));
     if (error) throw new Error(error.message);
   }
-  return { chunks: rows.length };
+  return { chunks: rows.length, semantic: !!embs };
 }
 
 /** Estuda tudo: todas as skills e as conversas antigas que ainda não viraram exemplo. */
