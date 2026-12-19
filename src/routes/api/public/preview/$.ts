@@ -24,31 +24,7 @@ export const Route = createFileRoute("/api/public/preview/$")({
           dl = await db.storage.from("nexus-media").download(`builds/${id}/site/${servedFile}`);
         }
         if (dl.error || !dl.data) return new Response("Não encontrado", { status: 404, headers: PREVIEW_HEADERS });
-        // Arquivos estáticos (JS/CSS/imagens/fontes) são servidos pelo próprio
-        // Storage via URL assinada. Isso evita que o proxy da aplicação/Cloudflare
-        // interrompa ou transforme bundles durante a transferência para o iframe.
-        // O HTML continua passando pela rota para manter o controle de MIME e CSP.
-        if (servedFile !== "index.html" && !shouldFallbackToIndex(servedFile)) {
-          const signed = await db.storage
-            .from("nexus-media")
-            .createSignedUrl(`builds/${id}/site/${servedFile}`, 60 * 30);
-          if (signed.error || !signed.data?.signedUrl) {
-            return new Response("Falha ao abrir recurso da prévia", {
-              status: 502,
-              headers: { ...PREVIEW_HEADERS, "Content-Type": "text/plain; charset=utf-8" },
-            });
-          }
-          return Response.redirect(signed.data.signedUrl, 302);
-        }
-        const body = await dl.data.arrayBuffer();
-        return new Response(body, {
-          status: 200,
-          headers: {
-            ...PREVIEW_HEADERS,
-            "Content-Type": mimeOf(servedFile),
-            "X-Content-Type-Options": "nosniff",
-          },
-        });
+        return new Response(dl.data, { headers: { "Content-Type": mimeOf(servedFile), ...PREVIEW_HEADERS } });
       },
     },
   },
