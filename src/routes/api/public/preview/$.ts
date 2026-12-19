@@ -16,15 +16,27 @@ export const Route = createFileRoute("/api/public/preview/$")({
         const { data: job } = await db.from("mq_jobs").select("kind, meta").eq("id", id).maybeSingle();
         if (job?.kind !== "build" || job.meta?.preview_key !== key || !job.meta?.preview_ok) return new Response("Prévia não encontrada", { status: 404 });
         let servedFile = file;
-        let dl = await db.storage.from("nexus-media").download(`builds/${id}/site/${servedFile}`);
-        // Rotas SPA (ex.: /dashboard) são servidas pelo index.html.
-        // O MIME precisa refletir o arquivo realmente entregue, não a URL pedida.
-        if ((dl.error || !dl.data) && shouldFallbackToIndex(servedFile)) {
+        const bucket = db.storage.from("nexus-media");
+        const objectPath = () => `builds/${id}/site/${servedFile}`;
+        // Confirma que o arquivo existe antes de assinar; rotas SPA usam index.html.
+        let exists = await bucket.list(`builds/${id}/site/${servedFile.includes("/") ? servedFile.slice(0, servedFile.lastIndexOf("/")) : ""}`, {
+          search: servedFile.split("/").pop(),
+          limit: 10,
+        });
+        const found = (exists.data ?? []).some((item: any) => item.name === servedFile.split("/").pop());
+        if (!found && shouldFallbackToIndex(servedFile)) {
           servedFile = "index.html";
-          dl = await db.storage.from("nexus-media").download(`builds/${id}/site/${servedFile}`);
+          exists = await bucket.list(`builds/${id}/site`, { search: "index.html", limit: 10 });
         }
-        if (dl.error || !dl.data) return new Response("Não encontrado", { status: 404, headers: PREVIEW_HEADERS });
-        return new Response(dl.data, { headers: { "Content-Type": mimeOf(servedFile), ...PREVIEW_HEADERS } });
+        const indexFound = servedFile === "index.html" && (exists.data ?? []).some((item: any) => item.name === "index.html");
+        if (!found && !indexFound) return new Response("Não encontrado", { status: 404, headers: PREVIEW_HEADERS });
+        // Entrega os bytes direto pelo Storage assinado, evitando que o proxy da prévia
+        // transfira cada bundle/imagem pelo runtime da aplicação/Cloudflare.
+        const signed = await bucket.createSignedUrl(objectPath(), 60 * 60);
+        if (signed.error || !signed.data?.signedUrl) {
+          return new Response("Falha ao abrir arquivo da prévia", { status: 502, headers: PREVIEW_HEADERS });
+        }
+        return Response.redirect(signed.data.signedUrl, 302);
       },
     },
   },
