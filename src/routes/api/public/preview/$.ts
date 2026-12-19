@@ -24,7 +24,20 @@ export const Route = createFileRoute("/api/public/preview/$")({
           dl = await db.storage.from("nexus-media").download(`builds/${id}/site/${servedFile}`);
         }
         if (dl.error || !dl.data) return new Response("Não encontrado", { status: 404, headers: PREVIEW_HEADERS });
-        return new Response(dl.data, { headers: { "Content-Type": mimeOf(servedFile), ...PREVIEW_HEADERS } });
+        // O Storage devolve Blob/File com metadados próprios. Materializar os bytes
+        // e definir o MIME explicitamente evita que o runtime preserve um tipo
+        // genérico/textual do objeto e faça o navegador mostrar o HTML como código.
+        const body = await dl.data.arrayBuffer();
+        const contentType = mimeOf(servedFile);
+        return new Response(body, {
+          status: 200,
+          headers: {
+            ...PREVIEW_HEADERS,
+            "Content-Type": contentType,
+            "Content-Length": String(body.byteLength),
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
       },
     },
   },
