@@ -169,17 +169,17 @@ export const Route = createFileRoute("/api/public/film/job")({
           // time do Puter: "claude" = design, "codex" = lógica, "review" = Gemini revisando
           const want = (b as any).strong === true ? "claude" : (b as any).strong;
           const role = { claude: "design", codex: "logic", review: "review" }[String(want)] as "design" | "logic" | "review" | undefined;
-          const { puterTargets } = await import("@/lib/nexus/puter-team.server");
-          const teamTargets = r.job.kind === "build" && role ? await puterTargets(r.db, role) : [];
-          // V35: sem Puter, o projeto vai para os modelos mais fortes da fila antes dos rápidos/fracos
-          const { STRONG_FALLBACK, isWeakModel } = await import("@/lib/nexus/build-quality");
-          const targets = r.job.kind === "build" && role ? [...teamTargets, ...STRONG_FALLBACK.filter((t) => !teamTargets.some((x) => x.provider_slug === t.provider_slug))] : teamTargets;
+          // Build e reparos usam somente endpoints com tier gratuito explícito.
+          // Não tentam Claude/Codex/Puter nem caem na fila geral que pode conter modelos pagos.
+          const { STRONG_FALLBACK } = await import("@/lib/nexus/build-quality");
+          const targets = r.job.kind === "build" && role ? STRONG_FALLBACK : [];
           const res = await runGateway(
             r.db,
             { messages: b.messages, max_tokens: 16000, temperature: r.job.kind === "build" ? 0.3 : 0.4 },
             {
               specialty: "code" as any,
               targets,
+              strictTargets: r.job.kind === "build" && Boolean(role),
             },
           );
           return res.ok
