@@ -664,15 +664,20 @@ export async function visualIssues(job) {
       if (spy) await ctx.addInitScript(MOTION_SPY);
       const page = await ctx.newPage();
       const errors = [];
+      const failedResources = new Set();
       page.on("pageerror", (e) => errors.push(e.message));
+      page.on("requestfailed", (r) => failedResources.add(`${r.url()} — ${r.failure()?.errorText ?? "falha de rede"}`));
+      page.on("response", (r) => { if (r.status() >= 400) failedResources.add(`${r.status()} ${r.url()}`); });
       await page.goto(url, { waitUntil: "networkidle" }).catch(() => {});
-      await page.waitForTimeout(700);
-      return { ctx, page, errors };
+      await page.waitForTimeout(1200);
+      const broken = await page.evaluate(() => [...document.images].filter((img) => img.complete && img.naturalWidth === 0).map((img) => img.currentSrc || img.src)).catch(() => []);
+      for (const src of broken) failedResources.add(`Imagem não carregou: ${src}`);
+      return { ctx, page, errors, failedResources };
     };
 
     // 1) responsividade: nada pode estourar para o lado
     for (const w of [360, 390, 768, 1440]) {
-      const { ctx, page, errors } = await open({ width: w, height: w < 800 ? 800 : 900 });
+      const { ctx, page, errors, failedResources } = await open({ width: w, height: w < 800 ? 800 : 900 });
       const h = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
       let worst = null;
       for (let y = 0; y < Math.min(h, 30000); y += 500) {
@@ -696,6 +701,7 @@ export async function visualIssues(job) {
       }
       if (worst) out.push(`Em ${w}px de largura a página estoura para o lado (${worst.sw}px de ${worst.vw}px): ${worst.bad.join(", ")}. Ajuste o layout (quebra de linha, grid, rolagem horizontal intencional com snap), sem esconder com overflow.`);
       for (const e of errors.slice(0, 2)) out.push(`Erro no navegador (${w}px): ${e.slice(0, 200)}`);
+      for (const e of [...failedResources].slice(0, 12)) out.push(`Recurso quebrado (${w}px): ${e.slice(0, 260)}`);
       if (landing && w === 1440) {
         const links = await page.evaluate(() => [...document.querySelectorAll("header a, header button")].filter((e) => e.getBoundingClientRect().width > 0).length).catch(() => 0);
         if (links < 4) out.push("No computador o cabeçalho mostra só o nome: o menu com as seções tem que aparecer.");
@@ -755,7 +761,7 @@ export async function visualIssues(job) {
 
     // 3) movimento e tela vazia, rolando como um visitante (celular e computador)
     for (const [name, vp] of [["celular", { width: 390, height: 844 }], ["computador", { width: 1440, height: 900 }]]) {
-      const { ctx, page } = await open(vp, true);
+      const { ctx, page, failedResources, errors } = await open(vp, true);
       await page.waitForTimeout(1800);
       const h = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
       const blanks = [];
@@ -767,6 +773,8 @@ export async function visualIssues(job) {
       }
       if (blanks.length)
         out.push(`No ${name}, ao rolar, a tela fica vazia em ${blanks.length} ponto(s) (perto de ${blanks.slice(0, 4).join("%, ")}% da página): conteúdo escondido esperando animação ou seção sem nada.`);
+      for (const e of [...failedResources].slice(0, 12)) out.push(`Recurso quebrado (${name}): ${e.slice(0, 260)}`);
+      for (const e of errors.slice(0, 4)) out.push(`Erro JavaScript (${name}): ${e.slice(0, 260)}`);
       if (landing) {
         const mv = await page
           .evaluate(() => ({
@@ -785,6 +793,7 @@ export async function visualIssues(job) {
     await browser.close();
   } catch (e) {
     console.error("conferência visual:", e.message);
+    out.push(`A conferência visual não conseguiu ser executada: ${String(e?.message ?? e).slice(0, 300)}`);
   } finally {
     killTree(server);
   }
@@ -819,6 +828,7 @@ async function artDirection(job, plan) {
 
 /** Confere (código + navegador) e corrige até ficar no padrão. */
 async function qualityGate(job, res, fixes) {
+  let remaining = [];
   for (let round = 1; round <= 3 && res.ok; round++) {
     await stage(`conferência de qualidade (${round})`);
     const issues = [...qualityIssues(WORK, job.type), ...(await visualIssues(job))];
@@ -826,10 +836,11 @@ async function qualityGate(job, res, fixes) {
       event("test", "Conferência de qualidade: tudo no padrão");
       return res;
     }
-    event("fix", `Conferência de qualidade: ${issues.length} problema(s), corrigindo (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 2500), path: "qualidade" });
+    remaining = issues;
+    event("fix", `Conferência de qualidade: ${issues.length} problema(s), corrigindo (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 3500), path: "qualidade" });
     const files = await ask(
       job,
-      `${pickContext(WORK)}\n\nA conferência de qualidade reprovou o projeto. Corrija TODOS estes problemas, com capricho de estúdio (não remendo):\n${issues.map((x) => `- ${x}`).join("\n")}\n\nDevolva os arquivos alterados completos.`,
+      `${pickContext(WORK)}\n\nA conferência de qualidade reprovou o projeto. Corrija TODOS estes problemas, incluindo recursos ausentes, imagens quebradas e erros de JavaScript. Não declare pronto enquanto qualquer problema persistir:\n${issues.map((x) => `- ${x}`).join("\n")}\n\nDevolva os arquivos alterados completos.`,
       { strong: "claude" },
     );
     if (!applyLive(files, "Qualidade").length) break;
@@ -837,8 +848,13 @@ async function qualityGate(job, res, fixes) {
     fixes.push(...again.fixes);
     res = again;
   }
-  const left = res.ok ? qualityIssues(WORK, job.type) : [];
-  if (left.length) event("info", `Ainda ficou fora do padrão: ${left.join(" · ").slice(0, 600)}`);
+  if (res.ok) {
+    remaining = [...qualityIssues(WORK, job.type), ...(await visualIssues(job))];
+    if (remaining.length) {
+      event("fix", `Reprovado: ${remaining.length} problema(s) continuam após as tentativas de correção`, { code: remaining.map((x) => `- ${x}`).join("\n").slice(0, 3500), path: "qualidade" });
+      return { ok: false, fixes, log: `Conferência de qualidade reprovada:\n${remaining.join("\n")}` };
+    }
+  }
   return res;
 }
 
@@ -979,8 +995,14 @@ async function main() {
     }
   }
 
-  // prévia final (já com correções, revisão e segurança)
-  if (res.ok) await publishPreview(job, "versão final");
+  // Prévia final é requisito de aprovação. Falha de upload/leitura não pode virar status succeeded.
+  if (res.ok) {
+    const previewOk = await publishPreview(job, "versão final");
+    if (!previewOk) {
+      res = { ok: false, fixes, log: "A prévia final falhou na publicação ou na conferência de leitura dos arquivos. O projeto não pode ser marcado como concluído." };
+      event("fix", res.log);
+    }
+  }
 
   if (fixes.length) {
     await stage("aprendendo com os erros");
@@ -1009,7 +1031,7 @@ async function main() {
       path.join(WORK, "LEIA-ME-ERRO-DE-BUILD.md"),
       `# O projeto ainda não compila\n\nA Nexus tentou corrigir ${FIX_TRIES} vezes. Último erro:\n\n\`\`\`\n${(res.log || "").slice(-4000)}\n\`\`\`\n`,
     );
-  event("done", res.ok ? "Pronto: compilou, passou nos testes e a prévia está no ar" : "Entregue, mas ainda com erro de build");
+  event("done", res.ok ? "Pronto: compilou, passou nos testes e a prévia está no ar" : "REPROVADO: há erros de build, qualidade ou prévia. Não marcar como concluído.");
   await stage("empacotando");
   await api("PUT", await zipProject(), "", { "Content-Type": "application/zip", "x-build-ok": res.ok ? "1" : "0" });
   console.log(res.ok ? "=== Pronto: compilou e passou nos testes" : "=== Entregue com erro de build (veja o LEIA-ME)");
