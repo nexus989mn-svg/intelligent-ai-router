@@ -61,7 +61,7 @@ export async function knowledgeAddCore(data: z.infer<typeof knowledgeAddInput>, 
   // Alguns Androids/navegadores enviam ZIP sem extensão ou com MIME genérico.
   const zipMagic = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b &&
     ((bytes[2] === 0x03 && bytes[3] === 0x04) || (bytes[2] === 0x05 && bytes[3] === 0x06) || (bytes[2] === 0x07 && bytes[3] === 0x08));
-  const isZip = /\\.zip$/i.test(data.name) || /application\\/(?:zip|x-zip-compressed)/i.test(data.mime) || zipMagic;
+  const isZip = /\.zip$/i.test(data.name) || /application\/(?:zip|x-zip-compressed)/i.test(data.mime) || zipMagic;
   if (isZip) {
     let all: Record<string, Uint8Array>;
     try {
@@ -71,8 +71,8 @@ export async function knowledgeAddCore(data: z.infer<typeof knowledgeAddInput>, 
       throw new Error("O ZIP não pôde ser aberto. Verifique se o arquivo está completo e não protegido por senha.");
     }
     for (const [rawPath, b] of Object.entries(all)) {
-      const path = rawPath.replace(/\\\\/g, "/").replace(/^\\/+/, "");
-      if (!path || path.endsWith("/") || SKIP_PATH.test(`/${path}`) || !TEXT_EXT.test(path) || b.length > 400_000 || /(^|\\/)\\.env/i.test(path)) continue;
+      const path = rawPath.replace(/\\/g, "/").replace(/^\/+/, "");
+      if (!path || path.endsWith("/") || SKIP_PATH.test(`/${path}`) || !TEXT_EXT.test(path) || b.length > 400_000 || /(^|\/)\.env/i.test(path)) continue;
       files.push({ name: `${data.name}/${path}`, text: new TextDecoder("utf-8", { fatal: false }).decode(b) });
       if (files.length >= 120) break;
     }
