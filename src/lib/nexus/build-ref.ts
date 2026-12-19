@@ -18,7 +18,7 @@ export function fnv(text: string) {
   return h.toString(16).padStart(8, "0");
 }
 
-const CODE = /\.(tsx?|jsx?|vue|svelte|css|scss|html|astro)$/i;
+const CODE = /\.(m?[jt]sx?|cjs|vue|svelte|css|scss|html|astro)$/i;
 const SKIP = /(^|\/)(node_modules|dist|build|\.next|vendor|public)\//;
 
 /** Impressão digital do código: hashes das linhas significativas (até 6000). */
@@ -47,11 +47,11 @@ export function pickStudyFiles(files: { path: string; content: string }[], budge
     if (/\.test\.|\.spec\.|__tests__|\.d\.ts$|lock/i.test(p)) s -= 20;
     return s;
   };
-  const cand = files
-    .filter((f) => (CODE.test(f.path) || /package\.json$/.test(f.path)) && !SKIP.test(f.path) && f.content.length < 40_000)
-    .map((f) => ({ f, s: score(f.path, f.content) }))
-    .filter((x) => x.s > 0)
-    .sort((a, b) => b.s - a.s);
+  const normalized = files.map((f) => ({ ...f, path: String(f.path || "").replace(/\\/g, "/").replace(/^\/+/, "") }));
+  const eligible = normalized.filter((f) => (CODE.test(f.path) || /(^|\/)package\.json$/i.test(f.path)) && !SKIP.test(f.path) && f.content.trim().length > 0 && f.content.length < 40_000);
+  const ranked = eligible.map((f) => ({ f, s: score(f.path, f.content) })).sort((a, b) => b.s - a.s);
+  // ZIPs exportados podem não ter App/main/layout; CSS, JS e HTML ainda ensinam a técnica.
+  const cand = ranked.some((x) => x.s > 0) ? ranked.filter((x) => x.s > 0) : ranked;
   const out: { path: string; content: string }[] = [];
   let used = 0;
   for (const { f } of cand) {
@@ -83,7 +83,7 @@ export function extractTechniques(files: { path: string; content: string }[], bu
   const out: string[] = [];
   let used = 0;
   const ranked = files
-    .filter((f) => /\.(tsx?|jsx?|css|scss|vue|svelte|html)$/i.test(f.path) && !/\.test\.|\.spec\.|\.d\.ts$|node_modules|dist\//i.test(f.path))
+    .filter((f) => /\.(m?[jt]sx?|cjs|css|scss|vue|svelte|html|astro)$/i.test(f.path) && !/\.test\.|\.spec\.|\.d\.ts$|node_modules|dist\//i.test(f.path))
     .map((f) => ({ f, hits: f.content.split("\n").filter((l) => MOTION.test(l)).length }))
     .filter((x) => x.hits > 0)
     .sort((a, b) => b.hits - a.hits);
