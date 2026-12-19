@@ -186,13 +186,6 @@ export const FUNCTIONS: FunctionItem[] = [
     hint: "Modelos prontos",
   },
   {
-    id: "build",
-    label: "Criar site ou sistema",
-    icon: Hammer,
-    group: "Criação",
-    hint: "Planejamento, criação e histórico de projetos",
-  },
-  {
     id: "design_studio",
     label: "Design Studio",
     icon: Palette,
