@@ -53,12 +53,7 @@ export async function saveChatImages(db: any, attachments: { kind: string; name:
   for (const [i, a] of images.entries()) {
     const m = /^data:([^;]+);base64,(.+)$/s.exec(a.data);
     if (!m) continue;
-    const bytes = b64ToBytes(m[2]!);
-    if (bytes.length > 10 * 1024 * 1024) throw new Error(`imagem grande demais: ${a.name}`);
-    const { assertFileKind } = await import("./file-validation");
-    const kind = assertFileKind(bytes, ["png", "jpeg", "webp"]);
-    const ext = kind === "jpeg" ? "jpg" : kind;
-    const contentType = kind === "jpeg" ? "image/jpeg" : `image/${kind}`;
+    const ext = m[1]!.includes("png") ? "png" : m[1]!.includes("webp") ? "webp" : m[1]!.includes("svg") ? "svg" : "jpg";
     const base =
       a.name
         .normalize("NFD")
@@ -68,7 +63,7 @@ export async function saveChatImages(db: any, attachments: { kind: string; name:
         .slice(0, 50) || `foto-${i + 1}`;
     const name = `${base}.${ext}`;
     const path = `${folder}/${name}`;
-    const up = await db.storage.from("nexus-media").upload(path, bytes, { contentType, upsert: true });
+    const up = await db.storage.from("nexus-media").upload(path, b64ToBytes(m[2]!), { contentType: m[1], upsert: true });
     if (up.error) throw new Error(`não consegui guardar ${a.name}: ${up.error.message}`);
     out.push({ name, path, mode: a.mode === "ref" ? "ref" : "site" });
   }
