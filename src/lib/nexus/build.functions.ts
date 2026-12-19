@@ -266,6 +266,7 @@ export const buildList = createServerFn({ method: "GET" })
         lessons: (j.meta?.lessons ?? []) as string[],
         copy: (j.meta?.copy ?? null) as { same: number; total: number; ratio: number } | null,
         preview: j.meta?.preview_ok && j.meta?.preview_key ? `/api/public/preview/${j.id}/${j.meta.preview_key}/` : null,
+        previewVersion: Number(j.meta?.preview_version) || 0,
         auditId: j.meta?.audit_id ?? null,
         audit: j.meta?.audit_summary ?? null,
         createdAt: j.created_at,
