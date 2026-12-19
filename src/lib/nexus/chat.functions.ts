@@ -269,12 +269,26 @@ export const chatSend = createServerFn({ method: "POST" })
         : data.tool === "chat"
           ? detectAgentRequest(data.message)
           : null);
-    const { detectProjectIntent } = await import("./build-chat.server");
+    const { detectProjectIntent, isQuestion } = await import("./build-chat.server");
+    // V36: no meio da entrevista (ou com plano ainda não aprovado), a resposta do dono continua no modo projeto
+    let projectSticky = false;
+    if (!agentRequest && data.tool === "chat" && conversationId) {
+      const { data: lastA } = await db
+        .from("nexus_messages")
+        .select("meta")
+        .eq("conversation_id", conversationId)
+        .eq("role", "assistant")
+        .order("id", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const lm = (lastA as any)?.meta;
+      projectSticky = lm?.tool === "project" && (lm.phase === "interview" || (lm.phase === "plan" && !lm.approved && !isQuestion(data.message)));
+    }
     const tool = agentRequest
       ? "agent"
       : data.tool !== "chat"
         ? data.tool
-        : detectProjectIntent(data.message)
+        : projectSticky || detectProjectIntent(data.message)
           ? "project"
           : (detectToolIntent(data.message) ?? "chat");
     const started = Date.now();

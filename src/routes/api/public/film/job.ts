@@ -110,7 +110,7 @@ export const Route = createFileRoute("/api/public/film/job")({
           return json({
             preview_base: `/api/public/preview/${r.job.id}/${previewKey}/`,
             skills: await buildSkills(r.db, "build", type),
-            studies: all.filter((st) => ids.includes(st.id)).map((st) => ({ name: st.name, study: st.study.slice(0, 5000) })),
+            studies: all.filter((st) => ids.includes(st.id)).map((st) => ({ name: st.name, study: st.study.slice(0, 5000), techniques: (st.techniques ?? "").slice(0, 7000) })),
             fingerprint: [...fp],
             id: r.job.id,
             mode: "build",

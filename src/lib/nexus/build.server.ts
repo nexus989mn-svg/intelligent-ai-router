@@ -195,7 +195,7 @@ export async function buildSkills(admin: any, phase: "plan" | "build", type: Bui
 }
 
 // ---------- estudos de técnica (referências e projetos aprovados) ----------
-export type Study = { id: string; name: string; type: BuildType; study: string; fingerprint: string[]; emb: number[] | null; source: "referencia" | "aprovado" };
+export type Study = { id: string; name: string; type: BuildType; study: string; techniques: string; fingerprint: string[]; emb: number[] | null; source: "referencia" | "aprovado" };
 
 export async function allStudies(db: any, type: BuildType): Promise<Study[]> {
   const { data } = await db
@@ -212,6 +212,7 @@ export async function allStudies(db: any, type: BuildType): Promise<Study[]> {
       name: j.kind === "build_ref" ? j.prompt : (j.meta?.plan?.name ?? j.prompt),
       type: (j.meta?.type ?? type) as BuildType,
       study: String(j.meta.study),
+      techniques: typeof j.meta.techniques === "string" ? j.meta.techniques : "",
       fingerprint: Array.isArray(j.meta.fingerprint) ? j.meta.fingerprint : [],
       emb: Array.isArray(j.meta.emb) ? j.meta.emb : null,
       source: j.kind === "build_ref" ? "referencia" : "aprovado",
@@ -263,7 +264,7 @@ export async function studyFromBuild(admin: any, zipPath: string, name: string) 
     filter: (f) => !f.name.endsWith("/") && f.originalSize < 200_000 && !/node_modules|dist\/|shots\/|\.png$|\.jpe?g$|\.webp$|lock/i.test(f.name),
   });
   const files = Object.entries(entries).map(([path, b]) => ({ path, content: strFromU8(b) }));
-  const { fingerprint } = await import("./build-ref");
+  const { fingerprint, extractTechniques } = await import("./build-ref");
   const w = await writeStudy(admin, name, files);
-  return { ...w, fingerprint: fingerprint(files) };
+  return { ...w, fingerprint: fingerprint(files), techniques: extractTechniques(files) };
 }

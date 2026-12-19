@@ -76,7 +76,8 @@ export async function buildPlanCore(data: z.infer<typeof buildPlanInput>, userId
     : `Pedido:\n${data.brief}${example}`;
   const { runGateway } = await import("./gateway");
   const { puterTargets } = await import("./puter-team.server");
-  const targets = model ? [] : await puterTargets(admin, "design");
+  // V36: o plano sempre com o Claude do Puter (antes, com estudo salvo, ia para a fila comum)
+  const targets = await puterTargets(admin, "design");
   let plan = null;
   let used = "";
   for (let i = 0; i < 2 && !plan; i++) {
@@ -198,9 +199,8 @@ async function buildStartInner(data: z.infer<typeof buildStartInput>, userId: st
   const studies = await studiesFor(admin, data.type, `${data.brief}\n${data.changes ?? ""}`, await briefEmbedding(data.brief));
   studyIds = studies.top.map((x) => x.id);
   if (!data.adjustOf) modelId = studyIds[0] ?? null;
-  // V35: sem cota no Puter, avisa na linha do tempo que o código vai sair de um modelo mais fraco que o Claude
-  const { puterQuota, ensurePuterToken } = await import("./puter-team.server");
-  const puterOk = Boolean(await ensurePuterToken(admin)) && (await puterQuota(admin)).ok;
+  const { ensurePuterToken } = await import("./puter-team.server");
+  const puterOk = Boolean(await ensurePuterToken(admin));
   const { createGhJob } = await import("./gh-jobs.server");
   const job = await createGhJob(admin, {
     kind: "build",
@@ -284,11 +284,11 @@ export async function buildApproveCore(data: z.infer<typeof buildApproveInput>, 
   const { briefEmbedding, studyFromBuild } = await import("./build.server");
   const emb = data.approved ? await briefEmbedding(j.meta?.brief ?? "") : null;
   // aprovado vira estudo de técnica (o código dele não é reaproveitado em outro cliente)
-  let study: { study: string; fingerprint: string[] } | null = null;
+  let study: { study: string; fingerprint: string[]; techniques: string } | null = null;
   if (data.approved && !j.meta?.study && j.meta?.zip_path) {
     try {
       const s = await studyFromBuild(admin, j.meta.zip_path, j.meta?.plan?.name ?? j.prompt);
-      study = { study: s.study, fingerprint: s.fingerprint };
+      study = { study: s.study, fingerprint: s.fingerprint, techniques: s.techniques };
     } catch {
       study = null; // aprova mesmo assim; o estudo pode ser feito depois
     }
@@ -339,6 +339,7 @@ export const buildRefCreate = createServerFn({ method: "POST" })
     await ensureAdmin(context);
     const admin = await db();
     const { writeStudy, briefEmbedding } = await import("./build.server");
+    const { extractTechniques } = await import("./build-ref");
     const w = await writeStudy(admin, data.name, data.files);
     const emb = await briefEmbedding(`${data.name}\n${w.study.slice(0, 1500)}`);
     const { data: row, error } = await admin
@@ -351,7 +352,7 @@ export const buildRefCreate = createServerFn({ method: "POST" })
         source: "build",
         created_by: (context as any).userId ?? null,
         finished_at: new Date().toISOString(),
-        meta: { type: data.type, study: w.study, fingerprint: data.fingerprint, emb, active: true },
+        meta: { type: data.type, study: w.study, fingerprint: data.fingerprint, emb, active: true, techniques: extractTechniques(data.files) },
       })
       .select("id")
       .single();

@@ -97,7 +97,7 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
       // conta do Puter conectada na aba "Time do Puter" (e o time ligado)
       if (puterOk === null) {
         const T = await import("../puter-team.server");
-        puterOk = Boolean(await T.ensurePuterToken(admin)) && (await T.puterSettings(admin)).enabled && (await T.puterQuota(admin)).ok;
+        puterOk = Boolean(await T.ensurePuterToken(admin)) && (await T.puterSettings(admin)).enabled;
       }
       if (!puterOk || p.status === "no_credit") continue;
     } else if (!process.env[p.secret_name]) continue;

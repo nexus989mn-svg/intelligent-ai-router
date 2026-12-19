@@ -18,3 +18,23 @@ describe("V35 criar projeto", () => {
     expect(STRONG_FALLBACK.every((t) => !isWeakModel(t.model_id))).toBe(true);
   });
 });
+
+import { extractTechniques } from "./build-ref";
+import { wantsToSkipInterview } from "./build-chat.server";
+describe("V36", () => {
+  it("tira da referência o código de movimento, não o resto", () => {
+    const t = extractTechniques([
+      { path: "src/Hero.tsx", content: "import x from 'y';\nconst a = 1;\n" + "// nada\n".repeat(30) + "gsap.to('.c', { scrollTrigger: { pin: true, scrub: true } });\n" },
+      { path: "src/util.ts", content: "export const soma = (a, b) => a + b;\n" },
+      { path: "src/styles.css", content: ".x { transition: transform .4s }\n@keyframes sobe { from { opacity: 0 } }\n" },
+    ]);
+    expect(t).toContain("scrollTrigger");
+    expect(t).toContain("@keyframes");
+    expect(t).not.toContain("soma");
+  });
+  it("'pode seguir' encerra a entrevista com as recomendações", () => {
+    expect(wantsToSkipInterview("pode seguir")).toBe(true);
+    expect(wantsToSkipInterview("Q1 sim, conceito 2, segue")).toBe(true);
+    expect(wantsToSkipInterview("Q1 sim, conceito 2")).toBe(false);
+  });
+});

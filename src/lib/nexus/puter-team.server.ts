@@ -135,7 +135,7 @@ let quotaCache: { at: number; ok: boolean; remainingUsd: number | null } | null 
 export function resetQuotaCache() {
   quotaCache = null;
 }
-/** Cota do mês no Puter. Sem saldo, o Puter sai do time sozinho até renovar (checa a cada 30 min). */
+/** Cota do mês no Puter (só para mostrar na tela; não bloqueia o uso desde a V36). */
 export async function puterQuota(admin: any) {
   if (quotaCache && Date.now() - quotaCache.at < 30 * 60_000) return quotaCache;
   let ok = true;
@@ -163,7 +163,8 @@ export async function puterQuota(admin: any) {
 export async function puterTargets(admin: any, role: PuterRole): Promise<Target[]> {
   if (!(await ensurePuterToken(admin))) return [];
   if (!(await puterSettings(admin)).enabled) return [];
-  if (!(await puterQuota(admin)).ok) return [];
+  // V36: a leitura de cota do Puter mostrava "zerado" mas o Puter seguia respondendo. Não bloqueia mais por ela:
+  // tenta o Puter e só pausa quando o próprio Puter recusa por crédito (o gateway marca "no_credit" por 6 h).
   try {
     const p = await puterProvider(admin);
     if (p && p.enabled === false) return [];

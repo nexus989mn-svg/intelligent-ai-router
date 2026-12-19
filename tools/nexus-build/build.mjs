@@ -208,7 +208,7 @@ export function rules(job) {
       ? [
           "",
           "Estudos de técnica de projetos de referência. Aprenda a FORMA de fazer (organização, sistema visual, movimento, desempenho) e crie uma solução PRÓPRIA para este cliente: não repita textos, estrutura de seções, nomes de classes nem trechos de código.",
-          ...job.studies.map((st) => `## ${st.name}\n${st.study}`),
+          ...job.studies.map((st) => `## ${st.name}\n${st.study}${st.techniques ? `\n\nCódigo de movimento desta referência (estude COMO a cena é montada: gsap/ScrollTrigger, pin, scrub, camadas, transições; escreva a SUA versão para este cliente, nunca copie linhas):\n\`\`\`\n${st.techniques}\n\`\`\`` : ""}`),
         ]
       : []),
     ...(job.visual ? ["", "Direção visual (estudo das fotos de referência do cliente; siga o estilo, não copie):", job.visual] : []),
@@ -591,14 +591,18 @@ export function qualityIssues(dir, type) {
     out.push("Instagram aparece sem o ícone oficial (só texto/@). Use <InstagramIcon /> com link para o perfil (instagramLink()).");
   for (const x of ui) {
     if (/\{\s*SITE\.(whatsapp|phone|telefone|tel)\s*\}/.test(x.t)) out.push(`${x.f}: telefone mostrado cru. Use {phoneDisplay()}.`);
-    for (const m of x.t.matchAll(/>([^<>{}]*)</g)) if (/\b\d{10,13}\b/.test(m[1].replace(/[\s.-]/g, ""))) out.push(`${x.f}: número colado na tela ("${m[1].trim().slice(0, 40)}"). Formate com phoneDisplay().`);
+    for (const m of x.t.matchAll(/>([^<>{}]*)</g)) if (/(?<![\d(])\d{10,13}(?!\d)/.test(m[1])) out.push(`${x.f}: número colado na tela ("${m[1].trim().slice(0, 40)}"). Formate com phoneDisplay().`);
   }
   if (type !== "sistema") {
     const navs = [...code.matchAll(/<nav\b[\s\S]*?<\/nav>/g)].map((m) => m[0]);
     if (!navs.some((n) => (n.match(/href=/g) ?? []).length >= 3 || /\.map\(/.test(n)))
       out.push("Falta o MENU no cabeçalho: <nav> com links para as seções (mínimo 3) e botão de contato.");
     if (!/aria-expanded/.test(code)) out.push("Falta o menu do celular: botão (aria-expanded) que abre a lista de seções.");
-    if (!/ScrollTrigger/.test(code)) out.push("Não tem nenhuma cena cinematográfica: crie pelo menos uma cena de rolagem com gsap + ScrollTrigger (pin/scrub) ligada ao negócio.");
+    const css = all.map((x) => x.t).join("\n") + listFiles(dir).filter((f) => /^src\/.*\.css$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
+    const scenes = (code.match(/scrollTrigger\s*:|ScrollTrigger\.create\(/g) ?? []).length;
+    if (!/ScrollTrigger/.test(code) || scenes < 2)
+      out.push(`Pouco cinematográfico: ${scenes} cena(s) de rolagem. Crie pelo menos 2 cenas com gsap + ScrollTrigger (uma com pin + scrub) ligadas ao negócio, além da entrada animada do topo.`);
+    if (!/:hover/.test(css)) out.push("Faltam microinterações: estados de hover/foco nos botões, cards e links.");
   } else {
     const layout = all.find((x) => /Layout\.tsx$/.test(x.f))?.t ?? "";
     if (!/painel|dashboard/i.test(layout)) out.push("O menu lateral precisa começar pelo Painel (dashboard) com indicadores.");
@@ -606,11 +610,47 @@ export function qualityIssues(dir, type) {
   return [...new Set(out)].slice(0, 15);
 }
 
-/** Conferência visual: abre o site como um visitante (celular e computador) e procura buraco vazio, menu sumido e erro. */
+/** Página em branco? (quadro inteiro de uma cor só) — roda dentro do navegador. */
+const BLANK_JS = `async (b64) => {
+  const img = new Image();
+  img.src = "data:image/jpeg;base64," + b64;
+  await img.decode();
+  const c = document.createElement("canvas");
+  c.width = 120; c.height = Math.max(1, Math.round(120 * img.height / img.width));
+  const g = c.getContext("2d");
+  g.drawImage(img, 0, 0, c.width, c.height);
+  const d = g.getImageData(0, 0, c.width, c.height).data;
+  let min = 765, max = 0;
+  for (let i = 0; i < d.length; i += 4) { const v = d[i] + d[i + 1] + d[i + 2]; if (v < min) min = v; if (v > max) max = v; }
+  return max - min < 30;
+}`;
+
+/** Conta elementos que mudam de estilo/classe (animação) e em que parte da página. Roda antes do site carregar. */
+const MOTION_SPY = () => {
+  const ids = new WeakMap();
+  let n = 0;
+  window.__motion = { early: new Set(), byBucket: {}, all: new Set() };
+  const t0 = performance.now();
+  new MutationObserver((list) => {
+    for (const m of list) {
+      const el = m.target;
+      if (!(el instanceof Element) || el.closest("#nexus-preview-error")) continue;
+      if (!ids.has(el)) ids.set(el, ++n);
+      const id = ids.get(el);
+      window.__motion.all.add(id);
+      if (performance.now() - t0 < 2500 && window.scrollY < 50) window.__motion.early.add(id);
+      const b = Math.floor((window.scrollY + innerHeight / 2) / innerHeight);
+      (window.__motion.byBucket[b] ??= new Set()).add(id);
+    }
+  }).observe(document, { attributes: true, attributeFilter: ["style", "class"], subtree: true });
+};
+
+/** Conferência visual: abre o site como um visitante e confere responsividade, menu do celular, movimento e tela vazia. */
 export async function visualIssues(job) {
   const out = [];
   const port = 4300 + Math.floor(Math.random() * 600);
   const server = spawn("npx", ["vite", "preview", "--port", String(port), "--strictPort", "--host", "127.0.0.1"], { cwd: WORK, stdio: "ignore", detached: true });
+  const landing = job.type !== "sistema";
   try {
     for (let i = 0; i < 30; i++) {
       if (await fetch(`http://127.0.0.1:${port}/`).then((r) => r.ok, () => false)) break;
@@ -618,56 +658,128 @@ export async function visualIssues(job) {
     }
     const { chromium } = await import("playwright-core");
     const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
-    const start = job.type === "landing" ? "/" : "/login";
-    for (const [name, vp] of [["celular", { width: 390, height: 844 }], ["computador", { width: 1440, height: 900 }]]) {
-      const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1 });
+    const url = `http://127.0.0.1:${port}${landing ? "/" : "/login"}`;
+    const open = async (vp, spy = false) => {
+      const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1, hasTouch: vp.width < 800, isMobile: vp.width < 800 });
+      if (spy) await ctx.addInitScript(MOTION_SPY);
       const page = await ctx.newPage();
       const errors = [];
       page.on("pageerror", (e) => errors.push(e.message));
-      await page.goto(`http://127.0.0.1:${port}${start}`, { waitUntil: "networkidle" }).catch(() => {});
-      // rola como um visitante para disparar as animações
+      await page.goto(url, { waitUntil: "networkidle" }).catch(() => {});
+      await page.waitForTimeout(700);
+      return { ctx, page, errors };
+    };
+
+    // 1) responsividade: nada pode estourar para o lado
+    for (const w of [360, 390, 768, 1440]) {
+      const { ctx, page, errors } = await open({ width: w, height: w < 800 ? 800 : 900 });
       const h = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
-      for (let y = 0; y < Math.min(h, 30000); y += 350) {
-        await page.evaluate((v) => window.scrollTo(0, v), y);
-        await page.waitForTimeout(90);
+      let worst = null;
+      for (let y = 0; y < Math.min(h, 30000); y += 500) {
+        await page.evaluate((v) => window.scrollTo(0, v), y).catch(() => {});
+        await page.waitForTimeout(60);
+        const o = await page
+          .evaluate(() => {
+            const vw = document.documentElement.clientWidth;
+            const sw = document.documentElement.scrollWidth;
+            const bad = [...document.querySelectorAll("body *")]
+              .filter((e) => {
+                const r = e.getBoundingClientRect();
+                return r.width > 0 && r.height > 0 && r.right > vw + 2 && getComputedStyle(e).position !== "fixed" && !e.closest("[aria-hidden='true']");
+              })
+              .slice(0, 4)
+              .map((e) => `<${e.tagName.toLowerCase()}${typeof e.className === "string" && e.className ? ` class="${e.className.split(" ")[0]}"` : ""}> "${(e.textContent || "").trim().slice(0, 25)}"`);
+            return { vw, sw, bad };
+          })
+          .catch(() => null);
+        if (o && o.sw > o.vw + 2 && (!worst || o.sw > worst.sw)) worst = o;
       }
-      await page.waitForTimeout(800);
-      const png = await page.screenshot({ fullPage: true, type: "png" }).catch(() => null);
-      if (png) {
-        const a = await page.evaluate(async (b64) => {
-          const img = new Image();
-          img.src = `data:image/png;base64,${b64}`;
-          await img.decode();
-          const c = document.createElement("canvas");
-          c.width = img.width;
-          c.height = img.height;
-          const g = c.getContext("2d");
-          g.drawImage(img, 0, 0);
-          const d = g.getImageData(0, 0, c.width, c.height).data;
-          let run = 0, best = 0, at = 0;
-          for (let y = 0; y < c.height; y++) {
-            let min = 765, max = 0;
-            for (let x = 0; x < c.width; x += 3) {
-              const i = (y * c.width + x) * 4;
-              const v = d[i] + d[i + 1] + d[i + 2];
-              if (v < min) min = v;
-              if (v > max) max = v;
-            }
-            if (max - min < 24) {
-              run++;
-              if (run > best) { best = run; at = y - run + 1; }
-            } else run = 0;
-          }
-          return { best, at, height: c.height };
-        }, png.toString("base64")).catch(() => null);
-        if (a && a.best >= vp.height * 0.55)
-          out.push(`No ${name} tem um buraco vazio de ${a.best}px (a ${Math.round((a.at / a.height) * 100)}% da página): conteúdo escondido esperando animação ou seção sem nada. Tudo tem que aparecer e preencher a tela.`);
-      }
-      if (job.type === "landing" && name === "computador") {
+      if (worst) out.push(`Em ${w}px de largura a página estoura para o lado (${worst.sw}px de ${worst.vw}px): ${worst.bad.join(", ")}. Ajuste o layout (quebra de linha, grid, rolagem horizontal intencional com snap), sem esconder com overflow.`);
+      for (const e of errors.slice(0, 2)) out.push(`Erro no navegador (${w}px): ${e.slice(0, 200)}`);
+      if (landing && w === 1440) {
         const links = await page.evaluate(() => [...document.querySelectorAll("header a, header button")].filter((e) => e.getBoundingClientRect().width > 0).length).catch(() => 0);
         if (links < 4) out.push("No computador o cabeçalho mostra só o nome: o menu com as seções tem que aparecer.");
       }
-      for (const e of errors.slice(0, 3)) out.push(`Erro no navegador (${name}): ${e.slice(0, 200)}`);
+      await ctx.close();
+    }
+
+    // 2) menu do celular: abre em tela cheia e fecha
+    if (landing) {
+      const { ctx, page } = await open({ width: 390, height: 844 });
+      const btn = page.locator("header [aria-expanded], [aria-expanded][aria-controls]").first();
+      if (await btn.count().catch(() => 0)) {
+        await btn.click({ timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(800);
+        const m = await page
+          .evaluate(() => {
+            const vw = innerWidth, vh = innerHeight;
+            const links = [...document.querySelectorAll("a, button")].filter((e) => {
+              const r = e.getBoundingClientRect();
+              const st = getComputedStyle(e);
+              return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= vh && r.left >= 0 && r.right <= vw && st.visibility !== "hidden" && Number(st.opacity) > 0.2 && !e.closest("header > a:first-child");
+            });
+            let panel = null;
+            for (const l of links) {
+              let el = l.parentElement;
+              while (el && el !== document.body) {
+                const st = getComputedStyle(el);
+                if (st.position === "fixed" || st.position === "absolute") { panel = el; break; }
+                el = el.parentElement;
+              }
+              if (panel) break;
+            }
+            const r = panel ? panel.getBoundingClientRect() : null;
+            const expanded = document.querySelector("[aria-expanded]")?.getAttribute("aria-expanded");
+            return { count: links.length, w: r ? r.width / vw : 0, h: r ? r.height / vh : 0, expanded };
+          })
+          .catch(() => null);
+        if (!m || m.expanded !== "true" || m.count < 3) out.push("No celular o botão de menu não abre a lista de seções (aria-expanded e links visíveis).");
+        else if (m.w < 0.9 || m.h < 0.6)
+          out.push(`No celular o menu abre pela metade (${Math.round(m.w * 100)}% da largura, ${Math.round(m.h * 100)}% da altura): faça abrir em tela cheia, fundo opaco, links grandes e botão de fechar visível.`);
+        // fecha como uma pessoa faria: botão "fechar" visível, o próprio botão de menu, ou Esc
+        const isOpen = () => page.evaluate(() => document.querySelector("[aria-expanded]")?.getAttribute("aria-expanded") === "true").catch(() => false);
+        const tries = [
+          () => page.getByRole("button", { name: /fechar|close|×|✕|menu/i }).last().click({ timeout: 2000 }),
+          () => btn.click({ timeout: 2000 }),
+          () => page.keyboard.press("Escape"),
+        ];
+        for (const t of tries) {
+          if (!(await isOpen())) break;
+          await t().catch(() => {});
+          await page.waitForTimeout(600);
+        }
+        if (m && m.expanded === "true" && (await isOpen())) out.push("No celular o menu abre mas não fecha (precisa de botão de fechar visível, Esc e fechar ao tocar num link).");
+      }
+      await ctx.close();
+    }
+
+    // 3) movimento e tela vazia, rolando como um visitante (celular e computador)
+    for (const [name, vp] of [["celular", { width: 390, height: 844 }], ["computador", { width: 1440, height: 900 }]]) {
+      const { ctx, page } = await open(vp, true);
+      await page.waitForTimeout(1800);
+      const h = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
+      const blanks = [];
+      for (let y = 0; y < Math.min(h, 40000); y += Math.round(vp.height / 2)) {
+        await page.evaluate((v) => window.scrollTo(0, v), y).catch(() => {});
+        await page.waitForTimeout(220);
+        const shot = await page.screenshot({ type: "jpeg", quality: 40 }).catch(() => null);
+        if (shot && (await page.evaluate(`(${BLANK_JS})(${JSON.stringify(shot.toString("base64"))})`).catch(() => false))) blanks.push(Math.round((y / Math.max(h, 1)) * 100));
+      }
+      if (blanks.length)
+        out.push(`No ${name}, ao rolar, a tela fica vazia em ${blanks.length} ponto(s) (perto de ${blanks.slice(0, 4).join("%, ")}% da página): conteúdo escondido esperando animação ou seção sem nada.`);
+      if (landing) {
+        const mv = await page
+          .evaluate(() => ({
+            early: window.__motion?.early.size ?? 0,
+            all: window.__motion?.all.size ?? 0,
+            scenes: Object.values(window.__motion?.byBucket ?? {}).filter((s) => s.size >= 2).length,
+            css: document.getAnimations().length,
+          }))
+          .catch(() => ({ early: 0, all: 0, scenes: 0, css: 0 }));
+        if (mv.early < 2 && mv.css === 0) out.push(`No ${name} a primeira tela não tem entrada animada (título, imagem e botões surgindo em sequência).`);
+        if (mv.all < 8 || mv.scenes < 3)
+          out.push(`No ${name} quase nada se mexe ao rolar (${mv.all} elementos animados, ${mv.scenes} trecho(s) com movimento). Crie cenas de rolagem (gsap + ScrollTrigger com pin/scrub, camadas, revelações, parallax) ao longo da página toda, não só no topo.`);
+      }
       await ctx.close();
     }
     await browser.close();
@@ -676,7 +788,7 @@ export async function visualIssues(job) {
   } finally {
     killTree(server);
   }
-  return out;
+  return [...new Set(out)];
 }
 
 /** Direção de arte antes de escrever código (conceito, cena de rolagem, tipografia, paleta, ritmo). */
@@ -692,7 +804,7 @@ async function artDirection(job, plan) {
       "Responda em markdown, até 3500 caracteres, com: 1) conceito visual em uma frase; 2) a cena de rolagem assinatura (o que o visitante vê no começo, o que muda ao rolar, estado final, ligada ao negócio); 3) tipografia (2 fontes do Google Fonts) e escala; 4) paleta com códigos; 5) ordem das seções com o ritmo de cada uma (tela cheia, grade, faixa…) e como o menu leva a cada uma; 6) microinterações; 7) como fica no celular.",
       "Padrão obrigatório:",
       ...QUALITY[job.type === "sistema" ? "sistema" : "landing"],
-      ...(job.studies?.length ? ["", "Aprenda com estes estudos de técnica (a forma de fazer, sem copiar):", ...job.studies.map((st) => `## ${st.name}\n${st.study.slice(0, 3000)}`)] : []),
+      ...(job.studies?.length ? ["", "Aprenda com estes estudos de técnica (a forma de fazer, sem copiar):", ...job.studies.map((st) => `## ${st.name}\n${st.study.slice(0, 3000)}${st.techniques ? `\nComo a referência anima (código):\n${st.techniques.slice(0, 3500)}` : ""}`)] : []),
       ...(job.visual ? ["", `Estilo das fotos de referência: ${job.visual}`] : []),
       ...(job.skills ? ["", job.skills.slice(0, 6000)] : []),
     ].join("\n"),

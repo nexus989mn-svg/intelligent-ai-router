@@ -9,7 +9,7 @@ import type { BuildPlan, BuildType } from "./build.server";
 export type ChatAsset = { name: string; path: string; mode: "site" | "ref" };
 export type ProjectMeta = {
   tool: "project";
-  phase: "plan" | "build" | "info";
+  phase: "plan" | "build" | "info" | "interview";
   ok?: boolean;
   type?: BuildType;
   brief?: string;
@@ -20,6 +20,7 @@ export type ProjectMeta = {
   ai?: string;
   jobId?: string;
   approved?: boolean;
+  interview?: { round: number; transcript: string; last: string; youtube: string[]; studied: string[]; done?: boolean };
 };
 
 const SISTEMA = /\b(sistema|painel|dashboard|login|cadastro|gest[ãa]o|agendamento|agenda|estoque|crm|erp|app\b|aplicativo|controle de|admin)/i;
@@ -110,7 +111,7 @@ async function studyGithubLinks(db: any, text: string, type: BuildType, userId: 
         filter: (f) => !f.name.endsWith("/") && f.originalSize < 200_000 && !/node_modules|dist\/|\.png$|\.jpe?g$|\.webp$|lock/i.test(f.name),
       });
       const files = Object.entries(entries).map(([path, b]) => ({ path: path.replace(/^[^/]+\//, ""), content: strFromU8(b) }));
-      const { fingerprint } = await import("./build-ref");
+      const { fingerprint, extractTechniques } = await import("./build-ref");
       const { writeStudy, briefEmbedding } = await import("./build.server");
       const w = await writeStudy(db, z.name, files);
       await db.from("mq_jobs").insert({
@@ -121,7 +122,7 @@ async function studyGithubLinks(db: any, text: string, type: BuildType, userId: 
         source: "chat",
         created_by: userId,
         finished_at: new Date().toISOString(),
-        meta: { type, study: w.study, fingerprint: fingerprint(files), emb: await briefEmbedding(`${z.name}\n${w.study.slice(0, 1500)}`), active: true },
+        meta: { type, study: w.study, fingerprint: fingerprint(files), emb: await briefEmbedding(`${z.name}\n${w.study.slice(0, 1500)}`), active: true, techniques: extractTechniques(files) },
       });
       done.push(z.name);
     } catch {
@@ -202,6 +203,52 @@ export async function startQueuedAdjust(db: any, jobId: string) {
   return meta.jobId ?? null;
 }
 
+// ---------- V36: questionário antes do plano (grill-me + 3 conceitos da skill premium) ----------
+const ACCEPT = /\b(pode seguir|segue|seguir com (as )?(suas )?recomenda|pode montar|monta o plano|pode fazer o plano|faz o plano|tanto faz|pode ir|bora|manda ver|ok,? pode)\b/i;
+export const wantsToSkipInterview = (t: string) => ACCEPT.test(t);
+const INTERVIEW_FOOTER =
+  "\n\n---\nResponda aqui no chat (pode ser tudo numa mensagem, ex.: \"Q1 sim, Q2 prefiro …, conceito 2\"). Para seguir com as minhas recomendações, escreva **pode seguir**.";
+
+/** Uma rodada de perguntas. done = não sobrou decisão relevante (vai para o plano). */
+export async function interviewRound(db: any, type: BuildType, brief: string, transcript: string, round: number) {
+  const { buildSkills, studiesFor, briefEmbedding } = await import("./build.server");
+  const skills = await buildSkills(db, "plan", type);
+  const studies = await studiesFor(db, type, brief, await briefEmbedding(brief)).catch(() => ({ top: [] as any[] }));
+  const system = [
+    "Você é o diretor criativo de um estúdio premiado. Antes de qualquer plano, você ENTREVISTA o dono para não montar nada no escuro.",
+    `Esta é a rodada ${round} de no máximo 3.`,
+    "Siga a skill grill-me: pergunte TODAS as decisões da fronteira (as que já dá para perguntar sem depender de outra resposta desta rodada), numeradas, cada uma com a sua recomendação, neste formato:",
+    "❓ **Q1** - **título**: pergunta (com as opções quando houver)\n\n➡️ recomendação\n\n---",
+    "Escreva cada pergunta de modo que \"sim\" aceite a recomendação. Não pergunte o que já foi respondido nem o que dá para deduzir do pedido.",
+    round === 1
+      ? "Nesta 1ª rodada, ANTES das perguntas, apresente 3 CONCEITOS VISUAIS realmente diferentes (skill premium, seção 5): nome, ideia central, como abre a primeira tela, a cena de rolagem assinatura (o que muda ao rolar), como fica no celular e a complexidade. Recomende um e explique por quê. Depois pergunte o essencial: conceito, público, objetivo do site (conversão), seções, contatos reais (WhatsApp, Instagram, endereço), fotos/vídeos que existem, o que NÃO pode ter."
+      : "Use as respostas para abrir as decisões que dependiam delas (detalhes da cena de rolagem, ordem das seções, textos, mídias).",
+    "Se não sobrar nenhuma decisão relevante, responda só a palavra PRONTO.",
+    "Português do Brasil, direto, sem enrolação.",
+    skills ? `\n${skills}` : "",
+    studies.top.length ? `\nReferências que o dono mandou para estudar (use como nível de qualidade): ${studies.top.map((x: any) => `${x.name}: ${String(x.study).slice(0, 600)}`).join("\n")}` : "",
+  ].join("\n");
+  const { runGateway } = await import("./gateway");
+  const { puterTargets } = await import("./puter-team.server");
+  const { STRONG_FALLBACK } = await import("./build-quality");
+  const puter = await puterTargets(db, "design");
+  const r = await runGateway(
+    db,
+    {
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: `Tipo: ${type === "landing" ? "landing page" : "sistema com login e painel"}\n\nPedido do dono:\n${brief}${transcript ? `\n\nEntrevista até agora:\n${transcript}` : ""}` },
+      ],
+      temperature: 0.4,
+      max_tokens: 3500,
+    },
+    { specialty: "code" as any, targets: [...puter, ...STRONG_FALLBACK.filter((t) => !puter.some((x) => x.provider_slug === t.provider_slug))] },
+  );
+  if (!r.ok) throw new Error(r.error ?? "IA indisponível para a entrevista");
+  const text = String(r.text ?? "").trim();
+  return { done: /^\**PRONTO\**\.?$/i.test(text) || text.length < 40, markdown: text, model: `${r.provider_slug} · ${r.model}` };
+}
+
 /** Um turno do modo projeto no chat. Devolve o texto e o meta da resposta da Nexus. */
 export async function projectChatTurn(
   db: any,
@@ -214,7 +261,7 @@ export async function projectChatTurn(
     .eq("role", "assistant")
     .order("id", { ascending: false })
     .limit(20);
-  const prev = ((last ?? []) as any[]).find((m) => m.meta?.tool === "project" && (m.meta.phase === "plan" || m.meta.phase === "build"))?.meta as ProjectMeta | undefined;
+  const prev = ((last ?? []) as any[]).find((m) => m.meta?.tool === "project" && ["plan", "build", "interview"].includes(m.meta.phase))?.meta as ProjectMeta | undefined;
   const newAssets = await saveChatImages(db, p.attachments);
 
   // depois de um projeto entregue (ou em construção): ajuste em cima dele
@@ -255,13 +302,37 @@ export async function projectChatTurn(
   }
 
   const replanning = prev?.phase === "plan" && !prev.approved && prev.plan;
-  const type = replanning ? prev!.type! : detectType(p.message);
-  const brief = replanning ? `${prev!.brief}\n\nComplemento do dono: ${p.message}` : p.message;
-  const assets = [...(replanning ? (prev!.assets ?? []) : []), ...newAssets].slice(0, 12);
-  const studied = await studyGithubLinks(db, p.message, type, p.userId);
-  const youtube = youtubeEmbeds(`${replanning ? prev!.brief : ""} ${p.message}`);
+  const interviewing = prev?.phase === "interview" && !prev.interview?.done;
+  const carry = replanning || interviewing;
+  const type = carry ? prev!.type! : detectType(p.message);
+  let brief = replanning ? `${prev!.brief}\n\nComplemento do dono: ${p.message}` : interviewing ? prev!.brief! : p.message;
+  const assets = [...(carry ? (prev!.assets ?? []) : []), ...newAssets].slice(0, 12);
+  const studied = [...(interviewing ? (prev!.interview?.studied ?? []) : []), ...(await studyGithubLinks(db, p.message, type, p.userId))];
+  const youtube = [...new Set([...(interviewing ? (prev!.interview?.youtube ?? []) : []), ...youtubeEmbeds(`${replanning ? prev!.brief : ""} ${p.message}`)])];
   const visualNew = await studyRefs(db, newAssets, `Referências: ${brief.slice(0, 60)}`);
-  const visual = [replanning ? prev!.visual : null, visualNew].filter(Boolean).join(" ") || null;
+  const visual = [carry ? prev!.visual : null, visualNew].filter(Boolean).join(" ") || null;
+
+  // V36: projeto novo começa pela entrevista; o plano só sai depois das respostas (ou de "pode seguir")
+  if (!replanning) {
+    let transcript = "";
+    let round = 1;
+    let go = false;
+    if (interviewing) {
+      round = (prev!.interview?.round ?? 1) + 1;
+      transcript = `${prev!.interview?.transcript ?? ""}\n\n### Rodada ${round - 1}\nPerguntas: ${(prev!.interview?.last ?? "").slice(0, 2500)}\nResposta do dono: ${p.message}`.trim();
+      go = wantsToSkipInterview(p.message) || round > 3;
+    }
+    if (!go) {
+      const q = await interviewRound(db, type, brief, transcript, round);
+      if (!q.done)
+        return {
+          content: `${round === 1 ? "Antes de montar o plano, preciso decidir algumas coisas com você.\n\n" : ""}${q.markdown}${INTERVIEW_FOOTER}`,
+          meta: { tool: "project", phase: "interview", ok: true, type, brief, assets, visual, ai: q.model, interview: { round, transcript, last: q.markdown, youtube, studied } },
+        };
+    }
+    if (transcript)
+      brief = `${brief.slice(0, 1500)}\n\nEntrevista com o dono (siga TODAS as decisões; onde ele aceitou ou disse "pode seguir", vale a recomendação):\n${transcript.slice(-3800)}`;
+  }
   const F = await import("./build.functions");
   const r = await F.buildPlanCore(
     F.buildPlanInput.parse({

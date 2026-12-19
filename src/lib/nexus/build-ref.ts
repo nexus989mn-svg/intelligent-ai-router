@@ -73,3 +73,39 @@ Escreva em português um "estudo de técnica" em Markdown, com estas seções:
 6. Como aplicar de forma PRÓPRIA: para cada técnica, o princípio por trás e 2 formas diferentes de usar em outro projeto.
 7. O que evitar e como superar este projeto.
 Regras: ensine o princípio, não o conteúdo. NÃO copie textos, nomes, marcas, imagens nem trechos de código maiores que 3 linhas (só para ilustrar uma técnica). No máximo 900 palavras.`;
+
+// ---------- V36: técnica de verdade (código das animações), não só o resumo ----------
+const MOTION =
+  /gsap|ScrollTrigger|timeline\(|@keyframes|animation\s*:|transition\s*:|IntersectionObserver|requestAnimationFrame|framer-motion|motion\.|useScroll|useTransform|lenis|locomotive|parallax|clip-path|mask-image|perspective|translate3d|three|@react-three|scroll-snap|backdrop-filter|mix-blend/i;
+
+/** Trechos de código de movimento/cena de rolagem da referência (para APRENDER a forma; a trava contra cópia segue ativa). */
+export function extractTechniques(files: { path: string; content: string }[], budget = 12_000, perFile = 2_600) {
+  const out: string[] = [];
+  let used = 0;
+  const ranked = files
+    .filter((f) => /\.(tsx?|jsx?|css|scss|vue|svelte|html)$/i.test(f.path) && !/\.test\.|\.spec\.|\.d\.ts$|node_modules|dist\//i.test(f.path))
+    .map((f) => ({ f, hits: f.content.split("\n").filter((l) => MOTION.test(l)).length }))
+    .filter((x) => x.hits > 0)
+    .sort((a, b) => b.hits - a.hits);
+  for (const { f } of ranked) {
+    const lines = f.content.split("\n");
+    const keep = new Set<number>();
+    lines.forEach((l, i) => {
+      if (MOTION.test(l)) for (let k = Math.max(0, i - 6); k <= Math.min(lines.length - 1, i + 10); k++) keep.add(k);
+    });
+    let chunk = "";
+    let last = -2;
+    for (const i of [...keep].sort((a, b) => a - b)) {
+      if (i !== last + 1 && chunk) chunk += "  // …\n";
+      chunk += `${lines[i]}\n`;
+      last = i;
+      if (chunk.length > perFile) break;
+    }
+    chunk = chunk.slice(0, perFile);
+    const block = `// ${f.path}\n${chunk}`;
+    if (used + block.length > budget) break;
+    out.push(block);
+    used += block.length;
+  }
+  return out.join("\n");
+}
