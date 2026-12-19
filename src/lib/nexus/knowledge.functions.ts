@@ -75,14 +75,17 @@ export async function knowledgeAddCore(data: z.infer<typeof knowledgeAddInput>, 
   }
   let chunks = 0;
   let skipped = 0;
+  let semantic = true;
   for (const f of files) {
     if (looksSecret(f.text)) {
       skipped++; // arquivo com chave/senha não entra
       continue;
     }
-    chunks += (await indexDoc(db, { source: "upload", ref: f.name, title: f.name, text: f.text })).chunks;
+    const indexed = await indexDoc(db, { source: "upload", ref: f.name, title: f.name, text: f.text });
+    chunks += indexed.chunks;
+    semantic = semantic && indexed.semantic;
   }
-  return { files: files.length - skipped, skipped, chunks };
+  return { files: files.length - skipped, skipped, chunks, semantic };
 }
 
 export const knowledgeAdd = createServerFn({ method: "POST" })
