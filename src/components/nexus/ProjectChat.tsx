@@ -204,7 +204,7 @@ export function ProjectLive({ jobId, conversationId, onMessage, previewActive = 
               key={d.previewVersion}
               src={`${d.preview}?v=${d.previewVersion}`}
               title={`Prévia de ${d.name}`}
-              loading="lazy"
+              loading="eager"
               sandbox="allow-scripts allow-forms allow-popups allow-modals"
               className="block border-0"
               style={device === "desktop" ? { width: "100%", height: 520 } : { width: 390, maxWidth: "100%", height: 700 }}
