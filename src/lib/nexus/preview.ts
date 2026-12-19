@@ -15,6 +15,7 @@ const TYPES: Record<string, string> = {
   ico: "image/x-icon",
   woff: "font/woff",
   woff2: "font/woff2",
+  woff: "font/woff",
   ttf: "font/ttf",
   otf: "font/otf",
   eot: "application/vnd.ms-fontobject",
@@ -54,9 +55,10 @@ export function previewFile(rest: string) {
 
 /** A prévia roda isolada: o código gerado não enxerga a sessão da Nexus (CSP sandbox = origem opaca). */
 export const PREVIEW_HEADERS = {
-  // Origem opaca também ao abrir a prévia diretamente numa nova aba: scripts do projeto
-  // continuam funcionando, mas não compartilham origem, armazenamento nem sessão da Nexus.
-  "Content-Security-Policy": "sandbox allow-scripts allow-forms allow-modals allow-downloads; object-src 'none'; base-uri 'self'",
+  // O isolamento é aplicado no atributo sandbox do iframe. Repetir CSP sandbox aqui
+  // cria uma segunda camada cumulativa sem benefício e pode quebrar a renderização.
+  // Mantemos proteções de framing, objetos e URL base no documento servido.
+  "Content-Security-Policy": "frame-ancestors 'self'; object-src 'none'; base-uri 'self'",
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
   // origem opaca: os módulos JS e as fontes do próprio site precisam de CORS liberado
