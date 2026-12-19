@@ -47,8 +47,8 @@ export function pickStudyFiles(files: { path: string; content: string }[], budge
     if (/\.test\.|\.spec\.|__tests__|\.d\.ts$|lock/i.test(p)) s -= 20;
     return s;
   };
-  const normalized = files.map((f) => ({ ...f, path: String(f.path || "").replace(/\\/g, "/").replace(/^\/+/, "") }));
-  const eligible = normalized.filter((f) => (CODE.test(f.path) || /(^|\/)package\.json$/i.test(f.path)) && !SKIP.test(f.path) && f.content.trim().length > 0 && f.content.length < 40_000);
+  const normalized = files.map((f) => ({ ...f, content: String(f.content || "").slice(0, 12_000), path: String(f.path || "").replace(/\\/g, "/").replace(/^\/+/, "") }));
+  const eligible = normalized.filter((f) => (CODE.test(f.path) || /(^|\/)package\.json$/i.test(f.path)) && !SKIP.test(f.path) && f.content.trim().length > 0 && f.content.length <= 400_000);
   const ranked = eligible.map((f) => ({ f, s: score(f.path, f.content) })).sort((a, b) => b.s - a.s);
   // ZIPs exportados podem não ter App/main/layout; CSS, JS e HTML ainda ensinam a técnica.
   const cand = ranked.some((x) => x.s > 0) ? ranked.filter((x) => x.s > 0) : ranked;
