@@ -443,6 +443,11 @@ export function normalizePreviewBase(html, previewBasePath) {
   return html.replaceAll("${import.meta.env.BASE_URL}", previewBasePath);
 }
 
+export function previewHasStylesheet(html) {
+  return /<style\b[^>]*>[\s\S]*?\S[\s\S]*?<\/style\s*>/i.test(html) ||
+    /<link\b(?=[^>]*\brel=["']?stylesheet["']?)[^>]*>/i.test(html);
+}
+
 /** Recurso público da prévia → arquivo local compilado. */
 export function localPreviewResourceExists(ref, from, dir, previewBasePath) {
   let clean;
@@ -492,6 +497,9 @@ async function publishPreview(job, label) {
     const previewBase = `${previewBasePath.replace(/\/+$/, "")}/`;
     const indexHtml = normalizePreviewBase(fs.readFileSync(indexPath, "utf8"), previewBase);
     if (indexHtml !== fs.readFileSync(indexPath, "utf8")) fs.writeFileSync(indexPath, indexHtml);
+    if (!previewHasStylesheet(indexHtml)) {
+      throw new Error("A prévia foi gerada sem CSS. Importe a folha de estilos global em src/main.tsx e publique novamente.");
+    }
     // Reúne recursos locais do HTML e dos CSS, preservando a pasta de origem
     // para resolver corretamente URLs relativas (ex.: ../images/foto.webp).
     const resourceRefs = [];

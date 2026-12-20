@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { localPreviewResourceExists, normalizePreviewBase, previewHtml } from './build.mjs';
+import { localPreviewResourceExists, normalizePreviewBase, previewHasStylesheet, previewHtml } from './build.mjs';
 
 function site(js) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-preview-'));
@@ -80,4 +80,10 @@ test('substitui BASE_URL literal em referências HTML pelo caminho da prévia', 
     normalizePreviewBase('<link href="${import.meta.env.BASE_URL}assets/favicon.svg">', '/api/public/preview/id/key/'),
     '<link href="/api/public/preview/id/key/assets/favicon.svg">',
   );
+});
+
+test('recusa prévia sem folha de estilos e aceita CSS inline ou stylesheet vinculada', () => {
+  assert.equal(previewHasStylesheet('<html><head></head><body>sem estilo</body></html>'), false);
+  assert.equal(previewHasStylesheet('<html><head><style>body{color:red}</style></head></html>'), true);
+  assert.equal(previewHasStylesheet('<html><head><link rel=\"stylesheet\" href=\"/assets/app.css\"></head></html>'), true);
 });
