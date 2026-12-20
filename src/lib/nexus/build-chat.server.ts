@@ -45,12 +45,16 @@ export function youtubeEmbeds(text: string) {
 const b64ToBytes = (b64: string) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
 /** Fotos do chat → armazenamento. Devolve os assets com o modo de cada uma. */
-export async function saveChatImages(db: any, attachments: { kind: string; name: string; data: string; mode?: string }[]) {
-  const images = attachments.filter((a) => a.kind === "image" && /^data:image\//.test(a.data));
+export async function saveChatImages(db: any, attachments: { kind: string; name: string; data: string; mode?: string; path?: string }[]) {
+  const images = attachments.filter((a) => a.kind === "image" && (a.path || /^data:image\//.test(a.data)));
   if (!images.length) return [] as ChatAsset[];
   const folder = `builds/assets/${crypto.randomUUID()}`;
   const out: ChatAsset[] = [];
   for (const [i, a] of images.entries()) {
+    if (a.path && /^builds\/assets\/[0-9a-f-]{36}\/[\w.-]{1,80}$/i.test(a.path)) {
+      out.push({ name: a.path.split("/").at(-1)!, path: a.path, mode: a.mode === "ref" ? "ref" : "site" });
+      continue;
+    }
     const m = /^data:([^;]+);base64,(.+)$/s.exec(a.data);
     if (!m) continue;
     const ext = m[1]!.includes("png") ? "png" : m[1]!.includes("webp") ? "webp" : m[1]!.includes("svg") ? "svg" : "jpg";
@@ -252,7 +256,7 @@ export async function interviewRound(db: any, type: BuildType, brief: string, tr
 /** Um turno do modo projeto no chat. Devolve o texto e o meta da resposta da Nexus. */
 export async function projectChatTurn(
   db: any,
-  p: { conversationId: string; message: string; attachments: { kind: string; name: string; data: string; mode?: string }[]; userId: string | null },
+  p: { conversationId: string; message: string; attachments: { kind: string; name: string; data: string; mode?: string; path?: string }[]; userId: string | null },
 ): Promise<{ content: string; meta: ProjectMeta; passthrough?: boolean }> {
   const { data: last } = await db
     .from("nexus_messages")
@@ -353,3 +357,4 @@ export async function projectChatTurn(
     meta: { tool: "project", phase: "plan", ok: true, type, brief, plan: r.plan as BuildPlan, assets, visual, basedOn: r.model?.title ?? null, ai: r.ai },
   };
 }
+
