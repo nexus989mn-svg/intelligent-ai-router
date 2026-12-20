@@ -22,7 +22,7 @@ test("arquivos idênticos e JSON inválido não contam como correção", () => {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("erro de build sem alteração termina pendente na primeira tentativa", async () => {
+test("erro de build sem alteração tenta estratégias alternativas até o limite", async () => {
   const dir = fixture();
   let requests = 0;
   try {
@@ -30,11 +30,11 @@ test("erro de build sem alteração termina pendente na primeira tentativa", asy
       dir, stage: quiet, event: quiet,
       check: async () => ({ ok: false, log: "src/App.tsx: TS1005" }),
       ask: async () => { requests++; return [{ path: "src/App.tsx", content: "original" }]; },
-      apply: (files) => apply(files, dir),
+      apply: (files) => apply(files, dir), maxTries: 3,
     });
     assert.equal(result.ok, false);
     assert.match(result.log, /TS1005/);
-    assert.equal(requests, 2);
+    assert.equal(requests, 6);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -134,3 +134,4 @@ test("conferência aprova quando a nova inspeção confirma a correção", async
     assert.equal(inspections, 2);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
