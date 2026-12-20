@@ -215,6 +215,7 @@ export function NexusChatPanel() {
       setMessages([]);
       return;
     }
+    if (sendingConversationRef.current === activeId) return;
     let cancelled = false;
     getConv({ data: { id: activeId } })
       .then((rows: any) => !cancelled && setMessages(rows))
