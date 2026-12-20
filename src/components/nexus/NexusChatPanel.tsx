@@ -140,7 +140,7 @@ export function NexusChatPanel() {
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
-  const [input, setInput] = useState("");
+  const [hasInput, setHasInput] = useState(false);
   const [tool, setTool] = useState<Tool>("chat");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [forcedSkills, setForcedSkills] = useState<string[]>([]);
@@ -218,13 +218,6 @@ export function NexusChatPanel() {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length]);
-
-  useEffect(() => {
-    const ta = taRef.current;
-    if (!ta) return;
-    ta.style.height = "auto";
-    ta.style.height = `${Math.min(ta.scrollHeight, 220)}px`;
-  }, [input]);
 
   const sendM = useMutation({
     mutationFn: async (p: {
@@ -318,10 +311,14 @@ export function NexusChatPanel() {
   });
 
   const submit = () => {
-    const text = input.trim();
+    const text = taRef.current?.value.trim() ?? "";
     if ((!text && !attachments.length) || sendM.isPending) return;
     sendM.mutate({ message: text, tool: tool === "chat" && lastIsProject ? "project" : tool, attachments });
-    setInput("");
+    if (taRef.current) {
+      taRef.current.value = "";
+      taRef.current.style.height = "40px";
+    }
+    setHasInput(false);
     setAttachments([]);
     if (tool === "agent") setTool("chat");
   };
@@ -604,7 +601,12 @@ export function NexusChatPanel() {
                         key={s.text}
                         onClick={() => {
                           setTool(s.tool);
-                          setInput(s.text);
+                          if (taRef.current) {
+                            taRef.current.value = s.text;
+                            taRef.current.style.height = "auto";
+                            taRef.current.style.height = `${Math.min(taRef.current.scrollHeight, 220)}px`;
+                          }
+                          setHasInput(Boolean(s.text.trim()));
                           taRef.current?.focus();
                         }}
                         className="flex items-start gap-2.5 rounded-2xl border border-white/10 bg-black/35 p-3 text-left text-[13px] leading-snug text-foreground/85 backdrop-blur transition hover:border-primary/40 hover:bg-black/50"
@@ -819,8 +821,11 @@ export function NexusChatPanel() {
                   id="nexus-input"
                   ref={taRef}
                   rows={1}
-                  value={input}
-                  onChange={(e) => setInput(e.target.value)}
+                  onChange={(e) => {
+                    setHasInput(Boolean(e.target.value.trim()));
+                    e.currentTarget.style.height = "auto";
+                    e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 220)}px`;
+                  }}
                   onFocus={() => setPlusOpen(false)}
                   enterKeyHint="enter"
                   onKeyDown={(e) => {
@@ -845,7 +850,7 @@ export function NexusChatPanel() {
                 />
                 <button
                   onClick={submit}
-                  disabled={pending || (!input.trim() && !attachments.length)}
+                  disabled={pending || (!hasInput && !attachments.length)}
                   aria-label="Enviar"
                   className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition disabled:bg-white/10 disabled:text-muted-foreground"
                 >
