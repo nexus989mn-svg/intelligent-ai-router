@@ -46,6 +46,9 @@ import { NexusBackdrop, useFxEnabled } from "@/components/nexus/NexusBackdrop";
 import { FUNCTIONS, FUNCTION_GROUPS } from "@/components/nexus/functions-nav";
 import {
   chatDeleteConversation,
+  chatCreateConversation,
+  chatFailPending,
+  chatGetProgress,
   chatGetConversation,
   chatListConversations,
   chatRenameConversation,
@@ -130,6 +133,9 @@ export function NexusChatPanel() {
   const listConvs = useServerFn(chatListConversations);
   const getConv = useServerFn(chatGetConversation);
   const send = useServerFn(chatSend);
+  const createConversation = useServerFn(chatCreateConversation);
+  const failPending = useServerFn(chatFailPending);
+  const getProgress = useServerFn(chatGetProgress);
   const prepareBuildAssets = useServerFn(buildAssetsPrepare);
   const savePuter = useServerFn(chatSavePuter);
   const del = useServerFn(chatDeleteConversation);
@@ -180,6 +186,7 @@ export function NexusChatPanel() {
   const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  const sendingConversationRef = useRef<string | null>(null);
 
   const convs = useQuery({ queryKey: ["nexus-convs"], queryFn: () => listConvs() });
   const skills = useQuery({ queryKey: ["nexus-skills"], queryFn: () => listSkills() });
@@ -226,17 +233,25 @@ export function NexusChatPanel() {
       message: string;
       tool: Tool;
       attachments: Attachment[];
+      conversationId: string | null;
       regenerate?: boolean;
     }) => {
+      let conversationId = p.conversationId;
+      if (!conversationId) {
+        const created = await createConversation({ data: { title: p.message || p.attachments[0]?.name || "Nova conversa", agentSlug } });
+        conversationId = created.id;
+        setActiveId(conversationId);
+      }
+      sendingConversationRef.current = conversationId;
       const res: any = await send({
         data: {
-          conversationId: activeId,
+          conversationId,
           message: p.message,
           tool: p.tool,
           attachments: p.attachments,
           skills: forcedSkills,
           autoSkills: true,
-          agentSlug: activeId ? undefined : agentSlug,
+          agentSlug: p.conversationId ? undefined : agentSlug,
           regenerate: p.regenerate ?? false,
           puter,
           turbo,
@@ -290,7 +305,7 @@ export function NexusChatPanel() {
               attachments: p.attachments.map((a) => ({
                 kind: a.kind,
                 name: a.name,
-                preview: a.kind === "image" ? a.data : a.data.slice(0, 200),
+                preview: a.kind === "image" ? (a.preview || a.data) : a.data.slice(0, 200),
               })),
             },
           ];
@@ -302,20 +317,34 @@ export function NexusChatPanel() {
       });
     },
     onSuccess: (res: any) => {
+      sendingConversationRef.current = null;
       if (!activeId) setActiveId(res.conversationId);
-      setMessages((m) => [...m.filter((x) => !x.pending), res.message]);
+      setMessages((m) => [...m.filter((x) => !x.pending && x.id !== res.message?.id), res.message]);
       qc.invalidateQueries({ queryKey: ["nexus-convs"] });
     },
     onError: (e: any) => {
-      setMessages((m) => m.filter((x) => !x.pending));
+      const failedConversationId = sendingConversationRef.current;
+      sendingConversationRef.current = null;
+      if (failedConversationId) void failPending({ data: { conversationId: failedConversationId, reason: String(e?.message ?? "falha na solicitação").slice(0, 200) } }).catch(() => {});
+      setMessages((m) => m.filter((x) => !x.pending && !x.meta?.pending));
       toast.error(e?.message ?? "Falha ao enviar");
     },
   });
 
+  const liveMessages = useQuery({
+    queryKey: ["nexus-live-chat", activeId],
+    queryFn: () => getProgress({ data: { conversationId: activeId! } }),
+    enabled: Boolean(activeId && sendM.isPending),
+    refetchInterval: sendM.isPending ? 800 : false,
+  });
+  useEffect(() => {
+    if (sendM.isPending && liveMessages.data) setMessages((rows) => [...rows.filter((row) => !row.pending && row.id !== liveMessages.data?.id), liveMessages.data as Msg]);
+  }, [sendM.isPending, liveMessages.data]);
+
   const submit = () => {
     const text = taRef.current?.value.trim() ?? "";
     if ((!text && !attachments.length) || sendM.isPending) return;
-    sendM.mutate({ message: text, tool: tool === "chat" && lastIsProject ? "project" : tool, attachments: attachments.map(({ preview: _preview, ...a }) => a) });
+    sendM.mutate({ message: text, tool: tool === "chat" && lastIsProject ? "project" : tool, conversationId: activeId, attachments: attachments.map(({ preview: _preview, ...a }) => a) });
     if (taRef.current) {
       taRef.current.value = "";
       taRef.current.style.height = "40px";
@@ -327,7 +356,7 @@ export function NexusChatPanel() {
 
   const regenerate = () => {
     if (!activeId || sendM.isPending) return;
-    sendM.mutate({ message: "", tool: "chat", attachments: [], regenerate: true });
+    sendM.mutate({ message: "", tool: "chat", conversationId: activeId, attachments: [], regenerate: true });
   };
 
   const onFiles = async (files: FileList | null) => {
@@ -387,11 +416,11 @@ export function NexusChatPanel() {
   };
 
   const pending = sendM.isPending;
-  const lastIsProject = [...messages].reverse().find((m) => m.role === "assistant" && !m.pending)?.meta?.tool === "project";
+  const lastIsProject = [...messages].reverse().find((m) => m.role === "assistant" && !m.pending && !m.meta?.pending)?.meta?.tool === "project";
   const currentTool = TOOLS.find((t) => t.id === tool);
   const lastAssistantId = [...messages]
     .reverse()
-    .find((m) => m.role === "assistant" && !m.pending)?.id;
+    .find((m) => m.role === "assistant" && !m.pending && !m.meta?.pending)?.id;
   const st: any = status.data;
 
   const sidebarContent = (
@@ -1141,7 +1170,7 @@ function MessageView({
     );
   }
 
-  if (m.pending) {
+  if (m.pending || m.meta?.pending) {
     const label =
       m.meta?.tool === "project"
         ? "estudando o pedido e montando o plano"
@@ -1156,6 +1185,7 @@ function MessageView({
               : m.meta?.tool === "video"
                 ? "gerando o vídeo"
                 : "pensando";
+    const progressLabel = m.meta?.progress?.label || label;
     return (
       <div className="flex items-center gap-3">
         <NexoMascot
@@ -1164,7 +1194,7 @@ function MessageView({
           state={m.meta?.tool && m.meta.tool !== "chat" ? "working" : "thinking"}
         />
         <span className="text-sm text-muted-foreground">
-          {label}
+          {progressLabel}
           <span className="nx-dots" aria-hidden="true" />
         </span>
       </div>
