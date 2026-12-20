@@ -1,6 +1,6 @@
 // "Criar projeto" da Nexus. Roda numa máquina do GitHub (ver .github/workflows/nexus-build.yml).
 // 1. pega o pedido e o plano aprovado  2. parte de um projeto aprovado parecido ou do modelo base
-// 3. a IA da Nexus constrói etapa por etapa  4. instala, compila e testa; se der erro, corrige (até 6 voltas)
+// 3. a IA da Nexus constrói etapa por etapa  4. instala, compila e testa; se der erro, tenta corrigir (até 3 rodadas)
 // 5. auditoria de segurança (scanner do Security Lab) e correção do que for grave
 // 6. prints no celular e no computador  7. ensina à Nexus o que aprendeu com os erros  8. devolve o ZIP.
 import fs from "node:fs";
@@ -13,7 +13,7 @@ const NEXUS = (process.env.NEXUS_URL || "https://intelligent-ai-router.lovable.a
 const TOKEN = process.env.JOB_TOKEN || "";
 const JOB = process.env.JOB_ID || "";
 const WORK = process.env.BUILD_DIR || path.join(process.env.RUNNER_TEMP || "/tmp", "projeto");
-const FIX_TRIES = Number(process.env.BUILD_TRIES || 6);
+const FIX_TRIES = Number(process.env.BUILD_TRIES || 3);
 
 const auth = { Authorization: `Bearer ${TOKEN}`, "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) nexus-build/1.0" };
 async function api(method, body, query = "", extra = {}) {
