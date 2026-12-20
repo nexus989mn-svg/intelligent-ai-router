@@ -56,11 +56,12 @@ import {
 import { askClaudeOnPuter, connectPuter, disconnectPuter, puterOn } from "@/lib/nexus/puter-client";
 import { chatFeedback } from "@/lib/nexus/knowledge.functions";
 import { agentsList } from "@/lib/nexus/agents.functions";
+import { buildAssetsPrepare } from "@/lib/nexus/build.functions";
 import { publicGetStatus } from "@/lib/nexus/public.functions";
 import { useOmniAutoWake } from "./use-omni-autowake";
 
 type Tool = "chat" | "image" | "voice" | "video" | "web" | "agent" | "project";
-type Attachment = { kind: "image" | "text"; name: string; data: string; mode?: "site" | "ref" };
+type Attachment = { kind: "image" | "text"; name: string; data: string; mode?: "site" | "ref"; path?: string; preview?: string };
 type Msg = {
   id: number | string;
   role: "user" | "assistant" | "system" | "tool";
@@ -129,6 +130,7 @@ export function NexusChatPanel() {
   const listConvs = useServerFn(chatListConversations);
   const getConv = useServerFn(chatGetConversation);
   const send = useServerFn(chatSend);
+  const prepareBuildAssets = useServerFn(buildAssetsPrepare);
   const savePuter = useServerFn(chatSavePuter);
   const del = useServerFn(chatDeleteConversation);
   const rename = useServerFn(chatRenameConversation);
@@ -313,7 +315,7 @@ export function NexusChatPanel() {
   const submit = () => {
     const text = taRef.current?.value.trim() ?? "";
     if ((!text && !attachments.length) || sendM.isPending) return;
-    sendM.mutate({ message: text, tool: tool === "chat" && lastIsProject ? "project" : tool, attachments });
+    sendM.mutate({ message: text, tool: tool === "chat" && lastIsProject ? "project" : tool, attachments: attachments.map(({ preview: _preview, ...a }) => a) });
     if (taRef.current) {
       taRef.current.value = "";
       taRef.current.style.height = "40px";
@@ -330,15 +332,49 @@ export function NexusChatPanel() {
 
   const onFiles = async (files: FileList | null) => {
     if (!files) return;
+    const projectMode = tool === "project" || lastIsProject;
+    const room = (projectMode ? 10 : 4) - attachments.length;
+    const selected = Array.from(files).slice(0, Math.max(0, room));
+    if (!selected.length && files.length) {
+      toast.error(`Limite de ${projectMode ? 10 : 4} arquivos por mensagem`);
+      if (fileRef.current) fileRef.current.value = "";
+      return;
+    }
     const next: Attachment[] = [];
-    for (const f of Array.from(files).slice(0, 4 - attachments.length)) {
+    if (projectMode) {
+      const images = selected.filter((f) => f.type.startsWith("image/"));
+      const others = selected.filter((f) => !f.type.startsWith("image/"));
+      try {
+        const localImages = await Promise.all(images.map(async (file) => {
+          if (file.size > 12_000_000) throw new Error(`${file.name}: imagem acima de 12 MB`);
+          return { file, preview: URL.createObjectURL(file) };
+        }));
+        if (localImages.length) {
+          const names = localImages.map(({ file }) => file.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]+/g, "-").slice(-80));
+          const prepared = await prepareBuildAssets({ data: { names } });
+          for (const [i, entry] of localImages.entries()) {
+            const form = new FormData();
+            form.append("cacheControl", "3600");
+            form.append("", entry.file);
+            const up = await fetch(prepared.files[i].uploadUrl, { method: "PUT", body: form, headers: { "x-upsert": "true" } });
+            if (!up.ok) throw new Error(`envio de ${entry.file.name} falhou (${up.status})`);
+            next.push({ kind: "image", name: prepared.files[i].name, data: "", mode: "site", path: prepared.files[i].path, preview: entry.preview });
+          }
+        }
+      } catch (e: any) {
+        toast.error(e?.message ?? "Não consegui enviar as fotos do projeto");
+      }
+      for (const f of others) {
+        try { next.push(await readFile(f)); } catch (e: any) { toast.error(e.message); }
+      }
+    } else for (const f of selected) {
       try {
         next.push(await readFile(f));
       } catch (e: any) {
         toast.error(e.message);
       }
     }
-    setAttachments((a) => [...a, ...next.map((x) => (x.kind === "image" ? { ...x, mode: x.mode ?? ("ref" as const) } : x))].slice(0, 4));
+    setAttachments((a) => [...a, ...next.map((x) => (x.kind === "image" ? { ...x, mode: x.mode ?? ("site" as const) } : x))].slice(0, projectMode ? 10 : 4));
     if (fileRef.current) fileRef.current.value = "";
   };
 
@@ -771,7 +807,7 @@ export function NexusChatPanel() {
                       className="inline-flex max-w-[200px] items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-2 py-1 text-xs"
                     >
                       {a.kind === "image" ? (
-                        <img src={a.data} alt="" className="size-4 rounded object-cover" />
+                        <img src={a.preview || a.data} alt="" className="size-4 rounded object-cover" />
                       ) : (
                         <Paperclip className="size-3" />
                       )}
@@ -1262,3 +1298,4 @@ function MessageView({
     </div>
   );
 }
+
