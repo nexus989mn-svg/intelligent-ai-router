@@ -8,7 +8,7 @@ export const Route = createFileRoute("/api/public/preview/$")({
       GET: async ({ params }) => {
         const [id, key, ...rest] = String(params._splat ?? "").split("/");
         if (!/^[0-9a-f-]{36}$/i.test(id ?? "") || !/^[0-9a-f]{24}$/.test(key ?? "")) return new Response("Não encontrado", { status: 404 });
-        const { mimeOf, placePreviewErrorBelow, previewFile, shouldFallbackToIndex, PREVIEW_HEADERS } = await import("@/lib/nexus/preview");
+        const { attachPreviewStylesheet, mimeOf, placePreviewErrorBelow, previewFile, shouldFallbackToIndex, PREVIEW_HEADERS } = await import("@/lib/nexus/preview");
         const file = previewFile(rest.join("/"));
         if (!file) return new Response("Não encontrado", { status: 404 });
         const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
@@ -25,7 +25,17 @@ export const Route = createFileRoute("/api/public/preview/$")({
         }
         if (dl.error || !dl.data) return new Response("Não encontrado", { status: 404, headers: PREVIEW_HEADERS });
         if (servedFile === "index.html") {
-          const html = placePreviewErrorBelow(await dl.data.text());
+          let html = placePreviewErrorBelow(await dl.data.text());
+          if (!/<style\b[^>]*>[\s\S]*?\S[\s\S]*?<\/style\s*>/i.test(html)) {
+            const { data: storedAssets } = await db.storage
+              .from("nexus-media")
+              .list("builds/" + id + "/site/assets", { limit: 400 });
+            const stylesheet = storedAssets?.find((asset: { name: string }) => /\.css$/i.test(asset.name));
+            if (stylesheet) {
+              const href = "/api/public/preview/" + id + "/" + key + "/assets/" + encodeURIComponent(stylesheet.name);
+              html = attachPreviewStylesheet(html, href);
+            }
+          }
           return new Response(html, { headers: { "Content-Type": mimeOf(servedFile), ...PREVIEW_HEADERS } });
         }
         return new Response(dl.data, { headers: { "Content-Type": mimeOf(servedFile), ...PREVIEW_HEADERS } });

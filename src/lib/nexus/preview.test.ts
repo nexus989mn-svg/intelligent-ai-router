@@ -1,5 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { mimeOf, placePreviewErrorBelow, previewFile, shouldFallbackToIndex } from "./preview";
+import { attachPreviewStylesheet, mimeOf, placePreviewErrorBelow, previewFile, shouldFallbackToIndex } from "./preview";
+
+describe("preview stylesheet fallback", () => {
+  it("attaches a stored CSS file when legacy HTML has no inline stylesheet", () => {
+    const html = '<html><head></head><body><div id=\"root\"></div></body></html>';
+    const result = attachPreviewStylesheet(html, "/api/public/preview/id/key/assets/site.css");
+    expect(result).toContain('<link rel=\"stylesheet\" href=\"/api/public/preview/id/key/assets/site.css\">');
+  });
+
+  it("does not duplicate an existing stylesheet or alter inline CSS", () => {
+    const href = "/api/public/preview/id/key/assets/site.css";
+    const existing = '<html><head><link rel=\"stylesheet\" href=\"' + href + '\"></head></html>';
+    expect(attachPreviewStylesheet(existing, href)).toContain('href=\"' + href + '\"');
+    expect(attachPreviewStylesheet("<html><head><style>body{color:red}</style></head></html>", href)).not.toContain(href);
+  });
+});
 
 describe("preview diagnostic placement", () => {
   it("keeps legacy error panels in document flow below the generated page", () => {

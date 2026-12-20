@@ -45,6 +45,14 @@ export function placePreviewErrorBelow(html: string) {
   );
 }
 
+/** Attach a stored stylesheet to older preview HTML that was published without one. */
+export function attachPreviewStylesheet(html: string, href: string | null) {
+  if (!href || /<style\b[^>]*>[\s\S]*?\S[\s\S]*?<\/style\s*>/i.test(html)) return html;
+  if (html.includes(href)) return html;
+  const safeHref = href.replace(/["<>]/g, "");
+  return html.replace(/<head\b[^>]*>/i, (head) => head + '<link rel="stylesheet" href="' + safeHref + '">');
+}
+
 /** Caminho pedido → arquivo guardado. Sem extensão = rota do app (index.html). */
 export function previewFile(rest: string) {
   const raw = String(rest ?? "").split("?")[0]!.replace(/\\/g, "/");
