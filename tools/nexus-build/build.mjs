@@ -410,9 +410,38 @@ async function zipProject() {
 }
 
 let installed = false;
+/** Corrige a expressão de base que Vite não substitui quando aparece em HTML. */
+export function normalizePreviewBase(html, previewBasePath) {
+  return html.replaceAll("${import.meta.env.BASE_URL}", previewBasePath);
+}
+
+/** Recurso público da prévia → arquivo local compilado. */
+export function localPreviewResourceExists(ref, from, dir, previewBasePath) {
+  let clean;
+  try {
+    clean = decodeURIComponent(String(ref || "").split(/[?#]/)[0]);
+  } catch {
+    return false;
+  }
+  if (!clean || clean.endsWith("/")) return true;
+
+  const previewBase = `${String(previewBasePath || "").replace(/\/+$/, "")}/`;
+  const usesPreviewBase = previewBase.length > 1 && clean.startsWith(previewBase);
+  const localPath = usesPreviewBase ? clean.slice(previewBase.length) : clean.replace(/^\/+/, "");
+  const root = path.resolve(dir);
+  const base = clean.startsWith("/") ? root : path.dirname(path.join(root, from));
+  const candidate = path.resolve(base, localPath);
+  if (candidate !== root && !candidate.startsWith(root + path.sep)) return false;
+  try {
+    return fs.statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** publica a prévia e reenvia todos os arquivos; cache em memória nunca prova persistência no Storage */
 async function publishPreview(job, label) {
-  if (!job.preview_base) return false;
+  if (!job.preview_base) return { ok: false, error: "URL base da prévia ausente." };
   try {
     if (!installed) {
       const inst = await sh("npm", ["install", "--no-audit", "--no-fund"], { timeout: 600_000 });
@@ -430,7 +459,11 @@ async function publishPreview(job, label) {
 
     // Confere TODOS os recursos locais declarados no HTML e no CSS antes de publicar.
     // Não basta verificar JS/CSS: imagens inexistentes produzem uma página parcialmente quebrada.
-    const indexHtml = fs.readFileSync(path.join(dir, "index.html"), "utf8");
+    const indexPath = path.join(dir, "index.html");
+    const previewBasePath = new URL(job.preview_base, `${NEXUS}/`).pathname;
+    const previewBase = `${previewBasePath.replace(/\/+$/, "")}/`;
+    const indexHtml = normalizePreviewBase(fs.readFileSync(indexPath, "utf8"), previewBase);
+    if (indexHtml !== fs.readFileSync(indexPath, "utf8")) fs.writeFileSync(indexPath, indexHtml);
     // Reúne recursos locais do HTML e dos CSS, preservando a pasta de origem
     // para resolver corretamente URLs relativas (ex.: ../images/foto.webp).
     const resourceRefs = [];
@@ -446,13 +479,7 @@ async function publishPreview(job, label) {
     const missing = [];
     for (const { ref, from } of resourceRefs) {
       if (!ref || /^(?:data:|blob:|https?:|\/\/|mailto:|tel:|#|javascript:)/i.test(ref)) continue;
-      let clean;
-      try { clean = decodeURIComponent(ref.split(/[?#]/)[0]); } catch { missing.push(`URL inválida: ${ref}`); continue; }
-      if (!clean || clean.endsWith("/")) continue;
-      const base = clean.startsWith("/") ? dir : path.dirname(path.join(dir, from));
-      const candidate = path.resolve(base, clean.replace(/^\//, ""));
-      const root = path.resolve(dir);
-      if ((candidate !== root && !candidate.startsWith(root + path.sep)) || !fs.existsSync(candidate) || !fs.statSync(candidate).isFile()) {
+      if (!localPreviewResourceExists(ref, from, dir, previewBase)) {
         missing.push(ref);
       }
     }
@@ -505,10 +532,11 @@ async function publishPreview(job, label) {
     }
     event("preview", `Prévia atualizada: ${label} (${files.length} arquivos, ${sent} enviados e confirmados no Storage)`);
     fs.rmSync(dir, { recursive: true, force: true });
-    return true;
+    return { ok: true };
   } catch (e) {
-    console.error("prévia:", e.message);
-    return false;
+    const error = String(e?.message || e).slice(0, 4000);
+    console.error("prévia:", error);
+    return { ok: false, error };
   }
 }
 
@@ -1027,11 +1055,44 @@ async function main() {
   // Se o build compilou mas a auditoria visual reprovou, mantenha a versão disponível
   // para inspeção do usuário. Só bloqueia a prévia quando a compilação em si falhou.
   if (res.ok || res.qualityRejected) {
-    const previewOk = await publishPreview(job, "versão final");
-    if (!previewOk && res.ok) {
-      res = { ok: false, fixes, log: "A prévia final falhou na publicação ou na conferência de leitura dos arquivos. O projeto não pode ser marcado como concluído." };
+    let preview = await publishPreview(job, "versão final");
+    for (let attempt = 1; !preview.ok && res.ok && attempt <= 2; attempt++) {
+      const error = preview.error || "Falha sem detalhe ao publicar a prévia.";
+      await stage(`prévia: corrigindo (${attempt}/2)`);
+      event("fix", `Erro encontrado na prévia; tentando corrigir (${attempt}/2)`, {
+        code: error.slice(0, 1500),
+        path: "prévia",
+      });
+      let touched = [];
+      try {
+        const focus = filesInLog(error, listFiles(WORK));
+        const files = await ask(
+          job,
+          `${pickContext(WORK, focus)}\n\nA validação da prévia encontrou este erro:\n${error}\n\nCorrija a causa raiz dos recursos e caminhos da prévia. Não esconda a validação nem remova recursos que o projeto precisa. Devolva só os arquivos alterados completos.`,
+          { strong: "codex" },
+        );
+        touched = applyLive(files, `Correção da prévia (${attempt})`);
+      } catch (e) {
+        event("info", `A correção automática da prévia não conseguiu consultar a Nexus: ${String(e?.message || e).slice(0, 180)}`);
+      }
+      if (!touched.length) {
+        event("info", "A Nexus não retornou uma correção aplicável para o erro da prévia.");
+        break;
+      }
+      const checked = await fixLoop(job, "pós-prévia");
+      fixes.push(...checked.fixes);
+      res = checked;
+      if (!res.ok) break;
+      preview = await publishPreview(job, `versão final (${attempt + 1})`);
+    }
+    if (!preview.ok && res.ok) {
+      res = {
+        ok: false,
+        fixes,
+        log: `A prévia final falhou após as tentativas de correção: ${preview.error || "sem detalhe"}`.slice(0, 4000),
+      };
       event("fix", res.log);
-    } else if (!previewOk) {
+    } else if (!preview.ok) {
       event("info", "A versão compilou, mas a prévia não pôde ser publicada; o projeto continua reprovado na qualidade.");
     }
   }

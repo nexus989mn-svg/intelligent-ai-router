@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { previewHtml } from './build.mjs';
+import { localPreviewResourceExists, normalizePreviewBase, previewHtml } from './build.mjs';
 
 function site(js) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-preview-'));
@@ -53,4 +53,31 @@ test('index.html quebrado é recusado', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('referências da URL pública do preview apontam para os arquivos em dist-preview', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nexus-preview-path-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'assets', 'index.js'), 'console.log("OK")');
+    fs.writeFileSync(path.join(dir, 'assets', 'app.css'), 'body{background:url(../images/bg.png)}');
+    fs.mkdirSync(path.join(dir, 'images'));
+    fs.writeFileSync(path.join(dir, 'images', 'bg.png'), 'image');
+    const base = '/api/public/preview/id/key/';
+
+    assert.equal(localPreviewResourceExists(`${base}assets/index.js`, 'index.html', dir, base), true);
+    assert.equal(localPreviewResourceExists('/assets/index.js', 'index.html', dir, base), true);
+    assert.equal(localPreviewResourceExists('../images/bg.png', 'assets/app.css', dir, base), true);
+    assert.equal(localPreviewResourceExists(`${base}assets/missing.js`, 'index.html', dir, base), false);
+    assert.equal(localPreviewResourceExists('../../outside.js', 'assets/app.css', dir, base), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('substitui BASE_URL literal em referências HTML pelo caminho da prévia', () => {
+  assert.equal(
+    normalizePreviewBase('<link href="${import.meta.env.BASE_URL}assets/favicon.svg">', '/api/public/preview/id/key/'),
+    '<link href="/api/public/preview/id/key/assets/favicon.svg">',
+  );
 });
