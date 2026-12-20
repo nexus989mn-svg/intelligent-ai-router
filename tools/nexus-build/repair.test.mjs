@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { apply, fixLoop, qualityGate, createStatusQueue } from "./build.mjs";
+import { apply, fixLoop, qualityGate, parseAuditOutput } from "./build.mjs";
 
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nexus-repair-"));
@@ -38,22 +38,10 @@ test("erro de build sem alteração termina pendente na primeira tentativa", asy
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("eventos de correção e conclusão são enviados em ordem sem sobreposição", async () => {
-  const sent = [];
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const queue = createStatusQueue(async (body) => {
-    sent.push(body);
-    if (body === "corrigindo") await gate;
-  });
-  const first = queue("corrigindo");
-  const second = queue("arquivo alterado");
-  const third = queue("verificado");
-  await Promise.resolve();
-  assert.deepEqual(sent, ["corrigindo"]);
-  release();
-  await Promise.all([first, second, third]);
-  assert.deepEqual(sent, ["corrigindo", "arquivo alterado", "verificado"]);
+test("auditoria de segurança exige JSON válido com lista de achados", () => {
+  assert.deepEqual(parseAuditOutput('scanner iniciado\n{"findings":[{"severity":"alta"}]}'), { findings: [{ severity: "alta" }] });
+  assert.throws(() => parseAuditOutput("scanner falhou"), /não retornou JSON/);
+  assert.throws(() => parseAuditOutput('{"findings":null}'), /lista de achados/);
 });
 
 test("resposta sem alterações muda de rota e pode corrigir o erro real", async () => {
@@ -124,7 +112,7 @@ test("última rodada precisa refazer a inspeção visual, não apenas conferir c
       dir, stage: quiet, event: quiet,
       inspect: async () => [`Erro visual ${++inspections}: menu não abre`],
       ask: async () => [{ path: "src/App.tsx", content: String(inspections) }],
-      apply: (files) => apply(files, dir), check: async () => ({ ok: true, fixes: [] }),
+      apply: (files) => apply(files, dir), check: async () => ({ ok: true, fixes: [] }), maxRounds: 3,
     });
     assert.equal(result.ok, false);
     assert.equal(inspections, 4);

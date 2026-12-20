@@ -264,7 +264,7 @@ async function ask(job, user, { strong = false } = {}) {
 }
 
 function applyLive(files, label) {
-  const touched = apply(files);
+  const touched = apply(files, WORK);
   if (touched.length) {
     const first = files.find((f) => touched.includes(f.path));
     event("file", `${label}: ${touched.length} arquivo(s)`, { files: touched, path: first?.path, code: first?.content?.slice(0, 2500) });
@@ -272,9 +272,11 @@ function applyLive(files, label) {
   return touched;
 }
 
-function apply(files) {
+export function apply(files, dir = WORK) {
   const touched = [];
+  const root = path.resolve(dir);
   for (const f of files) {
+    if (!f || typeof f.path !== "string" || typeof f.content !== "string") continue;
     if (f.path.endsWith(".json")) {
       try {
         JSON.parse(f.content);
@@ -283,7 +285,12 @@ function apply(files) {
         continue;
       }
     }
-    const full = path.join(WORK, f.path);
+    const full = path.resolve(root, f.path);
+    if (full !== root && !full.startsWith(root + path.sep)) {
+      console.error("Caminho de correção fora do projeto ignorado:", f.path);
+      continue;
+    }
+    if (fs.existsSync(full) && fs.readFileSync(full, "utf8") === (f.content.endsWith("\n") ? f.content : `${f.content}\n`)) continue;
     fs.mkdirSync(path.dirname(full), { recursive: true });
     fs.writeFileSync(full, f.content.endsWith("\n") ? f.content : `${f.content}\n`);
     touched.push(f.path);
@@ -324,44 +331,65 @@ export function filesInLog(log, known) {
   return known.filter((f) => log.includes(f)).slice(0, 12);
 }
 
-async function fixLoop(job, label) {
+export async function fixLoop(job, label, options = {}) {
   const fixes = [];
-  for (let i = 1; i <= FIX_TRIES; i++) {
-    const r = await check();
+  const dir = options.dir ?? WORK;
+  const runCheck = options.check ?? check;
+  const runStage = options.stage ?? stage;
+  const runEvent = options.event ?? event;
+  const runAsk = options.ask ?? ask;
+  const runApply = options.apply ?? ((files, name) => applyLive(files, name));
+  const maxTries = options.maxTries ?? FIX_TRIES;
+  let previousError = "";
+  for (let i = 1; i <= maxTries; i++) {
+    const r = await runCheck();
     if (r.ok) {
-      event("test", "Compilou e passou nos testes");
+      runEvent("test", "Compilou e passou nos testes");
       return { ok: true, fixes };
     }
-    await stage(`${label}: corrigindo (${i})`);
-    event("fix", `Erro encontrado, corrigindo (tentativa ${i})`, { code: r.log.split("\n").filter((l) => /error|erro|failed|TS\d+/i.test(l)).slice(0, 8).join("\n").slice(0, 1500), path: "erro" });
-    const focus = filesInLog(r.log, listFiles(WORK));
+    await runStage(`${label}: corrigindo (${i})`);
+    runEvent("fix", `Erro encontrado, corrigindo (tentativa ${i})`, { code: r.log.split("\n").filter((l) => /error|erro|failed|TS\d+/i.test(l)).slice(0, 8).join("\n").slice(0, 1500), path: "erro" });
+    const focus = filesInLog(r.log, listFiles(dir));
     // Codex (lógica e correção) só quando as IAs da Nexus não resolveram
-    const strong = (job.strong ? i >= 2 : i >= 4) ? "codex" : false;
-    let files = await ask(job, `${pickContext(WORK, focus)}\n\nO projeto não passou:\n${r.log}\n\nCorrija a causa raiz de TODOS os erros. Não esconda erro, não desative teste, não remova funcionalidade e não use any/ignore para mascarar TypeScript. Devolva os arquivos alterados completos.`, { strong });
-    let touched = applyLive(files, "Correção");
+    const sameError = previousError === r.log;
+    const strong = sameError || (job.strong ? i >= 2 : i >= 4) ? "codex" : false;
+    const approach = sameError ? "\n\nA tentativa anterior não resolveu. Mude a abordagem e corrija a causa raiz." : "";
+    let files = await runAsk(job, `${pickContext(dir, focus)}\n\nO projeto não passou:\n${r.log}${approach}\n\nCorrija a causa raiz de TODOS os erros. Não esconda erro, não desative teste, não remova funcionalidade e não use any/ignore para mascarar TypeScript. Devolva os arquivos alterados completos.`, { strong });
+    let touched = runApply(files, "Correção");
     if (!touched.length) {
-      const retry = await ask(job, `${pickContext(WORK, focus)}\n\nA tentativa anterior não corrigiu nada. Resolva estes erros de forma concreta:\n${r.log}\n\nRetorne pelo menos um arquivo completo alterado no formato exigido. Não mascare nem desative testes.`, { strong: "codex" });
-      touched = applyLive(retry, "Correção Codex");
+      const retry = await runAsk(job, `${pickContext(dir, focus)}\n\nA tentativa anterior não corrigiu nada. Resolva estes erros de forma concreta:\n${r.log}\n\nRetorne pelo menos um arquivo completo alterado no formato exigido. Não mascare nem desative testes.`, { strong: "codex" });
+      touched = runApply(retry, "Correção Codex");
     }
     fixes.push({ error: r.log.split("\n").filter((l) => /error|erro|failed|cannot|not found|TS\d+/i.test(l)).slice(0, 6).join("\n").slice(0, 800), files: touched });
+    if (!touched.length || (sameError && strong === "codex")) return { ok: false, fixes, log: r.log };
+    previousError = r.log;
   }
-  const last = await check();
+  const last = await runCheck();
   return { ok: last.ok, fixes, log: last.log };
 }
 
 // ---------- auditoria (scanner do Security Lab) ----------
+export function parseAuditOutput(output) {
+  const start = output.indexOf('{"findings"');
+  const jsonStart = start >= 0 ? start : output.indexOf("{");
+  if (jsonStart < 0) throw new Error("O scanner não retornou JSON.");
+  const result = JSON.parse(output.slice(jsonStart));
+  if (!result || !Array.isArray(result.findings)) throw new Error("O resultado do scanner não contém a lista de achados.");
+  return result;
+}
+
 async function audit() {
   const local = path.join(HERE, "node_modules", ".bin", "tsx");
   const r = fs.existsSync(local)
     ? await sh(local, [path.join(HERE, "audit.ts"), WORK], { timeout: 300_000 })
     : await sh("npx", ["--yes", "tsx", path.join(HERE, "audit.ts"), WORK], { timeout: 300_000 });
   try {
-    const start = r.out.indexOf('{"findings"');
-    return JSON.parse(r.out.slice(start >= 0 ? start : r.out.indexOf("{")));
-  } catch {
+    if (!r.ok) throw new Error(r.out.slice(-500));
+    return parseAuditOutput(r.out);
+  } catch (error) {
     console.error("auditoria:", r.out.slice(-500));
-    event("info", `A auditoria de segurança não rodou: ${r.out.split("\n").filter(Boolean).slice(-2).join(" ").slice(0, 200)}`);
-    return null;
+    event("info", `A auditoria de segurança não foi concluída: ${String(error?.message || error).slice(0, 200)}`);
+    throw new Error("A auditoria de segurança não foi concluída; o projeto não pode ser aprovado.");
   }
 }
 
@@ -648,6 +676,10 @@ export function qualityIssues(dir, type) {
       out.push("Falta o MENU no cabeçalho: <nav> com links para as seções (mínimo 3) e botão de contato.");
     if (!/aria-expanded/.test(code)) out.push("Falta o menu do celular: botão (aria-expanded) que abre a lista de seções.");
     const css = all.map((x) => x.t).join("\n") + listFiles(dir).filter((f) => /^src\/.*\.css$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
+    const definedVars = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+    const usedVars = new Set([...css.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]));
+    const missingVars = [...usedVars].filter((name) => !definedVars.has(name));
+    if (missingVars.length) out.push(`CSS incompleto: variáveis não definidas ${missingVars.join(", ")}.`);
     const scenes = (code.match(/scrollTrigger\s*:|ScrollTrigger\.create\(/g) ?? []).length;
     if (!/ScrollTrigger/.test(code) || scenes < 2)
       out.push(`Pouco cinematográfico: ${scenes} cena(s) de rolagem. Crie pelo menos 2 cenas com gsap + ScrollTrigger (uma com pin + scrub) ligadas ao negócio, além da entrada animada do topo.`);
@@ -876,39 +908,45 @@ async function artDirection(job, plan) {
 }
 
 /** Confere (código + navegador) e corrige até ficar no padrão. */
-async function qualityGate(job, res, fixes) {
+export async function qualityGate(job, res, fixes, options = {}) {
   let remaining = [];
-  const maxRounds = 8;
+  const dir = options.dir ?? WORK;
+  const runStage = options.stage ?? stage;
+  const runEvent = options.event ?? event;
+  const runAsk = options.ask ?? ask;
+  const runApply = options.apply ?? ((files, name) => applyLive(files, name));
+  const runInspect = options.inspect ?? (async () => [...qualityIssues(dir, job.type), ...(await visualIssues(job))]);
+  const maxRounds = options.maxRounds ?? 8;
   for (let round = 1; round <= maxRounds && res.ok; round++) {
-    await stage(`conferência de qualidade (${round}/${maxRounds})`);
-    const issues = [...qualityIssues(WORK, job.type), ...(await visualIssues(job))];
+    await runStage(`conferência de qualidade (${round}/${maxRounds})`);
+    const issues = await runInspect();
     if (!issues.length) {
-      event("test", "Conferência de qualidade: tudo no padrão");
+      runEvent("test", "Conferência de qualidade: tudo no padrão");
       return res;
     }
     remaining = issues;
-    event("fix", `Conferência de qualidade: ${issues.length} problema(s), corrigindo (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 5000), path: "qualidade" });
-    const prompt = `${pickContext(WORK)}\n\nA auditoria encontrou problemas reais no projeto. Corrija cada item abaixo no código, não apenas explique. Preserve as funcionalidades existentes. Não esconda erros com CSS, não desative verificações, não remova recursos e não declare concluído enquanto houver falhas. Devolva os arquivos completos alterados.\n\n${issues.map((x) => `- ${x}`).join("\n")}`;
+    runEvent("fix", `Conferência de qualidade: ${issues.length} problema(s), corrigindo (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 5000), path: "qualidade" });
+    const prompt = `${pickContext(dir)}\n\nA auditoria encontrou problemas reais no projeto. Corrija cada item abaixo no código, não apenas explique. Preserve as funcionalidades existentes. Não esconda erros com CSS, não desative verificações, não remova recursos e não declare concluído enquanto houver falhas. Devolva os arquivos completos alterados.\n\n${issues.map((x) => `- ${x}`).join("\n")}`;
     const primary = round % 2 ? "claude" : "codex";
-    let files = await ask(job, prompt, { strong: primary });
-    let touched = applyLive(files, `Qualidade (${primary})`);
+    let files = await runAsk(job, prompt, { strong: primary });
+    let touched = runApply(files, `Qualidade (${primary})`);
     if (!touched.length) {
       const fallback = primary === "claude" ? "codex" : "claude";
-      files = await ask(job, `${prompt}\n\nA resposta anterior não trouxe arquivos corrigidos. Faça a correção agora e retorne arquivos completos no formato obrigatório.`, { strong: fallback });
-      touched = applyLive(files, `Qualidade (${fallback})`);
+      files = await runAsk(job, `${prompt}\n\nA resposta anterior não trouxe arquivos corrigidos. Faça a correção agora e retorne arquivos completos no formato obrigatório.`, { strong: fallback });
+      touched = runApply(files, `Qualidade (${fallback})`);
     }
     if (!touched.length) {
-      event("fix", "A IA não devolveu uma correção aplicável; repetindo a análise com os erros e arquivos exatos.", { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 5000), path: "qualidade" });
+      runEvent("fix", "A IA não devolveu uma correção aplicável; repetindo a análise com os erros e arquivos exatos.", { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 5000), path: "qualidade" });
       continue;
     }
-    const again = await fixLoop(job, "pós-qualidade");
+    const again = await fixLoop(job, "pós-qualidade", options);
     fixes.push(...again.fixes);
     res = again;
   }
   if (res.ok) {
-    remaining = [...qualityIssues(WORK, job.type), ...(await visualIssues(job))];
+    remaining = await runInspect();
     if (remaining.length) {
-      event("fix", `Reprovado: ${remaining.length} problema(s) continuam após ${maxRounds} rodadas de correção`, { code: remaining.map((x) => `- ${x}`).join("\n").slice(0, 5000), path: "qualidade" });
+      runEvent("fix", `Reprovado: ${remaining.length} problema(s) continuam após ${maxRounds} rodadas de correção`, { code: remaining.map((x) => `- ${x}`).join("\n").slice(0, 5000), path: "qualidade" });
       return { ok: false, qualityRejected: true, fixes, log: `Conferência de qualidade reprovada:\n${remaining.join("\n")}` };
     }
   }
@@ -1024,6 +1062,7 @@ async function main() {
   event("step", "Auditoria de segurança");
   let auditResult = await audit();
   const grave = (auditResult?.findings ?? []).filter((f) => ["critica", "alta"].includes(f.severity) && f.confirmed);
+  let securityFailure = "";
   if (grave.length) {
     await stage("corrigindo segurança");
     const files = await ask(
@@ -1038,10 +1077,18 @@ async function main() {
       const again = await fixLoop(job, "pós-segurança");
       fixes.push(...again.fixes);
       res = again;
-      auditResult = (await audit()) ?? auditResult;
+      auditResult = await audit();
+      const remaining = (auditResult.findings ?? []).filter((f) => ["critica", "alta"].includes(f.severity) && f.confirmed);
+      if (remaining.length) securityFailure = `A auditoria ainda encontrou ${remaining.length} problema(s) crítico(s) ou alto(s) confirmado(s).`;
+    } else {
+      securityFailure = "A Nexus não retornou uma correção aplicável para os achados críticos ou altos confirmados.";
     }
   }
   if (auditResult) await api("POST", { op: "audit", ...auditResult, copy: copyInfo }).catch((e) => console.error(e.message));
+  if (securityFailure) {
+    res = { ok: false, fixes, log: securityFailure };
+    event("fix", securityFailure);
+  }
 
   if (res.ok) {
     await stage("tirando prints");
