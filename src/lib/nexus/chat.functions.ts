@@ -116,6 +116,8 @@ const Attachment = z.object({
   name: z.string().max(200),
   /** imagem: data URL (até ~4 MB); texto: conteúdo do arquivo */
   data: z.string().max(5_600_000),
+  /** foto de projeto enviada diretamente ao storage, sem base64 no pedido do chat */
+  path: z.string().regex(/^builds\/assets\/[0-9a-f-]{36}\/[\w.-]{1,80}$/i).optional(),
   /** modo projeto: "site" (vai para o site) ou "ref" (só referência de estilo) */
   mode: z.enum(["site", "ref"]).optional(),
 });
@@ -123,7 +125,7 @@ const Attachment = z.object({
 const SendInput = z.object({
   conversationId: z.string().uuid().nullable().optional(),
   message: z.string().max(20_000),
-  attachments: z.array(Attachment).max(4).default([]),
+  attachments: z.array(Attachment).max(10).default([]),
   tool: z.enum(["chat", "image", "voice", "video", "web", "agent", "project"]).default("chat"),
   /** conversar com um agente criado pela Nexus */
   agentSlug: z.string().max(60).nullable().optional(),
@@ -243,6 +245,7 @@ export const chatSend = createServerFn({ method: "POST" })
       kind: a.kind,
       name: a.name,
       ...(a.mode ? { mode: a.mode } : {}),
+      ...(a.path ? { path: a.path } : {}),
       // imagens pequenas ficam no histórico; textos guardam só o começo
       preview:
         a.kind === "image" ? (a.data.length < 900_000 ? a.data : null) : a.data.slice(0, 400),
@@ -850,3 +853,4 @@ export const skillsPreview = createServerFn({ method: "POST" })
         .slice(0, 8),
     };
   });
+
