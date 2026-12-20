@@ -37,6 +37,14 @@ export function shouldFallbackToIndex(file: string) {
   return file !== "index.html" && !/\.[a-z0-9]{1,6}$/i.test(file);
 }
 
+/** Move the generated preview diagnostics below the page instead of covering it. */
+export function placePreviewErrorBelow(html: string) {
+  return html.replace(
+    'b.style.cssText="position:fixed;inset:auto 8px 8px;',
+    'b.style.cssText="position:relative;display:block;box-sizing:border-box;margin:12px auto 8px;max-width:min(1200px,calc(100% - 16px));z-index:1;',
+  );
+}
+
 /** Caminho pedido → arquivo guardado. Sem extensão = rota do app (index.html). */
 export function previewFile(rest: string) {
   const raw = String(rest ?? "").split("?")[0]!.replace(/\\/g, "/");

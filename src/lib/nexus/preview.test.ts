@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { mimeOf, previewFile, shouldFallbackToIndex } from "./preview";
+import { mimeOf, placePreviewErrorBelow, previewFile, shouldFallbackToIndex } from "./preview";
+
+describe("preview diagnostic placement", () => {
+  it("keeps legacy error panels in document flow below the generated page", () => {
+    const html = '<script> b.style.cssText="position:fixed;inset:auto 8px 8px;z-index:2147483647;background:#2b0b0b"; </script>';
+    const result = placePreviewErrorBelow(html);
+    expect(result).toContain('position:relative;display:block;box-sizing:border-box;margin:12px auto 8px;');
+    expect(result).toContain("background:#2b0b0b");
+    expect(result).not.toContain("position:fixed");
+  });
+});
 
 describe("preview SPA fallback", () => {
   it("maps extensionless routes to index.html", () => {
