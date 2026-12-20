@@ -148,6 +148,46 @@ function titleFrom(text: string) {
   return t.length > 60 ? `${t.slice(0, 57)}…` : t || "Nova conversa";
 }
 
+/** Abre a conversa antes do envio para a interface poder acompanhar progresso desde o primeiro passo. */
+export const chatCreateConversation = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ title: z.string().max(200).default("Nova conversa"), agentSlug: z.string().max(60).nullable().optional() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { data: conv, error } = await (supabaseAdmin as any).from("nexus_conversations")
+      .insert({ user_id: context.userId, title: titleFrom(data.title), agent_slug: data.agentSlug ?? null })
+      .select("id").single();
+    if (error) throw new Error(error.message);
+    return { id: conv.id as string };
+  });
+
+export const chatFailPending = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ conversationId: z.string().uuid(), reason: z.string().max(240).default("A operação foi interrompida") }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const db = supabaseAdmin as any;
+    const { data: pending } = await db.from("nexus_messages").select("id, meta").eq("conversation_id", data.conversationId)
+      .eq("role", "assistant").contains("meta", { pending: true }).order("id", { ascending: false }).limit(1).maybeSingle();
+    if (!pending) return { ok: true };
+    const { error } = await db.from("nexus_messages").update({ content: `Não consegui concluir: ${data.reason}`, meta: { ...(pending.meta ?? {}), pending: false, ok: false } }).eq("id", pending.id);
+    if (error) throw new Error(error.message);
+    return { ok: true };
+  });
+
+export const chatGetProgress = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ conversationId: z.string().uuid() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { data: row } = await (context.supabase as any).from("nexus_messages")
+      .select("id, role, content, attachments, meta, created_at").eq("conversation_id", data.conversationId)
+      .eq("role", "assistant").contains("meta", { pending: true }).order("id", { ascending: false }).limit(1).maybeSingle();
+    return row ?? null;
+  });
+
 /** Detecta pedidos diretos de mídia em linguagem natural (sem gastar IA). */
 export function detectToolIntent(text: string): "image" | "voice" | "video" | null {
   const t = text.toLowerCase();
@@ -264,6 +304,24 @@ export const chatSend = createServerFn({ method: "POST" })
         meta: { tool: data.tool },
       });
 
+    const { data: pendingRow, error: pendingError } = await db.from("nexus_messages").insert({
+      conversation_id: conversationId,
+      role: "assistant",
+      content: "Recebi seu pedido. Estou analisando a mensagem e o contexto da conversa.",
+      meta: { tool: data.tool, pending: true, progress: { step: "analisando", label: "Analisando pedido e contexto" } },
+    }).select("id").single();
+    if (pendingError) throw new Error(pendingError.message);
+    const pendingId = pendingRow.id;
+    const progress = async (tool: string, step: string, label: string) => {
+      await db.from("nexus_messages").update({ content: label, meta: { tool, pending: true, progress: { step, label } } }).eq("id", pendingId);
+    };
+    const finish = async (content: string, meta: any, attachments: any = null) => {
+      const { data: msg, error } = await db.from("nexus_messages").update({ content, attachments, meta: { ...meta, pending: false } })
+        .eq("id", pendingId).select("id, role, content, attachments, meta, created_at").single();
+      if (error) throw new Error(error.message);
+      return msg;
+    };
+
     const { detectAgentRequest } = await import("./agents/agents");
     const agentRequest =
       !data.agentSlug &&
@@ -282,9 +340,8 @@ export const chatSend = createServerFn({ method: "POST" })
         .eq("conversation_id", conversationId)
         .eq("role", "assistant")
         .order("id", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      const lm = (lastA as any)?.meta;
+        .limit(20);
+      const lm = ((lastA ?? []) as any[]).find((m) => !m.meta?.pending)?.meta;
       projectSticky = lm?.tool === "project" && (lm.phase === "interview" || (lm.phase === "plan" && !lm.approved && !isQuestion(data.message)));
     }
     const tool = agentRequest
@@ -295,10 +352,12 @@ export const chatSend = createServerFn({ method: "POST" })
           ? "project"
           : (detectToolIntent(data.message) ?? "chat");
     const started = Date.now();
+    await progress(tool, "preparando", tool === "project" ? "Organizando o pedido do projeto e as fotos enviadas" : tool === "agent" ? "Definindo a função do agente e verificando habilidades" : "Preparando a ferramenta e o contexto necessários");
 
     // ---------- criar site ou sistema (plano → aprovar → construção ao vivo) ----------
     let projectPassthrough = false;
     if (tool === "project") {
+      await progress(tool, "projeto", "Montando o plano do projeto e separando as fotos enviadas");
       const { projectChatTurn } = await import("./build-chat.server");
       let content = "";
       let meta: any;
@@ -312,11 +371,7 @@ export const chatSend = createServerFn({ method: "POST" })
         meta = { tool: "project", phase: "info", ok: false };
       }
       if (!projectPassthrough) {
-      const { data: msg } = await db
-        .from("nexus_messages")
-        .insert({ conversation_id: conversationId, role: "assistant", content, meta })
-        .select("id, role, content, attachments, meta, created_at")
-        .single();
+      const msg = await finish(content, meta);
       await db.from("nexus_conversations").update({ updated_at: new Date().toISOString() }).eq("id", conversationId);
       return { conversationId, message: msg };
       }
@@ -324,6 +379,7 @@ export const chatSend = createServerFn({ method: "POST" })
 
     // ---------- criar agente ----------
     if (tool === "agent") {
+      await progress(tool, "agente", "Criando o agente e executando a verificação inicial");
       const { draftAgent } = await import("./agents/builder.server");
       let content: string;
       let meta: any;
@@ -344,11 +400,7 @@ export const chatSend = createServerFn({ method: "POST" })
         content = `Não consegui montar o agente agora: ${String(e?.message ?? e).slice(0, 200)}`;
         meta = { tool: "agent", ok: false };
       }
-      const { data: msg } = await db
-        .from("nexus_messages")
-        .insert({ conversation_id: conversationId, role: "assistant", content, meta })
-        .select("id, role, content, attachments, meta, created_at")
-        .single();
+      const msg = await finish(content, meta);
       await db
         .from("nexus_conversations")
         .update({ updated_at: new Date().toISOString() })
@@ -358,6 +410,7 @@ export const chatSend = createServerFn({ method: "POST" })
 
     // ---------- ferramentas de mídia ----------
     if (tool === "image" || tool === "voice" || tool === "video") {
+      await progress(tool, "criando-midia", `Criando ${tool === "voice" ? "áudio" : tool === "image" ? "imagem" : "vídeo"} com a fila da Nexus`);
       const { runMedia } = await import("./media/router");
       const prompt = data.message.replace(/^\/\S+\s*/, "").trim();
       const r = await runMedia(db, {
@@ -387,11 +440,7 @@ export const chatSend = createServerFn({ method: "POST" })
         r.ok && r.url
           ? [{ kind: tool === "voice" ? "audio" : tool, name: tool, url: r.url, mime: r.mime }]
           : null;
-      const { data: msg } = await db
-        .from("nexus_messages")
-        .insert({ conversation_id: conversationId, role: "assistant", content, attachments, meta })
-        .select("id, role, content, attachments, meta, created_at")
-        .single();
+      const msg = await finish(content, meta, attachments);
       await db
         .from("nexus_conversations")
         .update({ updated_at: new Date().toISOString() })
@@ -404,6 +453,7 @@ export const chatSend = createServerFn({ method: "POST" })
       .from("nexus_messages")
       .select("role, content, meta")
       .eq("conversation_id", conversationId)
+      .neq("id", pendingId)
       .order("id", { ascending: false })
       .limit(21);
     const past = (history ?? [])
@@ -535,6 +585,7 @@ export const chatSend = createServerFn({ method: "POST" })
       };
     }
 
+    await progress(tool, "verificando", data.autoWeb ? "Verificando o contexto e preparando as informações necessárias" : "Conferindo o histórico e preparando a resposta");
     const { runGateway } = await import("./gateway");
     const { specialtyForChat } = await import("./ai/specialties");
     const specialty =
@@ -561,6 +612,7 @@ export const chatSend = createServerFn({ method: "POST" })
     const learned = fixedTargets.length ? null : await bestModel(db, String(specialty ?? "chat"));
     const targets = [...fixedTargets, ...skillTargets, ...(learned ? [learned] : [])];
     let turboInfo: { calls: number; steps: string[] } | null = null;
+    await progress(tool, "respondendo", "Enviando o pedido ao modelo e preparando a resposta");
     let result: any;
     if (data.turbo && !imageAttachments.length) {
       const { runTurbo } = await import("./turbo.server");
@@ -612,11 +664,7 @@ export const chatSend = createServerFn({ method: "POST" })
           learned: mem.used || 0,
         }
       : { tool: "chat", ok: false, error: result.error, tried: result.tried };
-    const { data: msg } = await db
-      .from("nexus_messages")
-      .insert({ conversation_id: conversationId, role: "assistant", content, meta })
-      .select("id, role, content, attachments, meta, created_at")
-      .single();
+    const msg = await finish(content, meta);
     await db
       .from("nexus_conversations")
       .update({ updated_at: new Date().toISOString() })
@@ -679,11 +727,13 @@ export const chatSavePuter = createServerFn({ method: "POST" })
       sources: data.sources,
       agent: data.agent,
     };
-    const { data: msg, error } = await db
-      .from("nexus_messages")
-      .insert({ conversation_id: data.conversationId, role: "assistant", content: data.content, meta })
-      .select("id, role, content, attachments, meta, created_at")
-      .single();
+    const { data: pending } = await db.from("nexus_messages").select("id")
+      .eq("conversation_id", data.conversationId).eq("role", "assistant").contains("meta", { pending: true })
+      .order("id", { ascending: false }).limit(1).maybeSingle();
+    const answerQuery = pending
+      ? db.from("nexus_messages").update({ content: data.content, meta: { ...meta, pending: false } }).eq("id", pending.id)
+      : db.from("nexus_messages").insert({ conversation_id: data.conversationId, role: "assistant", content: data.content, meta });
+    const { data: msg, error } = await answerQuery.select("id, role, content, attachments, meta, created_at").single();
     if (error) throw new Error(error.message);
     await db
       .from("nexus_conversations")
