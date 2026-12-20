@@ -9,6 +9,26 @@
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
 
+## Requisitos atuais do proprietário (dez/2026)
+
+Esta seção registra o escopo vigente e tem prioridade sobre descrições históricas abaixo quando houver conflito. O produto continua sendo um gateway Nexus, mas agora também deve permitir ao administrador criar, testar e entregar agentes e sistemas AI OS para clientes.
+
+- **Meta de acesso da Nexus:** 1 administrador proprietário e até 5 usuários convidados. O administrador controla o acesso a cada recurso. Cada conta, conversas, agentes, projetos, arquivos e credenciais precisam permanecer isolados. Não trate o desenho de convites administrativos existente como implementação completa desse modelo.
+- **Agentes (área independente, integração opcional com AI OS):** reproduzir o fluxo funcional de um construtor como GPT Maker: configurar agente, modelo, treinamento/conhecimento, intenções/ferramentas, testar, conectar conta/canal, ativar/desativar, acompanhar conversas e consumo e passar para atendimento humano quando existir integração. WhatsApp e outros canais são integrações deste produto. n8n é opcional. Agentes podem ser vendidos/hospedados/utilizados por conta própria e podem ser vinculados opcionalmente a um AI OS ou automação; não exija AI OS para criar ou usar um agente.
+- **Paridade de agentes que ainda precisa ser fechada:** GPTMaker publica operações para criar/listar/configurar agentes, treinamento, intenções, canais, conversas/mensagens, alternância humano/IA e uso/créditos. A Nexus atual tem draft/teste/salvar e chat interno; esses itens externos não estão concluídos só por haver `AgentsPanel`.
+- **AI OS para clientes:** a Nexus deve poder criar vários AI OS, separados por cliente. Cada projeto pode incluir regras de negócio, mapa de processo, dados e conectores configurados, modelo escolhido, testes, automações e, opcionalmente, agentes já criados. A entrega pretendida tem dois modos: serviço hospedado pela Nexus ou pacote baixável para instalação no computador do cliente. Uma prévia temporária de build não é hospedagem persistente.
+- **Biblioteca:** evoluir de busca de documentos e exemplos para conhecimento verificável de execução: intenção, passos, ferramentas/modelo, resultado, verificações e correção. Só promover lições de execução depois de verificação ou aprovação. Nunca armazenar segredos, dados financeiros identificáveis ou conteúdo de um cliente em contexto de outro.
+- **Aprendizado por modelos fortes:** usar as respostas e correções de modelos fortes para formar playbooks e testes reaproveitáveis; não alegar que a Nexus treinou ou clonou um modelo quando apenas recuperou exemplos via RAG. A arquitetura deve permitir um modelo próprio pelo gateway compatível sem amarrar o produto a um provedor.
+- **Execução e interface:** a Nexus deve mostrar etapas reais durante conversa, pesquisa, criação, verificação e reparo; não inventar progresso. Trabalhos devem terminar com resultado validado ou falha explícita. As telas precisam ser responsivas em celular, tablet e desktop.
+- **Preservação:** fazer correções pequenas no fluxo que contém o defeito; consultar callers, RLS, APIs públicas e testes antes de alterar contratos. Não retirar recursos funcionais nem introduzir dependências para evitar poucas linhas de código.
+- **Banco e deploy:** qualquer nova tabela precisa de migração, RLS e tipos sincronizados. Não executar migration contra o banco remoto sem pedido explícito. Guardar credenciais em secret store; nunca em `meta`, prompt, arquivo exportado ou log. Pacotes baixáveis devem incluir `.env.example`, documentação e instruções de teste, nunca chaves reais.
+- **Verificação:** executar o teste mais específico disponível, checar build e analisar o diff. Se ferramentas ou credenciais não estiverem disponíveis, dizer exatamente o que ficou sem verificar; não declarar o recurso concluído com base apenas em compilação.
+
+### Alvos de documentação para outras IAs
+
+- `AGENTS.md` é a fonte de contexto do repositório para agentes de código.
+- `CLAUDE.md` resume a mesma arquitetura e manda preservar a fonte acima; mantenha os dois coerentes quando mudar contratos, segurança ou deploy.
+
 Designer creation cascades through unpaid providers from the Providers tab and then local vector composition, never paid Lovable AI; the SVG layer typesets literal client copy and shrinks to fit, because a job must not depend on a paid or exhausted engine.
 
 Catalog and menu composition uses instruction-first editorial grids with contiguous item pagination and an isolated supporting image panel; never route listings through poster overlays, because readable catalogs require a real page hierarchy rather than background photography.
@@ -75,3 +95,4 @@ OpenAI function-tool requests retain the original tools, tool_choice and ordered
 - Textos visíveis na interface NÃO mencionam "grátis/gratuito/IA gratuita" (pedido do dono). A regra só-gratuitos continua no código (`isFreeModel`, `assertFreeTextModel`).
 - Modelo fixo por agente (`AgentSpec.model`) e por skill (`nexus_skill_bindings`) entram como `targets` no `runGateway`, antes das especialidades; sem eles nada muda.
 - Motor de desenvolvimento: `src/lib/nexus/dev-engine*`, painel `DevEnginePanel.tsx`. Não executa código do usuário.
+
