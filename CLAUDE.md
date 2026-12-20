@@ -35,9 +35,9 @@ Não instale dependências automaticamente quando esses comandos falharem por fa
 
 ## Contratos de produto em construção
 
-- A aba Agentes é independente e deve seguir um fluxo de criador/gestor como GPT Maker. Um agente pode ser usado/vendido/hospedado sozinho ou vinculado opcionalmente a um AI OS/automação; não obrigue a criar AI OS para criar ou usar um agente.
+- A aba Agentes é independente e deve seguir um fluxo de criador/gestor como GPT Maker. A Nexus deve hospedar/executar agentes continuamente por cliente, com dados e conversas separados, e criar/testar/rodar automações por conectores ou HTTP/API. n8n é opcional. Um agente pode operar sozinho ou ser vinculado opcionalmente a um AI OS; não obrigue a criar AI OS para criar, hospedar ou usar um agente.
 - O código atual de agentes cobre rascunho, simulação inicial, aprovação/salvamento e uso no chat da Nexus. Falta provar e implementar canais, API de execução de cada agente, contatos/conversas externas, roteamento humano/IA e consumo por agente antes de afirmar paridade. Referência pública das operações GPTMaker: https://apps.make.com/gpt-maker.
-- O criador de AI OS deve aceitar múltiplos clientes e projetos isolados, montar automações e opcionalmente aproveitar agentes existentes.
+- O criador de AI OS deve aceitar múltiplos clientes e projetos isolados, montar automações e permitir três modos: modelo sozinho, agente existente ou agente novo com contexto específico do AI OS. O fluxo de agentes continua independente.
 - O usuário escolhe um modelo disponível no gateway para direcionar a arquitetura e os testes.
 - Cada entrega deve escolher hospedagem persistente pela Nexus ou pacote local para download; não rotule um preview de build como hospedagem.
 - Playbooks da biblioteca devem guardar passos e evidência de testes, além de documentos e respostas.
