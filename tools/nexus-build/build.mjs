@@ -361,7 +361,12 @@ export async function fixLoop(job, label, options = {}) {
       touched = runApply(retry, "Correção Codex");
     }
     fixes.push({ error: r.log.split("\n").filter((l) => /error|erro|failed|cannot|not found|TS\d+/i.test(l)).slice(0, 6).join("\n").slice(0, 800), files: touched });
-    if (!touched.length || (sameError && strong === "codex")) return { ok: false, fixes, log: r.log };
+    if (!touched.length) {
+      runEvent("fix", `A resposta não trouxe uma alteração aplicável. Vou tentar outra estratégia de correção (${i}/${maxTries}).`, { code: r.log.slice(-5000), path: "erro" });
+      previousError = r.log;
+      continue;
+    }
+    if (sameError && strong === "codex") return { ok: false, fixes, log: r.log };
     previousError = r.log;
   }
   const last = await runCheck();
@@ -924,7 +929,9 @@ export async function qualityGate(job, res, fixes, options = {}) {
   const runAsk = options.ask ?? ask;
   const runApply = options.apply ?? ((files, name) => applyLive(files, name));
   const runInspect = options.inspect ?? (async () => [...qualityIssues(dir, job.type), ...(await visualIssues(job))]);
-  const maxRounds = options.maxRounds ?? 8;
+  // Uma rodada inclui uma auditoria, tentativa principal e fallback.
+  // Limite curto evita deixar o job girando quando os modelos repetem a resposta.
+  const maxRounds = options.maxRounds ?? 3;
   for (let round = 1; round <= maxRounds && res.ok; round++) {
     await runStage(`conferência de qualidade (${round}/${maxRounds})`);
     const issues = await runInspect();
@@ -944,7 +951,8 @@ export async function qualityGate(job, res, fixes, options = {}) {
       touched = runApply(files, `Qualidade (${fallback})`);
     }
     if (!touched.length) {
-      runEvent("fix", "A IA não devolveu uma correção aplicável; repetindo a análise com os erros e arquivos exatos.", { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 5000), path: "qualidade" });
+      const details = issues.map((x) => `- ${x}`).join("\n").slice(0, 5000);
+      runEvent("fix", "A correção não trouxe arquivos aplicáveis. Vou reavaliar os erros e tentar outra estratégia.", { code: details, path: "qualidade" });
       continue;
     }
     const again = await fixLoop(job, "pós-qualidade", options);
@@ -999,11 +1007,13 @@ async function main() {
   ensureBrandIcons(job);
   event("step", job.base ? "Abrindo o projeto anterior para ajustar" : `Começando: ${job.plan?.name ?? "projeto"}`);
   if (job.studies?.length) event("info", `Estudando: ${job.studies.map((st) => st.name).join(", ")}`);
-  if (!job.base && job.images?.length) {
+  if (!job.base && job.images?.length && !job.assets?.length) {
     event("step", `Criando ${job.images.length} mídia(s) com as ferramentas da Nexus${job.references?.length ? " (guiadas pelas suas fotos de referência)" : ""}`);
     job.generated = await generateImages(job);
+  } else if (!job.base && job.images?.length && job.assets?.length) {
+    event("info", "Vou usar as fotos enviadas no site e pulei a geração de imagens para evitar substituí-las.");
   }
-  const assetNote = job.assets?.length ? `\nFotos do cliente para usar no site, em public/assets/ (use com \`\${import.meta.env.BASE_URL}assets/nome\`): ${job.assets.join(", ")}` : "";
+  const assetNote = job.assets?.length ? `\nFotos fornecidas pelo cliente para usar no site sem recriá-las, em public/assets/ (use com \`\${import.meta.env.BASE_URL}assets/nome\`): ${job.assets.join(", ")}. Use estas fotos como os elementos visuais solicitados; não gere imagens substitutas para elas.` : "";
   const plan = typeof job.plan === "string" ? job.plan : JSON.stringify(job.plan, null, 2);
   await artDirection(job, plan);
   const steps = job.changes
@@ -1191,3 +1201,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url))
     await stage("falhou", { error: String(e.message || e).slice(0, 300) });
     process.exit(1);
   });
+
