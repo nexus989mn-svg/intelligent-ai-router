@@ -1,9 +1,10 @@
 // Aba Skills: pacotes de instruções que a Nexus ativa sozinha quando o pedido combina.
 import { useMemo, useRef, useState } from "react";
+import JSZip from "jszip";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { BookOpenCheck, FileUp, FlaskConical, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { BookOpenCheck, Download, FileUp, FlaskConical, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { SEED_SKILL_SLUGS } from "@/lib/nexus/skills-seed-slugs";
 import { scanSkill } from "@/lib/nexus/skill-scan";
 import {
@@ -138,6 +139,46 @@ export function SkillsPanel() {
     onError: (e: any) => toast.error(e.message),
   });
 
+  const downloadSkillsZip = async () => {
+    if (!rows.length) {
+      toast.message("Não há skills salvas para baixar");
+      return;
+    }
+    try {
+      const zip = new JSZip();
+      for (const skill of rows) {
+        const yaml = (value: string) => JSON.stringify(value ?? "");
+        const frontmatter = [
+          "---",
+          `name: ${yaml(skill.name)}`,
+          `description: ${yaml(skill.description)}`,
+          `slug: ${yaml(skill.slug)}`,
+          `category: ${yaml(skill.category)}`,
+          `triggers: [${(skill.triggers ?? []).map(yaml).join(", ")}]`,
+          `applies_to: [${(skill.applies_to ?? []).map(yaml).join(", ")}]`,
+          `enabled: ${skill.enabled ? "true" : "false"}`,
+          "---",
+          "",
+          skill.instructions ?? "",
+          "",
+        ].join("\n");
+        zip.folder(skill.slug || "skill-sem-nome")?.file("SKILL.md", frontmatter);
+      }
+      const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `nexus-skills-${new Date().toISOString().slice(0, 10)}.zip`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast.success(`${rows.length} skill(s) exportada(s) em ZIP`);
+    } catch (e: any) {
+      toast.error(e?.message ?? "Não foi possível gerar o ZIP");
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="nx-glass p-4">
@@ -170,6 +211,14 @@ export function SkillsPanel() {
               className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-xs hover:bg-accent/10"
             >
               <FileUp className="size-3.5" /> Importar SKILL.md
+            </button>
+            <button
+              onClick={downloadSkillsZip}
+              disabled={q.isLoading || rows.length === 0}
+              className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-2 text-xs hover:bg-accent/10 disabled:opacity-50"
+              title="Baixar todas as skills salvas em arquivos SKILL.md dentro de um ZIP"
+            >
+              <Download className="size-3.5" /> Baixar skills ZIP
             </button>
             <button
               onClick={() => setEditing({ ...EMPTY })}
