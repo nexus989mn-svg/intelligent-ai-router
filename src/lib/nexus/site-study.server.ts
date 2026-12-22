@@ -69,7 +69,7 @@ export async function fetchSite(raw: string) {
 }
 
 /** Baixa, estuda e guarda o site como referência (mq_jobs kind "build_ref"). Usado pela Biblioteca e pelo chat. */
-export async function studySite(db: any, url: string, opts: { type: "landing" | "sistema"; name?: string; userId: string | null; source: "build" | "chat" }) {
+export async function studySite(db: any, url: string, opts: { type: "landing" | "sistema" | "livre"; name?: string; userId: string | null; source: "build" | "chat" }) {
   const site = await fetchSite(url);
   const name = opts.name || new URL(site.url).hostname.replace(/^www\./, "");
   const { writeStudy, briefEmbedding } = await import("./build.server");

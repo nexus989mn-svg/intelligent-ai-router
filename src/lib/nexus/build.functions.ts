@@ -13,7 +13,7 @@ async function db() {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   return supabaseAdmin as any;
 }
-const Type = z.enum(["landing", "sistema"]);
+const Type = z.enum(["landing", "sistema", "livre"]);
 const Step = z.object({
   title: z.string().min(1).max(80),
   detail: z.string().max(1200).default(""),
@@ -40,15 +40,15 @@ const Plan = z.object({
   steps: z.array(Step).min(1).max(8),
 });
 
-const PLAN_SYSTEM = (type: "landing" | "sistema") => `Você planeja projetos web que uma equipe de IA vai construir e testar automaticamente.
-Tipo: ${type === "landing" ? "landing page (Vite + React + TypeScript, CSS puro, gsap)" : "sistema com login e painel (Vite + React + TypeScript + react-router-dom + Supabase com RLS)"}.
+const PLAN_SYSTEM = (type: "landing" | "sistema" | "livre") => `Você planeja projetos web que uma equipe de IA vai construir e testar automaticamente.
+Tipo: ${type === "landing" ? "landing page (Vite + React + TypeScript, CSS puro, gsap)" : type === "livre" ? "projeto livre: app, jogo, ferramenta, editor ou simulador (Vite + React + TypeScript, canvas para jogos, sem servidor; guarda no navegador se precisar). Na construção a Nexus divide em peças e testa cada uma" : "sistema com login e painel (Vite + React + TypeScript + react-router-dom + Supabase com RLS)"}.
 Regras:
 - Use só o que o cliente pediu. Não invente preços, avaliações, endereços, telefones ou números.
 - Siga a skill grill-me: toda decisão que ficou em aberto vira uma pergunta em "questions" no formato "Pergunta? → resposta recomendada" (no máximo 5). O que não entra vai em "outOfScope".
 - "steps": de 2 a 6 etapas de construção, cada uma pequena o bastante para uma IA fazer de uma vez (uma seção, uma tela ou uma função), na ordem certa.
 - Cada etapa tem "who": "design" (visual, texto, animação, layout) ou "logic" (dados, banco, formulários, regras, integrações). Duas IAs dividem o trabalho por isso.
 - "images": até 6 mídias que a Nexus vai GERAR com as próprias ferramentas e colocar no site. "kind": "image" (fundo do hero, ambiente, detalhe), "video" (vídeo curto de fundo ou de apresentação, no máximo 2) ou "audio" (narração; aí "prompt" é o TEXTO em português a ser narrado). "name" em minúsculas-com-hífen. Para imagem e vídeo, "prompt" em inglês, descritivo, sem texto escrito e sem pessoas reais identificáveis. Só peça o que melhora o site; o que o cliente mandou para usar não precisa ser gerado. Se o dono pedir uma mídia específica, inclua.
-${type === "sistema" ? '- "data": cada tabela com suas colunas principais e quem pode ver/alterar (RLS).' : '- "pages": as seções da página, em ordem, com o que cada uma mostra.'}
+${type === "sistema" ? '- "data": cada tabela com suas colunas principais e quem pode ver/alterar (RLS).' : type === "livre" ? '- "pages": as telas e partes do projeto (ex.: menu, jogo, placar, configurações). "features": o que a pessoa consegue fazer, cada item testável. "data": o que fica guardado no navegador (ou vazio). "images": normalmente vazio (só se o projeto precisar de arte).' : '- "pages": as seções da página, em ordem, com o que cada uma mostra.'}
 Responda APENAS com JSON:
 {"name":"...","summary":"2 frases","pages":["..."],"features":["..."],"data":["..."],"outOfScope":["..."],"questions":["..."],"images":[{"name":"hero-fundo","kind":"image","prompt":"..."}],"steps":[{"title":"...","detail":"o que fazer, arquivos envolvidos","who":"design|logic"}]}`;
 
@@ -398,7 +398,7 @@ export const buildRefList = createServerFn({ method: "GET" })
         .map((j) => ({
           id: j.id,
           name: j.kind === "build_ref" ? j.prompt : (j.meta?.plan?.name ?? j.prompt),
-          type: j.meta?.type as "landing" | "sistema",
+          type: j.meta?.type as "landing" | "sistema" | "livre",
           source: j.kind === "build_ref" ? "referencia" : "aprovado",
           active: j.kind === "build_ref" ? j.meta?.active !== false : true,
           study: String(j.meta?.study ?? ""),
@@ -474,7 +474,7 @@ export const buildComponentList = createServerFn({ method: "GET" })
       components: ((data ?? []) as any[]).map((j) => ({
         id: j.id as string,
         name: j.prompt as string,
-        target: (j.meta?.target ?? "landing") as "landing" | "sistema",
+        target: (j.meta?.target ?? "landing") as "landing" | "sistema" | "livre",
         doc: String(j.meta?.doc ?? ""),
         source: (j.meta?.source as string | null) ?? null,
         scene: Boolean(j.meta?.scene),

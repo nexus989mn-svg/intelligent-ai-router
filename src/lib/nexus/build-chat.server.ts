@@ -5,6 +5,7 @@
 // Fotos: "site" entram no site como estão; "ref" viram estudo de estilo e guiam as imagens geradas.
 // Link do GitHub na mensagem: vira referência de código (estudo de técnica).
 import type { BuildPlan, BuildType } from "./build.server";
+import { TYPE_LABEL, TYPE_PARTS } from "./build.server";
 
 export type ChatAsset = { name: string; path: string; mode: "site" | "ref" };
 export type ProjectMeta = {
@@ -24,12 +25,14 @@ export type ProjectMeta = {
 };
 
 const SISTEMA = /\b(sistema|painel|dashboard|login|cadastro|gest[ãa]o|agendamento|agenda|estoque|crm|erp|app\b|aplicativo|controle de|admin)/i;
-export const detectType = (text: string): BuildType => (SISTEMA.test(text) ? "sistema" : "landing");
+// V41: o que não é site nem sistema (jogo, ferramenta, editor…) vai para o modo livre, peça por peça
+const LIVRE = /\b(jogo|game|quiz|joguinho|calculadora|conversor|simulador|editor|ferramenta|gerador|cron[ôo]metro|timer|player|desenhar|whiteboard|quadro branco|planilha|teclado|piano|metr[ôo]nomo|pomodoro|sorteador|roleta|flashcards?)\b/i;
+export const detectType = (text: string): BuildType => (LIVRE.test(text) && !/\b(site|landing|login|cadastro de clientes|crm|erp)\b/i.test(text) ? "livre" : SISTEMA.test(text) ? "sistema" : "landing");
 
 /** Pedido de criar site/sistema no chat comum (para abrir o modo projeto sozinho). */
 export function detectProjectIntent(text: string) {
   const t = text.toLowerCase();
-  const m = /\b(cria|crie|criar|faz|faça|fazer|monta|monte|montar|desenvolve|desenvolva|gera|gere)\b(.{0,20}?)\b(site|landing|landing page|p[áa]gina|sistema|painel|dashboard|aplicativo)\b/.exec(t);
+  const m = /\b(cria|crie|criar|faz|faça|fazer|monta|monte|montar|desenvolve|desenvolva|gera|gere)\b(.{0,20}?)\b(site|landing|landing page|p[áa]gina|sistema|painel|dashboard|aplicativo|app|jogo|game|ferramenta|calculadora|simulador|editor)\b/.exec(t);
   if (!m || /^(como|o que|qual|quanto|por que|porque)\b/.test(t)) return false;
   // "cria um texto/post/logo para o site" não é criar o site
   return !/\b(texto|legenda|post|copy|logo|imagem|banner|e-?mail|artigo|descri[çc][ãa]o|frase|slogan|v[íi]deo|roteiro)\b/.test(m[2] ?? "");
@@ -155,8 +158,8 @@ export function planMarkdown(plan: BuildPlan, type: BuildType, extras: { basedOn
   const list = (title: string, items: string[]) => (items.length ? `\n**${title}**\n${items.map((x) => `- ${x}`).join("\n")}\n` : "");
   return [
     `### ${plan.name}`,
-    `${type === "landing" ? "Landing page" : "Sistema com login e painel"}. ${plan.summary}`,
-    list(type === "landing" ? "Seções" : "Telas", plan.pages),
+    `${TYPE_LABEL[type]}. ${plan.summary}`,
+    list(TYPE_PARTS[type], plan.pages),
     list("Funções", plan.features),
     list("Banco de dados", plan.data),
     list("Mídias que a Nexus vai criar", (plan.images ?? []).map((i: { name: string; kind?: string }) => `${i.kind === "video" ? "vídeo" : i.kind === "audio" ? "narração" : "imagem"}: ${i.name}`)),
@@ -256,7 +259,7 @@ export async function interviewRound(db: any, type: BuildType, brief: string, tr
     {
       messages: [
         { role: "system", content: system },
-        { role: "user", content: `Tipo: ${type === "landing" ? "landing page" : "sistema com login e painel"}\n\nPedido do dono:\n${brief}${transcript ? `\n\nEntrevista até agora:\n${transcript}` : ""}` },
+        { role: "user", content: `Tipo: ${TYPE_LABEL[type].toLowerCase()}\n\nPedido do dono:\n${brief}${transcript ? `\n\nEntrevista até agora:\n${transcript}` : ""}` },
       ],
       temperature: 0.4,
       max_tokens: 3500,

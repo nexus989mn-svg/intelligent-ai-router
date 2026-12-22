@@ -43,10 +43,12 @@ import { secFetchGithub } from "@/lib/nexus/security-lab.functions";
 import type { BuildPlan } from "@/lib/nexus/build.server";
 import { EmptyState, Panel } from "./ui-kit";
 
-type BuildType = "landing" | "sistema";
+type BuildType = "landing" | "sistema" | "livre";
+const TYPE_SHORT: Record<string, string> = { landing: "Landing", sistema: "Sistema", livre: "Livre" };
 const TYPES: { id: BuildType; label: string; hint: string }[] = [
   { id: "landing", label: "Landing page", hint: "Site de uma página, cinematográfico, com WhatsApp" },
   { id: "sistema", label: "Sistema com login e painel", hint: "Login, telas do painel e banco com RLS (Supabase)" },
+  { id: "livre", label: "Qualquer coisa (app, jogo, ferramenta)", hint: "A Nexus desenha em peças, escreve e testa uma por vez, e usa no navegador antes de entregar" },
 ];
 
 const safeName = (n: string) =>
@@ -206,7 +208,7 @@ function NewBuild({ onStarted }: { onStarted: () => void }) {
                 ? `Aprendendo com o estudo "${res.model.title}" (e outros parecidos): os modelos da Nexus constroem; Claude e Codex só se travar.`
                 : "Ainda sem estudos desse tipo: Claude (visual) e Codex (lógica) dividem a construção. Suba referências ou aprove o resultado para os próximos saírem sem eles."}
             </p>
-            <PlanList title={type === "landing" ? "Seções" : "Telas"} items={res.plan.pages} />
+            <PlanList title={type === "landing" ? "Seções" : type === "livre" ? "Telas e partes" : "Telas"} items={res.plan.pages} />
             <PlanList title="Funções" items={res.plan.features} />
             <PlanList title="Banco de dados" items={res.plan.data} />
             <PlanList title="Fora do escopo" items={res.plan.outOfScope} />
@@ -285,7 +287,7 @@ export function Learned() {
               onClick={() => setType(t.id)}
               className={`rounded px-2 py-0.5 ${type === t.id ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}
             >
-              {t.id === "landing" ? "Landing" : "Sistema"}
+              {TYPE_SHORT[t.id] ?? t.id}
             </button>
           ))}
         </div>
@@ -340,7 +342,7 @@ function BuildCard({ r, onChange }: { r: any; onChange: () => void }) {
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-semibold">{r.name}</p>
         <span className="text-[10px] text-muted-foreground">
-          {r.type === "landing" ? "Landing" : "Sistema"} · {new Date(r.createdAt).toLocaleString("pt-BR")}
+          {TYPE_SHORT[r.type] ?? r.type} · {new Date(r.createdAt).toLocaleString("pt-BR")}
         </span>
         {r.fromModel && <span className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary">com estudos</span>}
         {r.approved && <span className="rounded-full bg-[oklch(0.74_0.17_150/0.15)] px-2 py-0.5 text-[10px] text-[oklch(0.8_0.16_150)]">estudo</span>}
@@ -539,7 +541,7 @@ export function References() {
               <div className="flex flex-wrap items-center gap-2">
                 <b>{r.name}</b>
                 <span className="text-[10px] text-muted-foreground">
-                  {r.type === "landing" ? "Landing" : "Sistema"} · {r.source === "referencia" ? "referência" : "projeto aprovado"}
+                  {TYPE_SHORT[r.type] ?? r.type} · {r.source === "referencia" ? "referência" : "projeto aprovado"}
                   {!r.active ? " · desativada" : ""}
                   {r.sourceUrl ? ` · site: ${r.sourceUrl.replace(/^https?:\/\//, "")}` : ""}
                   {r.libs?.length ? ` · usa ${r.libs.join(", ")}` : ""}
@@ -610,7 +612,7 @@ export function LearnedComponents() {
               <div className="flex flex-wrap items-center gap-2">
                 <b>{c.name}</b>
                 <span className="text-[10px] text-muted-foreground">
-                  {c.target === "landing" ? (c.scene ? "cena de site" : "seção de site") : "tela de sistema"}
+                  {c.target === "landing" ? (c.scene ? "cena de site" : "seção de site") : c.target === "livre" ? "peça do modo livre" : "tela de sistema"}
                   {c.source ? ` · de ${c.source}` : ""} · versão {c.uses}
                   {!c.active ? " · desligada" : ""}
                 </span>

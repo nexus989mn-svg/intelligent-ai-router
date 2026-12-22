@@ -1,6 +1,9 @@
 // "Criar projeto": memória do que deu certo. Projeto aprovado vira modelo; erro corrigido vira lição.
 // Tudo fica em mq_jobs (kind "build"), sem tabela nova.
-export type BuildType = "landing" | "sistema";
+export type BuildType = "landing" | "sistema" | "livre";
+/** Rótulos do tipo de projeto (V41: "livre" = app, jogo, ferramenta…, feito peça por peça). */
+export const TYPE_LABEL: Record<BuildType, string> = { landing: "Landing page", sistema: "Sistema com login e painel", livre: "Projeto livre (app, jogo, ferramenta)" };
+export const TYPE_PARTS: Record<BuildType, string> = { landing: "Seções", sistema: "Telas", livre: "Telas e partes" };
 
 const words = (s: string) =>
   new Set(
@@ -194,7 +197,10 @@ export async function buildSkills(admin: any, phase: "plan" | "build" | "fix" | 
   } else if (phase === "plan") {
     add("grill-me", [], 1900);
     if (type === "landing") add("premium-business-websites", ["2.", "4.", "7.", "8.", "10."], 5000);
-    else {
+    else if (type === "livre") {
+      // modo livre: desenho em módulos profundos e testáveis desde o plano
+      add("mp-design-de-codigo", ["Glossary", "Principles", "Designing for testability"], 2400);
+    } else {
       add("planejamento-de-projeto", [], 800);
       // sistema: módulos profundos (interface pequena, regra escondida) desde o plano
       add("mp-design-de-codigo", ["Glossary", "Principles"], 1600);
@@ -202,9 +208,10 @@ export async function buildSkills(admin: any, phase: "plan" | "build" | "fix" | 
   } else {
     // V35: a direção cinematográfica vale para landing E sistema (o painel também precisa ser bonito)
     if (type === "landing") add("premium-business-websites", ["7.", "8.", "10.", "11.", "12.", "15."], 6500);
+    else if (type === "livre") add("frontend-design", [], 2500);
     else add("premium-business-websites", ["7.", "11.", "15."], 3000);
     add("cinematic-web-studio", ["Creative direction", "Motion and 3D", "Performance and accessibility"], 3200);
-    if (type === "sistema") {
+    if (type === "sistema" || type === "livre") {
       add("revisao-de-codigo", [], 600);
       // sistema: testes pela interface pública, um de cada vez (TDD) e módulos fáceis de testar
       add("mp-tdd", ["What a good test is", "Anti-patterns", "Rules of the loop"], 3000);
@@ -295,11 +302,11 @@ export async function studyFromBuild(admin: any, zipPath: string, name: string) 
 }
 
 // ---------- V39: peças aprendidas (kit que cresce) ----------
-export type KitComponent = { target: "landing" | "sistema"; name: string; doc: string; code: string; example: unknown; scene: boolean };
+export type KitComponent = { target: "landing" | "sistema" | "livre"; name: string; doc: string; code: string; example: unknown; scene: boolean };
 
 /** Peças ativas para um projeto: sites recebem as seções aprendidas; sistemas, as telas aprovadas (como exemplo). */
 export async function kitComponents(admin: any, type: string | undefined): Promise<KitComponent[]> {
-  const target = type === "sistema" ? "sistema" : "landing";
+  const target = type === "sistema" ? "sistema" : type === "livre" ? "livre" : "landing";
   const { data } = await admin
     .from("mq_jobs")
     .select("prompt, meta")
@@ -322,11 +329,12 @@ export async function kitComponents(admin: any, type: string | undefined): Promi
 const COMP_NAME = /^[A-Z][A-Za-z0-9]{2,40}$/;
 /** Guarda (ou atualiza) uma peça que passou em TODOS os testes de um projeto. */
 export async function saveKitComponent(admin: any, jobId: string, c: any) {
-  const target = c?.target === "sistema" ? "sistema" : "landing";
+  const target = c?.target === "sistema" ? "sistema" : c?.target === "livre" ? "livre" : "landing";
   const name = String(c?.name ?? "");
   const code = String(c?.code ?? "");
   if (!COMP_NAME.test(name)) throw new Error("nome inválido");
-  if (code.length < 80 || code.length > 60_000 || !/export default function/.test(code)) throw new Error("código inválido");
+  // peça do modo livre pode ser lógica pura (sem componente padrão); seção/tela precisam exportar o componente
+  if (code.length < 80 || code.length > 60_000 || (target !== "livre" && !/export default function/.test(code))) throw new Error("código inválido");
   // o kit não aceita peça que mexe em coisa sensível: rede, armazenamento, eval
   if (/\b(eval|new Function|document\.cookie|localStorage|sessionStorage|fetch\s*\(|XMLHttpRequest|WebSocket|import\s*\(\s*["']https?:)/.test(code)) throw new Error("código com recurso não permitido no kit");
   let example: unknown = c?.example ?? {};

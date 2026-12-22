@@ -8,6 +8,7 @@ import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { learnGuide, makeSpec, usesEngine, writeComponents, writeSpec } from "./engine.mjs";
+import { makeBlueprint, pieceComponent, pieceGuide, similarLearned, usesFreeEngine, writeFreeBase } from "./engine-free.mjs";
 import { customPageGuide, dropCustomPage, fillOrder, makeApp, sampleValue, usesAppEngine, writeApp, writeCustomRegistry } from "./engine-app.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -1064,9 +1065,13 @@ async function rememberComponents(job) {
       if (fs.existsSync(file)) out.push({ target: "sistema", name: p.component, doc: p.brief ?? p.label, code: fs.readFileSync(file, "utf8"), example: { label: p.label } });
     }
   }
+  if (job.type === "livre") {
+    const bp = readBlueprint();
+    for (const p of bp?.pieces ?? []) if (p.id !== "app") out.push(pieceComponent(bp, p, WORK));
+  }
   for (const c of out) {
     await api("POST", { op: "component", ...c }).then(
-      () => event("info", `Aprendido: ${c.name} entrou no kit da Nexus (${c.target === "landing" ? "seção de site" : "tela de sistema"}) e fica disponível nos próximos projetos.`),
+      () => event("info", `Aprendido: ${c.name} entrou no kit da Nexus (${c.target === "landing" ? "seção de site" : c.target === "livre" ? "peça do modo livre" : "tela de sistema"}) e fica disponível nos próximos projetos.`),
       (e) => console.error("componente:", e.message),
     );
   }
@@ -1379,6 +1384,150 @@ async function engineAppGate(job, plan, res, fixes) {
   return res;
 }
 
+// ---------- V41: modo livre (app, jogo, ferramenta…): desenho em peças, uma por vez, cada uma testada ----------
+const readBlueprint = () => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(WORK, "nexus-desenho.json"), "utf8"));
+  } catch {
+    return null;
+  }
+};
+const freeLearned = (job) => (job.components ?? []).filter((c) => c.target === "livre" && c.code);
+
+/** Constrói peça por peça. Peça que não passa nos testes depois do conserto para a construção (as seguintes dependem dela). */
+async function freeBuild(job, plan) {
+  await stage("desenhando o projeto em peças");
+  event("step", "A Nexus desenha o projeto em peças pequenas; cada peça vai ser escrita e testada antes da próxima");
+  const { bp, errors } = await makeBlueprint({ brief: [job.brief, job.changes].filter(Boolean).join("\n\nAjustes pedidos:\n"), plan, library: job.library, learned: freeLearned(job) }, engineDeps(job));
+  writeFreeBase(WORK, bp);
+  event("file", `Desenho: ${bp.pieces.length} peças (${bp.pieces.map((p) => p.title).join(" → ")}) e ${bp.acceptance.length} roteiro(s) de uso${errors.length ? ` — a Nexus corrigiu ${errors.length} ponto(s)` : ""}`, {
+    files: ["nexus-desenho.json"],
+    path: "nexus-desenho.json",
+    code: JSON.stringify({ pecas: bp.pieces.map((p) => ({ peca: p.title, arquivos: p.files, depende: p.depends })), roteiros: bp.acceptance.map((a) => a.name) }, null, 2).slice(0, 2500),
+  });
+  const fixes = [];
+  for (const [i, piece] of bp.pieces.entries()) {
+    await stage(`peça ${i + 1}/${bp.pieces.length}: ${piece.title}`);
+    event("step", `Peça ${i + 1}/${bp.pieces.length}: ${piece.title}`);
+    const similar = similarLearned(freeLearned(job), `${piece.title} ${piece.does}`);
+    if (similar.length) event("info", `Partindo de peça(s) que a Nexus já aprendeu: ${similar.map((c) => c.name).join(", ")}`);
+    let got = [];
+    for (let t = 1; t <= 2 && !got.length; t++) {
+      const files = await ask(job, pieceGuide(bp, piece, WORK, similar) + (t > 1 ? `\n\nA resposta anterior não trouxe os arquivos ${piece.files.join(", ")} no formato exigido. Devolva TODOS eles completos.` : ""), { strong: "claude" });
+      got = files.filter((f) => piece.files.includes(f.path));
+    }
+    if (!got.length) throw new Error(`A IA não entregou a peça ${piece.title}.`);
+    applyLive(got, piece.title);
+    // cada peça: instala, compila e roda os testes ANTES de seguir
+    const r = await fixLoop(job, `peça ${piece.title}`, { maxTries: 4 });
+    fixes.push(...r.fixes);
+    if (!r.ok) {
+      event("fix", `A peça ${piece.title} não passou nos testes depois do conserto; parei aqui para não construir em cima de peça quebrada.`);
+      return { bp, res: { ok: false, fixes, log: r.log } };
+    }
+    event("test", `Peça ${piece.title}: compilou${piece.test === "unit" ? " e passou nos testes dela" : ""}`);
+    if (piece.id === "app") await publishPreview(job, "projeto montado");
+  }
+  return { bp, res: { ok: true, fixes } };
+}
+
+/** Usa o projeto como uma pessoa: roda os roteiros de uso no celular e no computador e mede travamento. */
+export async function freeIssues(bp = readBlueprint()) {
+  if (!bp) return ["nexus-desenho.json não existe."];
+  const out = [];
+  const port = 4300 + Math.floor(Math.random() * 600);
+  const server = spawn("npx", ["vite", "preview", "--port", String(port), "--strictPort", "--host", "127.0.0.1"], { cwd: WORK, stdio: "ignore", detached: true });
+  try {
+    for (let i = 0; i < 30; i++) {
+      if (await fetch(`http://127.0.0.1:${port}/`).then((r) => r.ok, () => false)) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    const { chromium } = await import("playwright-core");
+    const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+    for (const vp of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      const mobile = vp.width < 800;
+      for (const flow of bp.acceptance) {
+        const ctx = await browser.newContext({ viewport: vp, hasTouch: mobile, isMobile: mobile });
+        await ctx.addInitScript(() => {
+          window.__long = [];
+          try {
+            new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__long.push(Math.round(e.duration)))).observe({ type: "longtask", buffered: true });
+          } catch {}
+        });
+        const page = await ctx.newPage();
+        if (mobile) await (await ctx.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 4 }).catch(() => {});
+        const errors = [];
+        page.on("pageerror", (e) => errors.push(e.message));
+        await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" }).catch(() => {});
+        await page.waitForTimeout(400);
+        const where = `${flow.name} (${vp.width}px)`;
+        const blank = await page.evaluate(() => (document.body.innerText || "").trim().length < 3 && !document.querySelector("canvas,svg,img")).catch(() => true);
+        if (blank) out.push(`${where}: a tela abriu em branco.`);
+        // clicável por texto: botão, link, ou qualquer coisa com o texto; por rótulo: aria-label/label
+        const target = (s) =>
+          s.label
+            ? page.getByLabel(s.label, { exact: false }).or(page.locator(`[aria-label="${s.label.replace(/"/g, '\\"')}"]`)).first()
+            : page.getByRole("button", { name: s.text }).or(page.getByRole("link", { name: s.text })).or(page.getByText(s.text, { exact: false })).first();
+        for (const [j, s] of flow.steps.entries()) {
+          const say = `${where}, passo ${j + 1} (${JSON.stringify(s)})`;
+          try {
+            if (s.do === "click") await target(s).click({ timeout: 4000 });
+            else if (s.do === "fill") await target(s).fill(s.value, { timeout: 4000 });
+            else if (s.do === "press") await page.keyboard.press(s.key);
+            else if (s.do === "wait") await page.waitForTimeout(s.ms);
+            else if (s.do === "expect") await page.getByText(s.text, { exact: false }).first().waitFor({ state: "visible", timeout: 4000 });
+            else if (s.do === "expectNot") {
+              await page.waitForTimeout(300);
+              if (await page.getByText(s.text, { exact: false }).first().isVisible().catch(() => false)) throw new Error("o texto continua na tela");
+            }
+          } catch (e) {
+            const seen = (await page.evaluate(() => document.body.innerText).catch(() => "")).replace(/\s+/g, " ").slice(0, 300);
+            out.push(`${say} falhou: ${String(e?.message ?? e).split("\n")[0].slice(0, 160)}. Na tela: "${seen}"`);
+            break;
+          }
+        }
+        if (await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2).catch(() => false)) out.push(`${where}: a tela estoura para o lado.`);
+        const worst = Math.max(0, ...((await page.evaluate(() => window.__long ?? []).catch(() => [])) || []));
+        if (worst > (mobile ? 800 : 400)) out.push(`${where}: travada de ${worst} ms (limite ${mobile ? 800 : 400} ms).`);
+        for (const m of errors.slice(0, 2)) out.push(`${where}: erro no navegador: ${m.slice(0, 200)}`);
+        await ctx.close();
+      }
+    }
+    await browser.close();
+  } catch (err) {
+    out.push(`Conferência de uso não rodou: ${String(err?.message ?? err).slice(0, 200)}`);
+  } finally {
+    killTree(server);
+  }
+  return [...new Set(out)];
+}
+
+/** Roteiros de uso: o que falhar volta para a IA consertar com o passo exato e o que estava na tela. */
+async function freeGate(job, res, fixes) {
+  for (let round = 1; round <= 3 && res.ok; round++) {
+    await stage(`usando o projeto como uma pessoa (${round})`);
+    const issues = await freeIssues();
+    if (!issues.length) {
+      event("test", "Conferência de uso: todos os roteiros passaram no celular e no computador, sem travar");
+      return res;
+    }
+    event("fix", `Conferência de uso: ${issues.length} ponto(s); corrigindo (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 2000), path: "uso" });
+    const bp = readBlueprint();
+    const files = await ask(
+      job,
+      `${pickContext(WORK)}\n\nO projeto "${bp?.name}" compila, mas falhou ao ser USADO como uma pessoa usaria (roteiros do desenho, no celular 390px e no computador 1440px):\n- ${issues.join("\n- ")}\n\nRoteiros completos:\n${(bp?.acceptance ?? []).map((a) => `- ${a.name}: ${a.steps.map((s) => JSON.stringify(s)).join(" → ")}`).join("\n")}\n\nCorrija a causa (texto/rótulo que falta, botão que não responde, layout que estoura, erro, travada). Não mude os roteiros, não esconda nada, não remova funcionalidade. Devolva os arquivos alterados completos.`,
+      { strong: round >= 2 ? "codex" : "claude" },
+    );
+    if (!applyLive(files, "Correção de uso").length) continue;
+    res = await fixLoop(job, "pós-uso");
+    fixes.push(...res.fixes);
+  }
+  const left = res.ok ? await freeIssues() : [];
+  if (left.length) job.qualityLeft = true;
+  if (left.length) event("info", `Ainda ficou fora do padrão: ${left.join(" · ").slice(0, 600)}`);
+  return res;
+}
+
 async function main() {
   const job = await api("GET");
   console.log(`=== Projeto ${job.id} (${job.type}) ${job.base ? "a partir de projeto aprovado" : "a partir do modelo base"}`);
@@ -1393,7 +1542,7 @@ async function main() {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, bytes);
   }
-  ensureBrandIcons(job);
+  if (job.type !== "livre") ensureBrandIcons(job);
   event("step", job.base ? "Abrindo o projeto anterior para ajustar" : `Começando: ${job.plan?.name ?? "projeto"}`);
   if (job.studies?.length || job.library) event("info", `Aprendendo com: ${[...(job.studies ?? []).map((st) => st.name), ...(job.library ? ["documentos da Biblioteca"] : [])].join(", ")}`);
   if (!job.base && job.images?.length && !job.assets?.length) {
@@ -1404,17 +1553,20 @@ async function main() {
   }
   const assetNote = job.assets?.length ? `\nFotos fornecidas pelo cliente para usar no site sem recriá-las, em public/assets/ (use com \`\${import.meta.env.BASE_URL}assets/nome\`): ${job.assets.join(", ")}. Use estas fotos como os elementos visuais solicitados; não gere imagens substitutas para elas.` : "";
   const plan = typeof job.plan === "string" ? job.plan : JSON.stringify(job.plan, null, 2);
-  await artDirection(job, plan);
+  if (job.type !== "livre") await artDirection(job, plan);
   // V39: landing com o kit → a Nexus monta o site; o modelo só preenche o plano (JSON) e não escreve código
   const engine = job.type !== "sistema" && usesEngine(WORK);
   const appEngine = job.type === "sistema" && usesAppEngine(WORK);
+  const freeEngine = job.type === "livre" && usesFreeEngine(WORK);
+  let freeStart = null;
+  if (freeEngine) freeStart = await freeBuild(job, plan);
   if (engine) {
     writeComponents(WORK, landingComponents(job));
     if (job.mode === "learn") await learnComponent(job);
   }
   if (engine) await engineSite(job, plan);
   if (appEngine) await engineApp(job, plan);
-  const steps = engine || appEngine
+  const steps = engine || appEngine || freeEngine
     ? []
     : job.changes
     ? [{ title: "Ajustes pedidos", detail: job.changes }]
@@ -1435,13 +1587,14 @@ async function main() {
   }
 
   await stage("instalando e testando");
-  let res = await fixLoop(job, "testes");
+  // modo livre: cada peça já passou no próprio teste; aqui só confere o todo (e não reconstrói em cima de peça quebrada)
+  let res = freeStart && !freeStart.res.ok ? freeStart.res : await fixLoop(job, "testes");
   let copyInfo = null;
   const fixes = [...res.fixes];
 
   // revisão de qualidade por outra IA (Gemini no Puter): compara com o plano e as skills e melhora
   // (no motor não tem código do modelo para revisar: a conferência ajusta o plano em engineGate)
-  if (res.ok && !engine && !appEngine) {
+  if (res.ok && !engine && !appEngine && !freeEngine) {
     await stage("revisão de qualidade");
     event("step", "Revisão de direção de arte");
     const files = await ask(
@@ -1456,7 +1609,7 @@ async function main() {
     }
   }
 
-  res = engine ? await engineGate(job, plan, res, fixes) : appEngine ? await engineAppGate(job, plan, res, fixes) : await qualityGate(job, res, fixes);
+  res = engine ? await engineGate(job, plan, res, fixes) : appEngine ? await engineAppGate(job, plan, res, fixes) : freeEngine ? await freeGate(job, res, fixes) : await qualityGate(job, res, fixes);
 
   if (res.ok && !job.base && job.fingerprint?.length) {
     const basePrints = printsOf(path.join(HERE, "templates", job.type));
