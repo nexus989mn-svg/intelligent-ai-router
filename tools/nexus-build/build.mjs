@@ -354,7 +354,9 @@ export async function fixLoop(job, label, options = {}) {
     const sameError = previousError === r.log;
     const strong = sameError || (job.strong ? i >= 2 : i >= 4) ? "codex" : false;
     const approach = sameError ? "\n\nA tentativa anterior não resolveu. Mude a abordagem e corrija a causa raiz." : "";
-    let files = await runAsk(job, `${pickContext(dir, focus)}\n\nO projeto não passou:\n${r.log}${approach}\n\nCorrija a causa raiz de TODOS os erros. Não esconda erro, não desative teste, não remova funcionalidade e não use any/ignore para mascarar TypeScript. Devolva os arquivos alterados completos.`, { strong });
+    // V38: skill de diagnóstico (reproduzir, hipóteses, uma mudança por vez) só na hora de corrigir
+    const diag = job.skills_fix ? `\n\nMétodo de diagnóstico (siga):\n${String(job.skills_fix).slice(0, 3200)}` : "";
+    let files = await runAsk(job, `${pickContext(dir, focus)}\n\nO projeto não passou:\n${r.log}${approach}${diag}\n\nAntes de mudar código, decida qual hipótese explica o erro e mude uma coisa por vez. Corrija a causa raiz de TODOS os erros. Não esconda erro, não desative teste, não remova funcionalidade e não use any/ignore para mascarar TypeScript. Devolva os arquivos alterados completos.`, { strong });
     let touched = runApply(files, "Correção");
     if (!touched.length) {
       const retry = await runAsk(job, `${pickContext(dir, focus)}\n\nA tentativa anterior não corrigiu nada. Resolva estes erros de forma concreta:\n${r.log}\n\nRetorne pelo menos um arquivo completo alterado no formato exigido. Não mascare nem desative testes.`, { strong: "codex" });
@@ -1045,7 +1047,7 @@ async function main() {
     event("step", "Revisão de direção de arte");
     const files = await ask(
       job,
-      `Pedido do cliente:\n${job.brief}\n\nPlano aprovado:\n${plan}\n\n${pickContext(WORK)}\n\n${job.changes ? `O cliente pediu neste ajuste:\n${job.changes}\nConfira se CADA item foi feito de verdade.\n\n` : ""}Você é o revisor exigente de um estúdio premiado. Compare com a DIREÇÃO DE ARTE e o PADRÃO DE QUALIDADE: menu, ícones oficiais, telefone formatado, cena cinematográfica com ScrollTrigger, ritmo de seções, sem buracos vazios, português correto, celular. Refaça o que estiver genérico ou abaixo do nível. Se estiver tudo bom, devolva só o arquivo src/App.tsx sem mudanças.`,
+      `Pedido do cliente:\n${job.brief}\n\nPlano aprovado:\n${plan}\n\n${pickContext(WORK)}\n\n${job.changes ? `O cliente pediu neste ajuste:\n${job.changes}\nConfira se CADA item foi feito de verdade.\n\n` : ""}${job.skills_review ? `Como revisar (skill de code review):\n${String(job.skills_review).slice(0, 3200)}\n\n` : ""}Você é o revisor exigente de um estúdio premiado. Compare com a DIREÇÃO DE ARTE e o PADRÃO DE QUALIDADE: menu, ícones oficiais, telefone formatado, cena cinematográfica com ScrollTrigger, ritmo de seções, sem buracos vazios, português correto, celular. Refaça o que estiver genérico ou abaixo do nível. Se estiver tudo bom, devolva só o arquivo src/App.tsx sem mudanças.`,
       { strong: "claude" },
     );
     if (applyLive(files, "Revisão").length) {

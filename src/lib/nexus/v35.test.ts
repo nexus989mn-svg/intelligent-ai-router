@@ -10,11 +10,11 @@ describe("V35 criar projeto", () => {
     expect(isQuestion("Tudo bem continua")).toBe(false);
   });
   it("separa modelo forte de fraco", () => {
-    expect(isWeakModel("gemini-2.5-flash")).toBe(true);
+    expect(isWeakModel("gemini-2.5-flash")).toBe(false); // V38: está na lista gratuita de construção
     expect(isWeakModel("openai/gpt-4o-mini")).toBe(true);
     expect(isWeakModel("claude-sonnet-5")).toBe(false);
     expect(isWeakModel("openai/gpt-5.3-codex")).toBe(false);
-    expect(isWeakModel("nvidia/nemotron-3-ultra-550b-a55b:free")).toBe(false);
+    expect(isWeakModel("qwen/qwen-2.5-coder-32b-instruct:free")).toBe(false);
     expect(STRONG_FALLBACK.every((t) => !isWeakModel(t.model_id))).toBe(true);
   });
 });

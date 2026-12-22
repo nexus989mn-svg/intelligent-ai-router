@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   FileArchive,
   Github,
+  Globe,
   Trash2,
   Download,
   GraduationCap,
@@ -28,6 +29,7 @@ import {
   buildList,
   buildPlan,
   buildRefCreate,
+  buildRefFromUrl,
   buildRefList,
   buildRefUpdate,
   buildStart,
@@ -431,6 +433,8 @@ export function References() {
   const create = useServerFn(buildRefCreate);
   const update = useServerFn(buildRefUpdate);
   const fetchGh = useServerFn(secFetchGithub);
+  const fromUrl = useServerFn(buildRefFromUrl);
+  const [site, setSite] = useState("");
   const list = useQuery({ queryKey: ["build-refs"], queryFn: () => listFn() });
   const fileRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
@@ -449,7 +453,10 @@ export function References() {
         const r = await fetchGh({ data: { url: gh.trim() } });
         bytes = base64ToBytes(r.zipBase64);
         label ||= r.name;
-      } else throw new Error("Escolha o ZIP ou cole o link do GitHub.");
+      } else if (site.trim()) {
+        // V38: site no ar — a Nexus baixa a página, o CSS e o JS e estuda a técnica no servidor
+        return fromUrl({ data: { url: site.trim(), name: label || undefined, type } });
+      } else throw new Error("Escolha o ZIP, cole o link do GitHub ou o link de um site no ar.");
       const { files } = await unzipToFiles(bytes);
       const pick = pickStudyFiles(files);
       if (!pick.length) throw new Error("Não achei arquivos de código para estudar.");
@@ -459,6 +466,7 @@ export function References() {
       toast.success("Estudado. Os próximos projetos desse tipo aprendem com ele.");
       setName("");
       setGh("");
+      setSite("");
       if (fileRef.current) fileRef.current.value = "";
       qc.invalidateQueries({ queryKey: ["build-refs"] });
       qc.invalidateQueries({ queryKey: ["build-lessons"] });
@@ -486,6 +494,16 @@ export function References() {
           <Github className="size-3.5 shrink-0 text-muted-foreground" />
           <input value={gh} onChange={(e) => setGh(e.target.value)} placeholder="ou https://github.com/dono/repo" className="w-full bg-transparent text-xs outline-none" />
         </label>
+        <label className="flex items-center gap-2 rounded-lg border border-white/10 bg-black/30 px-3 py-2 lg:col-span-2">
+          <Globe className="size-3.5 shrink-0 text-muted-foreground" />
+          <input
+            value={site}
+            onChange={(e) => setSite(e.target.value)}
+            inputMode="url"
+            placeholder="ou o link de um site no ar (https://…) — a Nexus abre e estuda o código"
+            className="w-full bg-transparent text-xs outline-none"
+          />
+        </label>
         <div className="flex gap-2">
           <select value={type} onChange={(e) => setType(e.target.value as BuildType)} className="rounded-lg border border-white/10 bg-black/30 px-2 text-xs">
             <option value="landing">Landing</option>
@@ -510,6 +528,8 @@ export function References() {
                 <span className="text-[10px] text-muted-foreground">
                   {r.type === "landing" ? "Landing" : "Sistema"} · {r.source === "referencia" ? "referência" : "projeto aprovado"}
                   {!r.active ? " · desativada" : ""}
+                  {r.sourceUrl ? ` · site: ${r.sourceUrl.replace(/^https?:\/\//, "")}` : ""}
+                  {r.libs?.length ? ` · usa ${r.libs.join(", ")}` : ""}
                 </span>
                 <div className="ml-auto flex gap-2">
                   <button onClick={() => setOpen(open === r.id ? null : r.id)} className="text-primary">

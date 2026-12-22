@@ -133,6 +133,21 @@ async function studyGithubLinks(db: any, text: string, type: BuildType, userId: 
       /* link privado ou fora do ar: segue sem */
     }
   }
+  // V38: link de um site no ar com pedido para estudar/usar de referência → a Nexus abre e estuda o código
+  if (/estud|refer[eê]ncia|inspira|igual a(o)?|parecid|nesse estilo|nesse site|desse site/i.test(text)) {
+    const sites = [...new Set(text.match(/https?:\/\/[^\s<>"')]+/gi) ?? [])]
+      .filter((u) => !/github\.com|youtu\.?be|instagram\.com|wa\.me|whatsapp\.com/i.test(u))
+      .slice(0, 2);
+    for (const url of sites) {
+      try {
+        const { studySite } = await import("./site-study.server");
+        const r = await studySite(db, url, { type, userId, source: "chat" });
+        done.push(`${r.name}${r.libs.length ? ` (usa ${r.libs.slice(0, 4).join(", ")})` : ""}`);
+      } catch {
+        /* site fora do ar, bloqueado ou com login: segue sem */
+      }
+    }
+  }
   return done;
 }
 

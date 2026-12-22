@@ -166,7 +166,7 @@ export function skillSections(text: string, wanted: string[], budget: number) {
 }
 
 /** Skills que entram em cada fase: plano (grill-me + direção) e construção (premium, cinematográfica, Ponytail). */
-export async function buildSkills(admin: any, phase: "plan" | "build", type: BuildType) {
+export async function buildSkills(admin: any, phase: "plan" | "build" | "fix" | "review", type: BuildType) {
   const { loadSkills } = await import("./skills.server");
   const rows = (await loadSkills(admin)).filter((s: any) => s.enabled !== false);
   const get = (slug: string) => rows.find((s: any) => s.slug === slug)?.instructions as string | undefined;
@@ -175,16 +175,41 @@ export async function buildSkills(admin: any, phase: "plan" | "build", type: Bui
     const t = get(slug);
     if (t) picks.push({ slug, text: wanted.length ? skillSections(t, wanted, budget) : t.slice(0, budget) });
   };
-  if (phase === "plan") {
+  // V38: skills do Matt Pocock, cada uma na sua etapa
+  if (phase === "fix") {
+    // corrigir build/teste/erro do navegador: reproduzir, hipóteses, uma mudança por vez
+    add("mp-diagnosticar-bugs", ["Phase 1", "Phase 2", "Phase 3", "Phase 5"], 3200);
+  } else if (phase === "review") {
+    // revisão: faz o que foi pedido (spec) + padrões e "cheiros" de código
+    {
+      // só a parte útil para revisar o projeto gerado: os dois eixos + a lista de "cheiros" de código
+      const t = get("mp-code-review");
+      if (t) {
+        const smells = t.slice(Math.max(0, t.indexOf("On top of whatever")), t.indexOf("### 4.") > 0 ? t.indexOf("### 4.") : undefined);
+        const axes = t.slice(Math.max(0, t.indexOf("## Why two axes")));
+        picks.push({ slug: "mp-code-review", text: `Revise em dois eixos: Spec (faz exatamente o que foi pedido no plano e no ajuste?) e Padrões (segue as regras do projeto?). Não misture os dois.\n\n${smells.slice(0, 2400)}\n\n${axes.slice(0, 600)}` });
+      }
+    }
+    if (type === "sistema") add("mp-design-de-codigo", ["Principles", "Designing for testability"], 1400);
+  } else if (phase === "plan") {
     add("grill-me", [], 1900);
     if (type === "landing") add("premium-business-websites", ["2.", "4.", "7.", "8.", "10."], 5000);
-    else add("planejamento-de-projeto", [], 800);
+    else {
+      add("planejamento-de-projeto", [], 800);
+      // sistema: módulos profundos (interface pequena, regra escondida) desde o plano
+      add("mp-design-de-codigo", ["Glossary", "Principles"], 1600);
+    }
   } else {
     // V35: a direção cinematográfica vale para landing E sistema (o painel também precisa ser bonito)
     if (type === "landing") add("premium-business-websites", ["7.", "8.", "10.", "11.", "12.", "15."], 6500);
     else add("premium-business-websites", ["7.", "11.", "15."], 3000);
     add("cinematic-web-studio", ["Creative direction", "Motion and 3D", "Performance and accessibility"], 3200);
-    if (type === "sistema") add("revisao-de-codigo", [], 600);
+    if (type === "sistema") {
+      add("revisao-de-codigo", [], 600);
+      // sistema: testes pela interface pública, um de cada vez (TDD) e módulos fáceis de testar
+      add("mp-tdd", ["What a good test is", "Anti-patterns", "Rules of the loop"], 3000);
+      add("mp-design-de-codigo", ["Designing for testability"], 900);
+    }
     add("ponytail", ["The smallest complete change"], 1200);
   }
   if (picks.length) {

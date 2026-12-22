@@ -111,6 +111,9 @@ export const Route = createFileRoute("/api/public/film/job")({
           return json({
             preview_base: `/api/public/preview/${r.job.id}/${previewKey}/`,
             skills: await buildSkills(r.db, "build", type),
+            // V38: skills por etapa (correção de erro e revisão), usadas pelo runner só nessas horas
+            skills_fix: await buildSkills(r.db, "fix", type),
+            skills_review: await buildSkills(r.db, "review", type),
             studies: all.filter((st) => ids.includes(st.id)).map((st) => ({ name: st.name, study: st.study.slice(0, 5000), techniques: (st.techniques ?? "").slice(0, 7000) })),
             fingerprint: [...fp],
             id: r.job.id,
@@ -171,8 +174,16 @@ export const Route = createFileRoute("/api/public/film/job")({
           const role = { claude: "design", codex: "logic", review: "review" }[String(want)] as "design" | "logic" | "review" | undefined;
           // Build e reparos usam somente endpoints com tier gratuito explícito.
           // Não tentam Claude/Codex/Puter nem caem na fila geral que pode conter modelos pagos.
-          const { STRONG_FALLBACK } = await import("@/lib/nexus/build-quality");
-          const targets = r.job.kind === "build" && role ? STRONG_FALLBACK : [];
+          // V38: isWeakModel era usado sem import → toda resposta da IA numa construção quebrava a rota (ReferenceError)
+          const { STRONG_FALLBACK, isWeakModel } = await import("@/lib/nexus/build-quality");
+          // V38: Puter primeiro quando está ativo (conectado, ligado e sem "sem crédito"); senão, só os gratuitos.
+          // strictTargets continua: nada de cair na fila geral com modelos pagos.
+          let targets: { provider_slug: string; model_id: string }[] = [];
+          if (r.job.kind === "build" && role) {
+            const { puterTargets } = await import("@/lib/nexus/puter-team.server");
+            const puter = await puterTargets(r.db, role).catch(() => []);
+            targets = [...puter, ...STRONG_FALLBACK];
+          }
           const res = await runGateway(
             r.db,
             { messages: b.messages, max_tokens: 16000, temperature: r.job.kind === "build" ? 0.3 : 0.4 },

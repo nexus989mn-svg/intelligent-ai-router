@@ -361,6 +361,27 @@ export const buildRefCreate = createServerFn({ method: "POST" })
     return { id: row.id as string, study: w.study, model: w.model };
   });
 
+/** V38: estudar um site que está no ar pelo link (Biblioteca → Estudos). A Nexus baixa a página, o CSS e o JS
+ *  (e o código original, quando o site publica source map), estuda a técnica e guarda como referência. */
+export const buildRefFromUrl = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        url: z.string().trim().min(4).max(500),
+        name: z.string().trim().max(120).optional(),
+        type: Type.default("landing"),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const { studySite } = await import("./site-study.server");
+    const r = await studySite(admin, data.url, { type: data.type, name: data.name || undefined, userId: (context as any).userId ?? null, source: "build" });
+    return { id: r.id, study: r.study, model: r.model, libs: r.libs, files: r.files, originals: r.originals };
+  });
+
 export const buildRefList = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
@@ -381,6 +402,8 @@ export const buildRefList = createServerFn({ method: "GET" })
           source: j.kind === "build_ref" ? "referencia" : "aprovado",
           active: j.kind === "build_ref" ? j.meta?.active !== false : true,
           study: String(j.meta?.study ?? ""),
+          sourceUrl: typeof j.meta?.source_url === "string" ? (j.meta.source_url as string) : null,
+          libs: Array.isArray(j.meta?.libs) ? (j.meta.libs as string[]) : [],
           createdAt: j.created_at,
         })),
     };
