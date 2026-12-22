@@ -40,6 +40,7 @@ import {
 import { fingerprint, pickStudyFiles } from "@/lib/nexus/build-ref";
 import { base64ToBytes, unzipToFiles } from "@/lib/nexus/project-zip";
 import { secFetchGithub } from "@/lib/nexus/security-lab.functions";
+import { myAccess } from "@/lib/nexus/members.functions";
 import type { BuildPlan } from "@/lib/nexus/build.server";
 import { EmptyState, Panel } from "./ui-kit";
 
@@ -80,11 +81,15 @@ export function BuildPanel() {
     queryFn: () => listFn(),
     refetchInterval: (q) => ((q.state.data as any)?.rows?.some((r: any) => ["queued", "running"].includes(r.status)) ? 8000 : false),
   });
+  // V42: aprendizado e referências são do admin; o membro vê só criar e os projetos dele
+  const accessFn = useServerFn(myAccess);
+  const access = useQuery({ queryKey: ["my-access"], queryFn: () => accessFn(), staleTime: 60_000 });
+  const isAdmin = Boolean(access.data?.isAdmin);
   return (
     <div className="space-y-4">
       <NewBuild onStarted={() => qc.invalidateQueries({ queryKey: ["builds"] })} />
-      <Learned />
-      <References />
+      {isAdmin ? <Learned /> : null}
+      {isAdmin ? <References /> : null}
       <Panel title="Projetos" icon={Hammer}>
         {list.isLoading ? (
           <Loader2 className="size-4 animate-spin text-muted-foreground" />
@@ -341,6 +346,7 @@ function BuildCard({ r, onChange }: { r: any; onChange: () => void }) {
     <li className="rounded-xl border border-white/[0.07] bg-black/25 p-3 text-xs">
       <div className="flex flex-wrap items-center gap-2">
         <p className="font-semibold">{r.name}</p>
+        {r.owner ? <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px]">de {r.owner}</span> : null}
         <span className="text-[10px] text-muted-foreground">
           {TYPE_SHORT[r.type] ?? r.type} · {new Date(r.createdAt).toLocaleString("pt-BR")}
         </span>

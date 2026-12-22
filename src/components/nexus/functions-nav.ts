@@ -58,7 +58,9 @@ export type SectionId =
   | "api_hub"
   | "puter_team"
   | "security_lab"
-  | "system";
+  | "system"
+  | "members"
+  | "account";
 
 export interface FunctionItem {
   id: SectionId;
@@ -225,4 +227,20 @@ export const FUNCTIONS: FunctionItem[] = [
   },
 ];
 
+// V42: membros e conta de cada um
+FUNCTIONS.unshift(
+  { id: "members", label: "Membros", icon: Users, group: "Visão geral", hint: "Quem entra, o que usa e o que aprovar" },
+  { id: "account", label: "Minha conta", icon: KeyRound, group: "Visão geral", hint: "Suas chaves de IA e a sua máquina do GitHub" },
+);
+
 export const FUNCTION_GROUPS = Array.from(new Set(FUNCTIONS.map((f) => f.group)));
+
+/** Telas que cada função liberada abre para um membro (o admin vê todas, menos "Minha conta"). */
+const MEMBER_SECTIONS: Record<string, SectionId[]> = { build: ["build"], biblioteca: ["knowledge"], api: ["api_hub"] };
+export type AccessLite = { isAdmin: boolean; features: string[] } | null | undefined;
+export function sectionsFor(access: AccessLite): FunctionItem[] {
+  if (!access) return [];
+  if (access.isAdmin) return FUNCTIONS.filter((f) => f.id !== "account");
+  const ids = new Set<SectionId>(["account", ...access.features.flatMap((f) => MEMBER_SECTIONS[f] ?? [])]);
+  return FUNCTIONS.filter((f) => ids.has(f.id));
+}

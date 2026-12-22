@@ -17,7 +17,8 @@ export const projectApprove = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ messageId: z.number().int().positive() }).parse(d))
   .handler(async ({ context, data }) => {
-    await ensureAdmin(context);
+    const { asUser } = await import("./access.server");
+    return asUser(context as any, "build", async () => {
     const admin = await db();
     const { data: m } = await admin.from("nexus_messages").select("id, conversation_id, meta").eq("id", data.messageId).single();
     const { data: conv } = await admin.from("nexus_conversations").select("user_id").eq("id", m?.conversation_id).maybeSingle();
@@ -49,6 +50,7 @@ export const projectApprove = createServerFn({ method: "POST" })
       .single();
     await admin.from("nexus_conversations").update({ updated_at: new Date().toISOString() }).eq("id", m.conversation_id);
     return { message: msg };
+    });
   });
 
 /** Situação ao vivo de uma construção (linha do tempo, prévia, entrega). */
@@ -56,14 +58,16 @@ export const projectStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ id: z.string().uuid() }).parse(d))
   .handler(async ({ context, data }) => {
-    await ensureAdmin(context);
+    // V42: só o dono do projeto (ou o admin) acompanha
+    const { requireFeature } = await import("./access.server");
+    const acc = await requireFeature(context as any, "build");
     const { data: j } = await (await db())
       .from("mq_jobs")
-      .select("id, prompt, status, error, output_url, meta, created_at, finished_at")
+      .select("id, prompt, status, error, output_url, meta, created_at, finished_at, created_by")
       .eq("id", data.id)
       .eq("kind", "build")
       .maybeSingle();
-    if (!j) return null;
+    if (!j || (!acc.isAdmin && j.created_by !== acc.userId)) return null;
     const m = j.meta ?? {};
     // V35: pedido anotado durante a construção já virou o próximo ajuste → a tela mostra a mensagem nova
     let nextMessage: any = null;
@@ -100,12 +104,15 @@ export const projectRetry = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ jobId: z.string().uuid(), conversationId: z.string().uuid() }).parse(d))
   .handler(async ({ context, data }) => {
-    await ensureAdmin(context);
+    const { asUser } = await import("./access.server");
+    return asUser(context as any, "build", async (acc) => {
     const admin = await db();
     const { data: conv } = await admin.from("nexus_conversations").select("user_id").eq("id", data.conversationId).maybeSingle();
     if (conv?.user_id !== (context as any).userId) throw new Error("Conversa não encontrada.");
-    const { data: j } = await admin.from("mq_jobs").select("kind, status, meta").eq("id", data.jobId).single();
-    if (j?.kind !== "build" || j.status !== "failed") throw new Error("Só dá para tentar de novo um projeto que falhou.");
+    const { data: j } = await admin.from("mq_jobs").select("kind, status, meta, created_by").eq("id", data.jobId).single();
+    // V42: só o dono (ou o admin) refaz
+    if (j?.kind !== "build" || (!acc.isAdmin && j.created_by !== acc.userId)) throw new Error("Projeto não encontrado.");
+    if (j.status !== "failed") throw new Error("Só dá para tentar de novo um projeto que falhou.");
     const F = await import("./build.functions");
     const r = await F.buildStartCore(
       F.buildStartInput.parse({
@@ -129,4 +136,5 @@ export const projectRetry = createServerFn({ method: "POST" })
       .select("id, role, content, attachments, meta, created_at")
       .single();
     return { message: msg };
+  });
   });

@@ -14,6 +14,9 @@ function cf() {
 
 /** Vetores de significado de até 50 textos por vez. null se o Cloudflare não respondeu. */
 export async function embed(texts: string[]): Promise<number[][] | null> {
+  // membro nunca usa a conta Cloudflare do admin: a busca cai na procura por palavras
+  const { isMemberCall } = await import("./access.server");
+  if (isMemberCall()) return null;
   const c = cf();
   if (!c || !texts.length) return null;
   const out: number[][] = [];
@@ -74,7 +77,7 @@ export async function embedMissing(admin: any, limit = 25) {
 }
 
 /** O que a Nexus lembra para este pedido: trechos da biblioteca + exemplos aprovados. */
-export async function recall(admin: any, query: string, opts: { library?: boolean } = {}) {
+export async function recall(admin: any, query: string, opts: { library?: boolean; examples?: boolean } = {}) {
   const q = query.trim().slice(0, 2000);
   if (q.length < 3) return { text: "", emb: null as number[] | null, used: 0 };
   const e = await embed([q]);
@@ -101,7 +104,10 @@ export async function recall(admin: any, query: string, opts: { library?: boolea
     opts.library === false
       ? Promise.resolve({ data: [] })
       : admin.rpc("nexus_match_knowledge", { q: vec, k: 5 }).then((r: any) => r, () => ({ data: [] })),
-    admin.rpc("nexus_match_examples", { q: vec, k: 2, min_score: 1 }).then((r: any) => r, () => ({ data: [] })),
+    // V42: exemplos vêm das conversas do admin; membro nunca recebe (examples: false)
+    opts.examples === false
+      ? Promise.resolve({ data: [] })
+      : admin.rpc("nexus_match_examples", { q: vec, k: 2, min_score: 1 }).then((r: any) => r, () => ({ data: [] })),
   ]);
   const knowledge = (k?.data ?? []) as any[];
   const examples = (x?.data ?? []) as any[];

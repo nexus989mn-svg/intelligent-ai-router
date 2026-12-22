@@ -43,12 +43,10 @@ import { NexoMascot } from "@/components/nexus/NexoMascot";
 import { ProjectLive, ProjectPlanActions } from "@/components/nexus/ProjectChat";
 import { AgentDraftCard } from "@/components/nexus/AgentDraftCard";
 import { NexusBackdrop, useFxEnabled } from "@/components/nexus/NexusBackdrop";
-import { FUNCTIONS, FUNCTION_GROUPS } from "@/components/nexus/functions-nav";
+import { FUNCTION_GROUPS, sectionsFor } from "@/components/nexus/functions-nav";
+import { myAccess } from "@/lib/nexus/members.functions";
 import {
   chatDeleteConversation,
-  chatCreateConversation,
-  chatFailPending,
-  chatGetProgress,
   chatGetConversation,
   chatListConversations,
   chatRenameConversation,
@@ -59,12 +57,11 @@ import {
 import { askClaudeOnPuter, connectPuter, disconnectPuter, puterOn } from "@/lib/nexus/puter-client";
 import { chatFeedback } from "@/lib/nexus/knowledge.functions";
 import { agentsList } from "@/lib/nexus/agents.functions";
-import { buildAssetsPrepare } from "@/lib/nexus/build.functions";
 import { publicGetStatus } from "@/lib/nexus/public.functions";
 import { useOmniAutoWake } from "./use-omni-autowake";
 
 type Tool = "chat" | "image" | "voice" | "video" | "web" | "agent" | "project";
-type Attachment = { kind: "image" | "text"; name: string; data: string; mode?: "site" | "ref"; path?: string; preview?: string };
+type Attachment = { kind: "image" | "text"; name: string; data: string; mode?: "site" | "ref" };
 type Msg = {
   id: number | string;
   role: "user" | "assistant" | "system" | "tool";
@@ -133,10 +130,6 @@ export function NexusChatPanel() {
   const listConvs = useServerFn(chatListConversations);
   const getConv = useServerFn(chatGetConversation);
   const send = useServerFn(chatSend);
-  const createConversation = useServerFn(chatCreateConversation);
-  const failPending = useServerFn(chatFailPending);
-  const getProgress = useServerFn(chatGetProgress);
-  const prepareBuildAssets = useServerFn(buildAssetsPrepare);
   const savePuter = useServerFn(chatSavePuter);
   const del = useServerFn(chatDeleteConversation);
   const rename = useServerFn(chatRenameConversation);
@@ -148,7 +141,7 @@ export function NexusChatPanel() {
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
-  const [hasInput, setHasInput] = useState(false);
+  const [input, setInput] = useState("");
   const [tool, setTool] = useState<Tool>("chat");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [forcedSkills, setForcedSkills] = useState<string[]>([]);
@@ -186,11 +179,21 @@ export function NexusChatPanel() {
   const fileRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLDivElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
-  const sendingConversationRef = useRef<string | null>(null);
 
   const convs = useQuery({ queryKey: ["nexus-convs"], queryFn: () => listConvs() });
   const skills = useQuery({ queryKey: ["nexus-skills"], queryFn: () => listSkills() });
   const agents = useQuery({ queryKey: ["nexus-agents"], queryFn: () => listAgents() });
+  // V42: membro vê só as ferramentas e funções que o admin liberou
+  const accessFn = useServerFn(myAccess);
+  const access = useQuery({ queryKey: ["my-access"], queryFn: () => accessFn(), staleTime: 60_000 });
+  const TOOL_FEATURE: Partial<Record<Tool, string>> = { project: "build", image: "media", voice: "media", video: "media", agent: "agents" };
+  const canTool = (t: Tool) => {
+    const need = TOOL_FEATURE[t];
+    if (!need) return true;
+    const a = access.data;
+    return Boolean(a && (a.isAdmin || a.features.includes(need)));
+  };
+  const visibleFunctions = sectionsFor(access.data);
   const status = useQuery({
     queryKey: ["public-status"],
     queryFn: () => getStatus(),
@@ -215,7 +218,6 @@ export function NexusChatPanel() {
       setMessages([]);
       return;
     }
-    if (sendingConversationRef.current === activeId) return;
     let cancelled = false;
     getConv({ data: { id: activeId } })
       .then((rows: any) => !cancelled && setMessages(rows))
@@ -229,30 +231,29 @@ export function NexusChatPanel() {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages.length]);
 
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(ta.scrollHeight, 220)}px`;
+  }, [input]);
+
   const sendM = useMutation({
     mutationFn: async (p: {
       message: string;
       tool: Tool;
       attachments: Attachment[];
-      conversationId: string | null;
       regenerate?: boolean;
     }) => {
-      let conversationId = p.conversationId;
-      if (!conversationId) {
-        const created = await createConversation({ data: { title: p.message || p.attachments[0]?.name || "Nova conversa", agentSlug } });
-        conversationId = created.id;
-        setActiveId(conversationId);
-      }
-      sendingConversationRef.current = conversationId;
       const res: any = await send({
         data: {
-          conversationId,
+          conversationId: activeId,
           message: p.message,
           tool: p.tool,
           attachments: p.attachments,
           skills: forcedSkills,
           autoSkills: true,
-          agentSlug: p.conversationId ? undefined : agentSlug,
+          agentSlug: activeId ? undefined : agentSlug,
           regenerate: p.regenerate ?? false,
           puter,
           turbo,
@@ -306,7 +307,7 @@ export function NexusChatPanel() {
               attachments: p.attachments.map((a) => ({
                 kind: a.kind,
                 name: a.name,
-                preview: a.kind === "image" ? (a.preview || a.data) : a.data.slice(0, 200),
+                preview: a.kind === "image" ? a.data : a.data.slice(0, 200),
               })),
             },
           ];
@@ -318,93 +319,41 @@ export function NexusChatPanel() {
       });
     },
     onSuccess: (res: any) => {
-      sendingConversationRef.current = null;
       if (!activeId) setActiveId(res.conversationId);
-      setMessages((m) => [...m.filter((x) => !x.pending && x.id !== res.message?.id), res.message]);
+      setMessages((m) => [...m.filter((x) => !x.pending), res.message]);
       qc.invalidateQueries({ queryKey: ["nexus-convs"] });
     },
     onError: (e: any) => {
-      const failedConversationId = sendingConversationRef.current;
-      sendingConversationRef.current = null;
-      if (failedConversationId) void failPending({ data: { conversationId: failedConversationId, reason: String(e?.message ?? "falha na solicitação").slice(0, 200) } }).catch(() => {});
-      setMessages((m) => m.filter((x) => !x.pending && !x.meta?.pending));
+      setMessages((m) => m.filter((x) => !x.pending));
       toast.error(e?.message ?? "Falha ao enviar");
     },
   });
 
-  const liveMessages = useQuery({
-    queryKey: ["nexus-live-chat", activeId],
-    queryFn: () => getProgress({ data: { conversationId: activeId! } }),
-    enabled: Boolean(activeId && sendM.isPending),
-    refetchInterval: sendM.isPending ? 800 : false,
-  });
-  useEffect(() => {
-    if (sendM.isPending && liveMessages.data) setMessages((rows) => [...rows.filter((row) => !row.pending && row.id !== liveMessages.data?.id), liveMessages.data as Msg]);
-  }, [sendM.isPending, liveMessages.data]);
-
   const submit = () => {
-    const text = taRef.current?.value.trim() ?? "";
+    const text = input.trim();
     if ((!text && !attachments.length) || sendM.isPending) return;
-    sendM.mutate({ message: text, tool: tool === "chat" && lastIsProject ? "project" : tool, conversationId: activeId, attachments: attachments.map(({ preview: _preview, ...a }) => a) });
-    if (taRef.current) {
-      taRef.current.value = "";
-      taRef.current.style.height = "40px";
-    }
-    setHasInput(false);
+    sendM.mutate({ message: text, tool: tool === "chat" && lastIsProject ? "project" : tool, attachments });
+    setInput("");
     setAttachments([]);
     if (tool === "agent") setTool("chat");
   };
 
   const regenerate = () => {
     if (!activeId || sendM.isPending) return;
-    sendM.mutate({ message: "", tool: "chat", conversationId: activeId, attachments: [], regenerate: true });
+    sendM.mutate({ message: "", tool: "chat", attachments: [], regenerate: true });
   };
 
   const onFiles = async (files: FileList | null) => {
     if (!files) return;
-    const projectMode = tool === "project" || lastIsProject;
-    const room = (projectMode ? 10 : 4) - attachments.length;
-    const selected = Array.from(files).slice(0, Math.max(0, room));
-    if (!selected.length && files.length) {
-      toast.error(`Limite de ${projectMode ? 10 : 4} arquivos por mensagem`);
-      if (fileRef.current) fileRef.current.value = "";
-      return;
-    }
     const next: Attachment[] = [];
-    if (projectMode) {
-      const images = selected.filter((f) => f.type.startsWith("image/"));
-      const others = selected.filter((f) => !f.type.startsWith("image/"));
-      try {
-        const localImages = await Promise.all(images.map(async (file) => {
-          if (file.size > 12_000_000) throw new Error(`${file.name}: imagem acima de 12 MB`);
-          return { file, preview: URL.createObjectURL(file) };
-        }));
-        if (localImages.length) {
-          const names = localImages.map(({ file }) => file.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w.-]+/g, "-").slice(-80));
-          const prepared = await prepareBuildAssets({ data: { names } });
-          for (const [i, entry] of localImages.entries()) {
-            const form = new FormData();
-            form.append("cacheControl", "3600");
-            form.append("", entry.file);
-            const up = await fetch(prepared.files[i].uploadUrl, { method: "PUT", body: form, headers: { "x-upsert": "true" } });
-            if (!up.ok) throw new Error(`envio de ${entry.file.name} falhou (${up.status})`);
-            next.push({ kind: "image", name: prepared.files[i].name, data: "", mode: "site", path: prepared.files[i].path, preview: entry.preview });
-          }
-        }
-      } catch (e: any) {
-        toast.error(e?.message ?? "Não consegui enviar as fotos do projeto");
-      }
-      for (const f of others) {
-        try { next.push(await readFile(f)); } catch (e: any) { toast.error(e.message); }
-      }
-    } else for (const f of selected) {
+    for (const f of Array.from(files).slice(0, 4 - attachments.length)) {
       try {
         next.push(await readFile(f));
       } catch (e: any) {
         toast.error(e.message);
       }
     }
-    setAttachments((a) => [...a, ...next.map((x) => (x.kind === "image" ? { ...x, mode: x.mode ?? ("site" as const) } : x))].slice(0, projectMode ? 10 : 4));
+    setAttachments((a) => [...a, ...next.map((x) => (x.kind === "image" ? { ...x, mode: x.mode ?? ("ref" as const) } : x))].slice(0, 4));
     if (fileRef.current) fileRef.current.value = "";
   };
 
@@ -417,11 +366,11 @@ export function NexusChatPanel() {
   };
 
   const pending = sendM.isPending;
-  const lastIsProject = [...messages].reverse().find((m) => m.role === "assistant" && !m.pending && !m.meta?.pending)?.meta?.tool === "project";
+  const lastIsProject = [...messages].reverse().find((m) => m.role === "assistant" && !m.pending)?.meta?.tool === "project";
   const currentTool = TOOLS.find((t) => t.id === tool);
   const lastAssistantId = [...messages]
     .reverse()
-    .find((m) => m.role === "assistant" && !m.pending && !m.meta?.pending)?.id;
+    .find((m) => m.role === "assistant" && !m.pending)?.id;
   const st: any = status.data;
 
   const sidebarContent = (
@@ -662,17 +611,12 @@ export function NexusChatPanel() {
                     Como posso <span className="nx-gold-text">ajudar</span>?
                   </h1>
                   <div className="mt-7 grid w-full gap-2 sm:grid-cols-2">
-                    {SUGGESTIONS.map((s) => (
+                    {SUGGESTIONS.filter((s) => canTool(s.tool)).map((s) => (
                       <button
                         key={s.text}
                         onClick={() => {
                           setTool(s.tool);
-                          if (taRef.current) {
-                            taRef.current.value = s.text;
-                            taRef.current.style.height = "auto";
-                            taRef.current.style.height = `${Math.min(taRef.current.scrollHeight, 220)}px`;
-                          }
-                          setHasInput(Boolean(s.text.trim()));
+                          setInput(s.text);
                           taRef.current?.focus();
                         }}
                         className="flex items-start gap-2.5 rounded-2xl border border-white/10 bg-black/35 p-3 text-left text-[13px] leading-snug text-foreground/85 backdrop-blur transition hover:border-primary/40 hover:bg-black/50"
@@ -731,7 +675,7 @@ export function NexusChatPanel() {
                   <Paperclip className="size-4 text-primary" /> Anexar arquivo ou foto
                 </button>
                 <div className="my-1 h-px bg-white/10" />
-                {TOOLS.map((t) => (
+                {TOOLS.filter((t) => canTool(t.id)).map((t) => (
                   <button
                     key={t.id}
                     role="menuitem"
@@ -837,7 +781,7 @@ export function NexusChatPanel() {
                       className="inline-flex max-w-[200px] items-center gap-1.5 rounded-full border border-white/10 bg-black/30 px-2 py-1 text-xs"
                     >
                       {a.kind === "image" ? (
-                        <img src={a.preview || a.data} alt="" className="size-4 rounded object-cover" />
+                        <img src={a.data} alt="" className="size-4 rounded object-cover" />
                       ) : (
                         <Paperclip className="size-3" />
                       )}
@@ -887,15 +831,12 @@ export function NexusChatPanel() {
                   id="nexus-input"
                   ref={taRef}
                   rows={1}
-                  onChange={(e) => {
-                    setHasInput(Boolean(e.target.value.trim()));
-                    e.currentTarget.style.height = "auto";
-                    e.currentTarget.style.height = `${Math.min(e.currentTarget.scrollHeight, 220)}px`;
-                  }}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
                   onFocus={() => setPlusOpen(false)}
                   enterKeyHint="enter"
                   onKeyDown={(e) => {
-                    // No celular (tela de toque), Enter pula linha; o envio fica no botão.
+                    // No celular (tela de toque) o Enter pula linha; envia pelo botão. No computador, Enter envia e Shift+Enter pula linha.
                     const touch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
                     if (e.key === "Enter" && !e.shiftKey && !touch && !e.nativeEvent.isComposing) {
                       e.preventDefault();
@@ -916,7 +857,7 @@ export function NexusChatPanel() {
                 />
                 <button
                   onClick={submit}
-                  disabled={pending || (!hasInput && !attachments.length)}
+                  disabled={pending || (!input.trim() && !attachments.length)}
                   aria-label="Enviar"
                   className="grid size-10 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground transition disabled:bg-white/10 disabled:text-muted-foreground"
                 >
@@ -957,11 +898,11 @@ export function NexusChatPanel() {
                 <X className="size-4" />
               </button>
             </div>
-            {FUNCTION_GROUPS.map((g) => (
+            {FUNCTION_GROUPS.filter((g) => visibleFunctions.some((f) => f.group === g)).map((g) => (
               <div key={g} className="mt-4">
                 <p className="nx-eyebrow">{g}</p>
                 <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {FUNCTIONS.filter((f) => f.group === g).map((f) => (
+                  {visibleFunctions.filter((f) => f.group === g).map((f) => (
                     <a
                       key={f.id}
                       href={`/admin#${f.id}`}
@@ -1171,7 +1112,7 @@ function MessageView({
     );
   }
 
-  if (m.pending || m.meta?.pending) {
+  if (m.pending) {
     const label =
       m.meta?.tool === "project"
         ? "estudando o pedido e montando o plano"
@@ -1186,7 +1127,6 @@ function MessageView({
               : m.meta?.tool === "video"
                 ? "gerando o vídeo"
                 : "pensando";
-    const progressLabel = m.meta?.progress?.label || label;
     return (
       <div className="flex items-center gap-3">
         <NexoMascot
@@ -1195,7 +1135,7 @@ function MessageView({
           state={m.meta?.tool && m.meta.tool !== "chat" ? "working" : "thinking"}
         />
         <span className="text-sm text-muted-foreground">
-          {progressLabel}
+          {label}
           <span className="nx-dots" aria-hidden="true" />
         </span>
       </div>
@@ -1329,4 +1269,3 @@ function MessageView({
     </div>
   );
 }
-

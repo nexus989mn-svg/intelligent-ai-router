@@ -1,6 +1,7 @@
 // Navegação gratuita da Nexus (server-only).
 // Busca: chaves gratuitas opcionais (Tavily, Brave, Jina) → DuckDuckGo (sem chave) → Wikipedia.
 // Leitura: fetch direto + extração de texto → leitor r.jina.ai (grátis) para sites com JavaScript.
+import { isMemberCall } from "../access.server";
 import { htmlToText, isPublicUrl, parseDuckDuckGo, type SearchResult } from "./web";
 
 const UA =
@@ -25,7 +26,7 @@ async function timed(url: string, init: RequestInit = {}, ms = 12_000) {
 }
 
 async function tavily(q: string, n: number): Promise<SearchResult[]> {
-  const key = process.env.TAVILY_API_KEY;
+  const key = isMemberCall() ? undefined : process.env.TAVILY_API_KEY;
   if (!key) return [];
   const r = await timed("https://api.tavily.com/search", {
     method: "POST",
@@ -43,7 +44,7 @@ async function tavily(q: string, n: number): Promise<SearchResult[]> {
 }
 
 async function brave(q: string, n: number): Promise<SearchResult[]> {
-  const key = process.env.BRAVE_SEARCH_API_KEY;
+  const key = isMemberCall() ? undefined : process.env.BRAVE_SEARCH_API_KEY;
   if (!key) return [];
   const r = await timed(
     `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(q)}&count=${n}`,
@@ -62,7 +63,7 @@ async function brave(q: string, n: number): Promise<SearchResult[]> {
 }
 
 async function jinaSearch(q: string, n: number): Promise<SearchResult[]> {
-  const key = process.env.JINA_API_KEY;
+  const key = isMemberCall() ? undefined : process.env.JINA_API_KEY;
   if (!key) return [];
   const r = await timed(
     `https://s.jina.ai/${encodeURIComponent(q)}`,
@@ -169,7 +170,7 @@ export async function readPage(
   // 2) leitor gratuito para sites montados com JavaScript
   try {
     const headers: Record<string, string> = { Accept: "text/plain", "X-Return-Format": "markdown" };
-    if (process.env.JINA_API_KEY) headers.Authorization = `Bearer ${process.env.JINA_API_KEY}`;
+    if (process.env.JINA_API_KEY && !isMemberCall()) headers.Authorization = `Bearer ${process.env.JINA_API_KEY}`;
     const r = await timed(`https://r.jina.ai/${url}`, { headers }, 25_000);
     if (r.ok) {
       const md = await r.text();

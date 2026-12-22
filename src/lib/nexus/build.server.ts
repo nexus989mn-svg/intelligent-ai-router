@@ -314,7 +314,7 @@ export async function kitComponents(admin: any, type: string | undefined): Promi
     .order("finished_at", { ascending: false })
     .limit(60);
   return ((data ?? []) as any[])
-    .filter((j) => j.meta?.active !== false && (j.meta?.target ?? "landing") === target && typeof j.meta?.code === "string")
+    .filter((j) => j.meta?.active !== false && !j.meta?.pending && (j.meta?.target ?? "landing") === target && typeof j.meta?.code === "string")
     .slice(0, target === "landing" ? 16 : 12)
     .map((j) => ({
       target,
@@ -328,7 +328,7 @@ export async function kitComponents(admin: any, type: string | undefined): Promi
 
 const COMP_NAME = /^[A-Z][A-Za-z0-9]{2,40}$/;
 /** Guarda (ou atualiza) uma peça que passou em TODOS os testes de um projeto. */
-export async function saveKitComponent(admin: any, jobId: string, c: any) {
+export async function saveKitComponent(admin: any, jobId: string, c: any, opts: { pending?: boolean; owner?: string | null } = {}) {
   const target = c?.target === "sistema" ? "sistema" : c?.target === "livre" ? "livre" : "landing";
   const name = String(c?.name ?? "");
   const code = String(c?.code ?? "");
@@ -347,9 +347,14 @@ export async function saveKitComponent(admin: any, jobId: string, c: any) {
     scene: Boolean(c?.scene),
     source: c?.source ? String(c.source).slice(0, 120) : null,
     from_job: jobId,
-    active: true,
+    // V42: peça de membro chega desligada e "para aprovar"; só o admin libera para o kit de todos
+    active: !opts.pending,
+    pending: Boolean(opts.pending),
+    owner: opts.owner ?? null,
   };
   const { data: prev } = await admin.from("mq_jobs").select("id, meta").eq("kind", "kit_component").eq("prompt", name).maybeSingle();
+  // membro nunca sobrescreve peça aprovada: a dele entra com outro nome, para revisão
+  if (prev && opts.pending && !prev.meta?.pending) return saveKitComponent(admin, jobId, { ...c, name: `${name.slice(0, 34)}M${Date.now().toString(36).slice(-4)}` }, opts);
   if (prev) {
     await admin.from("mq_jobs").update({ meta: { ...meta, version: Number(prev.meta?.version ?? 1) + 1, active: prev.meta?.active !== false }, finished_at: new Date().toISOString() }).eq("id", prev.id);
     return prev.id as string;

@@ -7,6 +7,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { BrainCircuit, FileUp, GraduationCap, Loader2, Trash2 } from "lucide-react";
 import { knowledgeAdd, knowledgeDelete, knowledgeList, knowledgeStudyAll } from "@/lib/nexus/knowledge.functions";
+import { myAccess } from "@/lib/nexus/members.functions";
 
 const toB64 = (f: File) =>
   new Promise<string>((ok, fail) => {
@@ -22,6 +23,10 @@ export function KnowledgePanel() {
   const del = useServerFn(knowledgeDelete);
   const study = useServerFn(knowledgeStudyAll);
   const q = useQuery({ queryKey: ["nexus-knowledge"], queryFn: () => list() });
+  // V42: membro com Biblioteca liberada só consulta (incluir, apagar e estudos são do admin)
+  const accessFn = useServerFn(myAccess);
+  const access = useQuery({ queryKey: ["my-access"], queryFn: () => accessFn(), staleTime: 60_000 });
+  const isAdmin = Boolean(access.data?.isAdmin);
   const fileRef = useRef<HTMLInputElement>(null);
   const d = q.data as any;
 
@@ -95,6 +100,7 @@ export function KnowledgePanel() {
               if (fileRef.current) fileRef.current.value = "";
             }}
           />
+          {isAdmin ? (<>
           <button
             onClick={() => fileRef.current?.click()}
             disabled={addM.isPending}
@@ -111,6 +117,7 @@ export function KnowledgePanel() {
             {studyM.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <GraduationCap className="size-3.5" />}
             Estudar skills e conversas
           </button>
+          </>) : <p className="text-xs text-muted-foreground">Consulta: a Nexus usa esta Biblioteca nas suas conversas.</p>}
         </div>
         {d?.ready ? (
           <p className="text-xs text-muted-foreground">
@@ -128,17 +135,19 @@ export function KnowledgePanel() {
                 {x.source === "skill" ? "skill" : "arquivo"} · {x.chunks} trecho(s)
               </p>
             </div>
-            <button
-              onClick={() => delM.mutate({ source: x.source, ref: x.ref })}
-              aria-label={`Esquecer ${x.title}`}
-              className="text-muted-foreground hover:text-destructive"
-            >
-              <Trash2 className="size-4" />
-            </button>
+            {isAdmin ? (
+              <button
+                onClick={() => delM.mutate({ source: x.source, ref: x.ref })}
+                aria-label={`Esquecer ${x.title}`}
+                className="text-muted-foreground hover:text-destructive"
+              >
+                <Trash2 className="size-4" />
+              </button>
+            ) : null}
           </div>
         ))}
       </div>
-      <StudiesSection />
+      {isAdmin ? <StudiesSection /> : null}
     </div>
   );
 }

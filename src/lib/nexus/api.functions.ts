@@ -17,11 +17,15 @@ const missing = (e: any) => Boolean(e) && /schema cache|does not exist|PGRST205|
 export const apiKeysList = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await ensureAdmin(context);
-    const { data, error } = await (await db())
+    // V42: membro com "IAs por API" vê só as chaves dele
+    const { requireFeature } = await import("./access.server");
+    const acc = await requireFeature(context as any, "api");
+    let q = (await db())
       .from("nexus_api_keys")
       .select("id, name, prefix, scopes, rate_per_min, uses, last_used_at, revoked_at, created_at")
       .order("created_at", { ascending: false });
+    if (!acc.isAdmin) q = q.eq("owner_id", acc.userId);
+    const { data, error } = await q;
     if (error) return { keys: [], needsSql: missing(error), error: missing(error) ? null : error.message, gateway: Boolean(process.env.NEXUS_GATEWAY_TOKEN) };
     return { keys: data ?? [], needsSql: false, error: null, gateway: Boolean(process.env.NEXUS_GATEWAY_TOKEN) };
   });
@@ -39,7 +43,16 @@ export const apiKeyCreate = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ context, data }) => {
-    await ensureAdmin(context);
+    const { requireFeature } = await import("./access.server");
+    const acc = await requireFeature(context as any, "api");
+    // membro: só chat (as outras APIs usam recursos do admin) e no máximo 3 chaves ativas, 30 por minuto
+    if (!acc.isAdmin) {
+      data.scopes = data.scopes.filter((s) => s === "chat");
+      if (!data.scopes.length) data.scopes = ["chat"];
+      data.ratePerMin = Math.min(data.ratePerMin, 30);
+      const { count } = await (await db()).from("nexus_api_keys").select("id", { count: "exact", head: true }).eq("owner_id", acc.userId).is("revoked_at", null);
+      if ((count ?? 0) >= 3) throw new Error("Limite de 3 chaves ativas. Cancele uma para criar outra.");
+    }
     const { newApiKey, sha256 } = await import("./api/keys.server");
     const k = newApiKey();
     const { error } = await (await db()).from("nexus_api_keys").insert({
@@ -68,12 +81,16 @@ export const apiKeyUpdate = createServerFn({ method: "POST" })
       .parse(d),
   )
   .handler(async ({ context, data }) => {
-    await ensureAdmin(context);
+    const { requireFeature } = await import("./access.server");
+    const acc = await requireFeature(context as any, "api");
     const patch: Record<string, unknown> = {};
     if (data.revoke) patch.revoked_at = new Date().toISOString();
-    if (data.scopes) patch.scopes = data.scopes;
-    if (data.ratePerMin) patch.rate_per_min = data.ratePerMin;
-    const { error } = await (await db()).from("nexus_api_keys").update(patch).eq("id", data.id);
+    // membro só cancela as dele (não muda permissões nem limite)
+    if (acc.isAdmin && data.scopes) patch.scopes = data.scopes;
+    if (acc.isAdmin && data.ratePerMin) patch.rate_per_min = data.ratePerMin;
+    let q = (await db()).from("nexus_api_keys").update(patch).eq("id", data.id);
+    if (!acc.isAdmin) q = q.eq("owner_id", acc.userId);
+    const { error } = await q;
     if (error) throw new Error(error.message);
     return { ok: true };
   });

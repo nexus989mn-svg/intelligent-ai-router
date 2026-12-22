@@ -118,7 +118,12 @@ export const Route = createFileRoute("/api/public/film/job")({
               try {
                 const { recall } = await import("@/lib/nexus/study.server");
                 const q = `${r.job.meta?.brief ?? r.job.prompt ?? ""}\n${r.job.meta?.changes ?? ""}`;
-                return (await recall(r.db, q.slice(0, 2000))).text.slice(0, 6000);
+                // projeto de membro: a busca roda no escopo dele (sem a conta Cloudflare do admin; cai na busca por palavras)
+                const { gatewayAccessForOwner, runWithGatewayAccess } = await import("@/lib/nexus/access.server");
+                const own = await gatewayAccessForOwner(r.db, (r.job as any).created_by ?? null);
+                const go = () => recall(r.db, q.slice(0, 2000));
+                const res = own.isAdmin || !own.access ? await go() : await runWithGatewayAccess(own.access, go);
+                return res.text.slice(0, 6000);
               } catch {
                 return "";
               }
@@ -188,6 +193,9 @@ export const Route = createFileRoute("/api/public/film/job")({
           op?: string;
           messages?: any[];
         };
+        // V42: tudo que a máquina pede roda no escopo do DONO do projeto (membro usa só as IAs dele)
+        const { gatewayAccessForOwner } = await import("@/lib/nexus/access.server");
+        const own = await gatewayAccessForOwner(r.db, (r.job as any).created_by ?? null);
         if (b.op === "ai") {
           // a IA da Nexus escreve o filme (fila normal, especialidade código)
           if (!Array.isArray(b.messages) || !b.messages.length || b.messages.length > 20)
@@ -206,8 +214,9 @@ export const Route = createFileRoute("/api/public/film/job")({
           // strictTargets continua: nada de cair na fila geral com modelos pagos.
           let targets: { provider_slug: string; model_id: string }[] = [];
           if (r.job.kind === "build" && role) {
+            // Puter é do admin: membro não usa (a não ser que o admin ponha o Puter nas IAs da casa)
             const { puterTargets } = await import("@/lib/nexus/puter-team.server");
-            const puter = await puterTargets(r.db, role).catch(() => []);
+            const puter = own.isAdmin ? await puterTargets(r.db, role).catch(() => []) : [];
             targets = [...puter, ...STRONG_FALLBACK];
           }
           const res = await runGateway(
@@ -217,6 +226,7 @@ export const Route = createFileRoute("/api/public/film/job")({
               specialty: "code" as any,
               targets,
               strictTargets: r.job.kind === "build" && Boolean(role),
+              access: own.access,
             },
           );
           return res.ok
@@ -270,6 +280,8 @@ export const Route = createFileRoute("/api/public/film/job")({
         }
         // imagem para o site gerada pela fila de imagem da Nexus, guiada pelas fotos de referência
         if (r.job.kind === "build" && b.op === "image") {
+          // a fila de mídia usa as contas do admin: membro só quando "Imagem, voz e vídeo" for adaptada e liberada
+          if (!own.isAdmin) return json({ error: "Geração de mídia ainda não liberada para esta conta (o site segue sem gerar imagem)." }, 403);
           const e = b as any;
           const name = String(e.name ?? "").replace(/[^a-z0-9-]/g, "").slice(0, 40);
           const prompt = String(e.prompt ?? "").slice(0, 900);
@@ -310,7 +322,8 @@ export const Route = createFileRoute("/api/public/film/job")({
         if (r.job.kind === "build" && b.op === "component") {
           const { saveKitComponent } = await import("@/lib/nexus/build.server");
           try {
-            return json({ ok: true, id: await saveKitComponent(r.db, r.job.id, b) });
+            // peça de projeto de membro vai para a fila "Para aprovar" do admin (não entra no kit sozinha)
+            return json({ ok: true, id: await saveKitComponent(r.db, r.job.id, b, { pending: !own.isAdmin, owner: (r.job as any).created_by ?? null }) });
           } catch (e: any) {
             return json({ error: String(e?.message ?? e).slice(0, 200) }, 400);
           }
@@ -318,6 +331,8 @@ export const Route = createFileRoute("/api/public/film/job")({
         if (r.job.kind === "build" && (b.op === "lessons" || b.op === "audit")) {
           const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
           const meta = { ...(fresh?.meta ?? r.job.meta) };
+          // lições de projeto de membro não ensinam a Nexus de todos
+          if (b.op === "lessons" && !own.isAdmin) return json({ ok: true, skipped: "membro" });
           if (b.op === "lessons") {
             const { mergeLessons } = await import("@/lib/nexus/build.server");
             meta.lessons = mergeLessons([Array.isArray((b as any).lessons) ? (b as any).lessons : []], 4);
@@ -331,6 +346,7 @@ export const Route = createFileRoute("/api/public/film/job")({
               .insert({
                 kind: "leve",
                 source: "zip",
+                created_by: (r.job as any).created_by ?? null,
                 target: `Projeto: ${meta.plan?.name ?? r.job.prompt}`.slice(0, 300),
                 status: "concluido",
                 findings,

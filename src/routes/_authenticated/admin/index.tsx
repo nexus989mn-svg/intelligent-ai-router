@@ -74,10 +74,13 @@ import {
   ms,
   providerTone,
 } from "@/components/nexus/ui-kit";
-import { FUNCTIONS, FUNCTION_GROUPS, type SectionId } from "@/components/nexus/functions-nav";
+import { FUNCTIONS, FUNCTION_GROUPS, sectionsFor, type SectionId } from "@/components/nexus/functions-nav";
+import { myAccess } from "@/lib/nexus/members.functions";
 import { QuickTestCard } from "@/components/nexus/QuickTestCard";
 import { useOmniAutoWake } from "@/components/nexus/use-omni-autowake";
 // Painéis pesados carregam só quando a aba é aberta (o 3D/three.js não pesa no resto).
+const MembersPanel = lazy(() => import("@/components/nexus/MembersPanel").then((m) => ({ default: m.MembersPanel })));
+const AccountPanel = lazy(() => import("@/components/nexus/AccountPanel").then((m) => ({ default: m.AccountPanel })));
 const ExecutorPanel = lazy(() =>
   import("@/components/nexus/ExecutorPanel").then((m) => ({ default: m.ExecutorPanel })),
 );
@@ -210,6 +213,9 @@ function useLiveClock() {
 function AdminApp() {
   useOmniAutoWake();
   const [allowed, setAllowed] = useState<boolean | null>(null);
+  // V42: admin vê todas as funções; membro só as liberadas (+ Minha conta)
+  const [access, setAccess] = useState<{ isAdmin: boolean; features: string[] } | null>(null);
+  const accessFn = useServerFn(myAccess);
   const [userName, setUserName] = useState<string>("Admin");
   const [section, setSection] = useState<SectionId>(() => {
     if (typeof window === "undefined") return "dashboard";
@@ -226,11 +232,16 @@ function AdminApp() {
         navigate({ to: "/auth" });
         return;
       }
-      const { data } = await supabase.from("user_roles").select("role").eq("user_id", u.user.id);
-      const ok = !!data?.some((r) => r.role === "admin");
+      const acc = await accessFn().catch(() => null);
+      const ok = Boolean(acc?.hasAccess);
+      setAccess(acc ? { isAdmin: acc.isAdmin, features: acc.features } : null);
       setAllowed(ok);
       setUserName(u.user.email?.split("@")[0] ?? "Admin");
       if (!ok) navigate({ to: "/" });
+      else if (acc) {
+        const vis = sectionsFor(acc);
+        setSection((cur) => (vis.some((v) => v.id === cur) ? cur : (vis.find((v) => v.id === "build") ?? vis[0])!.id));
+      }
     })();
   }, [navigate]);
 
@@ -254,15 +265,17 @@ function AdminApp() {
   }
   if (!allowed) return null;
 
-  const current = SECTIONS.find((s) => s.id === section)!;
+  const visible = sectionsFor(access);
+  const current = visible.find((s) => s.id === section) ?? visible[0] ?? SECTIONS[0]!;
+  const groups = SECTION_GROUPS.filter((g) => visible.some((s) => s.group === g));
 
   const nav = (
     <nav className="flex flex-col gap-4" aria-label="Funções">
-      {SECTION_GROUPS.map((g) => (
+      {groups.map((g) => (
         <div key={g}>
           <p className="nx-eyebrow px-3">{g}</p>
           <div className="mt-1.5 flex flex-col gap-0.5">
-            {SECTIONS.filter((s) => s.group === g).map((s) => (
+            {visible.filter((s) => s.group === g).map((s) => (
               <button
                 key={s.id}
                 onClick={() => go(s.id)}
@@ -351,35 +364,36 @@ function AdminApp() {
               </div>
             }
           >
-            {section === "dashboard" && <DashboardView />}
-            {section === "credentials" && <CredentialsSection />}
-            {section === "providers" && <ProvidersSection />}
-            {section === "queue" && <QueueSection />}
-            {section === "logs" && <LogsView />}
-            {section === "monitoring" && <MonitoringView />}
-            {section === "n8n" && <N8nSection />}
-            {section === "executor" && <ExecutorPanel />}
-            {section === "missions" && <MissionsSection />}
-            {section === "skills" && <SkillsPanel />}
-            {section === "knowledge" && <KnowledgePanel />}
-            {section === "agents" && <AgentsPanel />}
-            {section === "nexus_bolt" && <NexusBoltPanel />}
-            {section === "smart_routing" && <SmartRoutingPanel />}
-            {section === "media_queue" && <MediaQueuePanel />}
-            {section === "voice_queue" && <VoicePanel />}
-            {section === "mesh3d" && <Mesh3DPanel />}
-            {section === "film_studio" && <FilmPanel />}
-            {section === "design_studio" && <DesignStudioPanel />}
-            {section === "flows_guide" && <FlowsGuidePanel />}
-            {section === "security" && <SecurityPanel />}
-            {section === "ai_center" && <AiCenterPanel />}
-            {section === "omniroute_panel" && <OmniRoutePanel />}
-            {section === "security_lab" && <SecurityLabPanel />}
-            {section === "dev_engine" && <DevEnginePanel />}
-            {section === "build" && <BuildPanel />}
-            {section === "api_hub" && <ApiPanel />}
-            {section === "puter_team" && <PuterTeamPanel />}
-            {section === "system" && <SystemSection />}
+            {current.id !== section ? null : section === "members" ? <MembersPanel /> : section === "account" ? <AccountPanel /> : null}
+            {current.id === section && section === "dashboard" && <DashboardView />}
+            {current.id === section && section === "credentials" && <CredentialsSection />}
+            {current.id === section && section === "providers" && <ProvidersSection />}
+            {current.id === section && section === "queue" && <QueueSection />}
+            {current.id === section && section === "logs" && <LogsView />}
+            {current.id === section && section === "monitoring" && <MonitoringView />}
+            {current.id === section && section === "n8n" && <N8nSection />}
+            {current.id === section && section === "executor" && <ExecutorPanel />}
+            {current.id === section && section === "missions" && <MissionsSection />}
+            {current.id === section && section === "skills" && <SkillsPanel />}
+            {current.id === section && section === "knowledge" && <KnowledgePanel />}
+            {current.id === section && section === "agents" && <AgentsPanel />}
+            {current.id === section && section === "nexus_bolt" && <NexusBoltPanel />}
+            {current.id === section && section === "smart_routing" && <SmartRoutingPanel />}
+            {current.id === section && section === "media_queue" && <MediaQueuePanel />}
+            {current.id === section && section === "voice_queue" && <VoicePanel />}
+            {current.id === section && section === "mesh3d" && <Mesh3DPanel />}
+            {current.id === section && section === "film_studio" && <FilmPanel />}
+            {current.id === section && section === "design_studio" && <DesignStudioPanel />}
+            {current.id === section && section === "flows_guide" && <FlowsGuidePanel />}
+            {current.id === section && section === "security" && <SecurityPanel />}
+            {current.id === section && section === "ai_center" && <AiCenterPanel />}
+            {current.id === section && section === "omniroute_panel" && <OmniRoutePanel />}
+            {current.id === section && section === "security_lab" && <SecurityLabPanel />}
+            {current.id === section && section === "dev_engine" && <DevEnginePanel />}
+            {current.id === section && section === "build" && <BuildPanel />}
+            {current.id === section && section === "api_hub" && <ApiPanel />}
+            {current.id === section && section === "puter_team" && <PuterTeamPanel />}
+            {current.id === section && section === "system" && <SystemSection />}
           </Suspense>
         </main>
       </div>

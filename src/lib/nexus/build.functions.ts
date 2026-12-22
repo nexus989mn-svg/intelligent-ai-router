@@ -105,8 +105,9 @@ export const buildPlan = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => buildPlanInput.parse(d))
   .handler(async ({ context, data }) => {
-    await ensureAdmin(context);
-    return buildPlanCore(data, ((context as any)?.userId as string) ?? null);
+    // V42: membro com "Criar projeto" planeja com as IAs dele (escopo do pedido)
+    const { asUser } = await import("./access.server");
+    return asUser(context as any, "build", async (acc) => buildPlanCore(data, acc.userId));
   });
 
 /** Lugares para enviar logo e fotos (vão direto do aparelho para o armazenamento). */
@@ -116,7 +117,8 @@ export const buildAssetsPrepare = createServerFn({ method: "POST" })
     z.object({ names: z.array(z.string().regex(/^[\w.-]{1,80}\.(png|jpe?g|webp|svg|gif|mp4|webm)$/i)).min(1).max(10) }).parse(d),
   )
   .handler(async ({ context, data }) => {
-    await ensureAdmin(context);
+    const { requireFeature } = await import("./access.server");
+    await requireFeature(context as any, "build");
     const admin = await db();
     const folder = `builds/assets/${crypto.randomUUID()}`;
     const out: { name: string; path: string; uploadUrl: string }[] = [];
@@ -180,16 +182,22 @@ export async function buildStartCore(data: z.infer<typeof buildStartInput>, user
 }
 
 async function buildStartInner(data: z.infer<typeof buildStartInput>, userId: string | null = null) {
-  if (!process.env.GITHUB_FILM_TOKEN) throw new Error("Falta o GITHUB_FILM_TOKEN para usar a máquina do GitHub.");
   const admin = await db();
+  // V42: projeto de membro usa a máquina do GitHub DELE (createGhJob confere); o do admin, a do servidor
+  const { memberGithub } = await import("./member-github.server");
+  const machine = userId ? await memberGithub(admin, userId) : "admin";
+  const isAdminJob = machine === "admin";
+  if (isAdminJob && !process.env.GITHUB_FILM_TOKEN) throw new Error("Falta o GITHUB_FILM_TOKEN para usar a máquina do GitHub.");
   const { studiesFor, briefEmbedding } = await import("./build.server");
   let studyIds: string[] = [];
   let baseId: string | null = null;
   let modelId: string | null = null;
   let assets = data.assets;
   if (data.adjustOf) {
-    const { data: prev } = await admin.from("mq_jobs").select("id, kind, meta").eq("id", data.adjustOf).single();
+    const { data: prev } = await admin.from("mq_jobs").select("id, kind, meta, created_by").eq("id", data.adjustOf).single();
     if (prev?.kind !== "build" || !prev.meta?.zip_path) throw new Error("Projeto anterior não encontrado.");
+    // membro só ajusta projeto dele (nunca parte do projeto de outra pessoa)
+    if (!isAdminJob && prev.created_by !== userId) throw new Error("Projeto anterior não encontrado.");
     if (!data.changes.trim()) throw new Error("Escreva o que ajustar.");
     baseId = prev.id;
     if (!assets.length) assets = prev.meta?.assets ?? [];
@@ -200,7 +208,7 @@ async function buildStartInner(data: z.infer<typeof buildStartInput>, userId: st
   studyIds = studies.top.map((x) => x.id);
   if (!data.adjustOf) modelId = studyIds[0] ?? null;
   const { ensurePuterToken } = await import("./puter-team.server");
-  const puterOk = Boolean(await ensurePuterToken(admin));
+  const puterOk = isAdminJob && Boolean(await ensurePuterToken(admin));
   const { createGhJob } = await import("./gh-jobs.server");
   const job = await createGhJob(admin, {
     kind: "build",
@@ -232,23 +240,33 @@ export const buildStart = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => buildStartInput.parse(d))
   .handler(async ({ context, data }) => {
-    await ensureAdmin(context);
-    return buildStartCore(data, ((context as any)?.userId as string) ?? null);
+    const { asUser } = await import("./access.server");
+    return asUser(context as any, "build", async (acc) => buildStartCore(data, acc.userId));
   });
 
 export const buildList = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    await ensureAdmin(context);
+    // V42: membro vê só os projetos dele; o admin vê todos (com o e-mail de quem criou)
+    const { requireFeature } = await import("./access.server");
+    const acc = await requireFeature(context as any, "build");
     const admin = await db();
-    const { data } = await admin
+    let q = admin
       .from("mq_jobs")
-      .select("id, prompt, status, error, output_url, meta, created_at, finished_at")
+      .select("id, prompt, status, error, output_url, meta, created_at, finished_at, created_by")
       .eq("kind", "build")
       .order("created_at", { ascending: false })
       .limit(30);
+    if (!acc.isAdmin) q = q.eq("created_by", acc.userId);
+    const { data } = await q;
+    const owners = new Map<string, string>();
+    if (acc.isAdmin) {
+      const { data: ms } = await admin.from("nexus_members").select("user_id, email");
+      for (const m of (ms ?? []) as any[]) if (m.user_id) owners.set(m.user_id, m.email);
+    }
     return {
       rows: ((data ?? []) as any[]).map((j) => ({
+        owner: acc.isAdmin && j.created_by && owners.has(j.created_by) ? owners.get(j.created_by)! : null,
         id: j.id,
         name: j.prompt,
         status: j.status as string,
@@ -305,8 +323,17 @@ export const buildApprove = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => buildApproveInput.parse(d))
   .handler(async ({ context, data }) => {
-    await ensureAdmin(context);
-    return buildApproveCore(data, ((context as any)?.userId as string) ?? null);
+    const { requireFeature } = await import("./access.server");
+    const acc = await requireFeature(context as any, "build");
+    if (!acc.isAdmin) {
+      // membro: "ficou bom" fica só no projeto dele; virar estudo da Nexus é decisão do admin
+      const admin = await db();
+      const { data: j } = await admin.from("mq_jobs").select("kind, meta, created_by").eq("id", data.id).single();
+      if (j?.kind !== "build" || j.created_by !== acc.userId) throw new Error("Projeto não encontrado.");
+      await admin.from("mq_jobs").update({ meta: { ...j.meta, member_approved: data.approved } }).eq("id", data.id);
+      return { ok: true, studied: false };
+    }
+    return buildApproveCore(data, acc.userId);
   });
 
 /** Lições que a Nexus já aprendeu (para mostrar na tela). */
@@ -314,7 +341,9 @@ export const buildLessons = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((d: unknown) => z.object({ type: Type }).parse(d))
   .handler(async ({ context, data }) => {
-    await ensureAdmin(context);
+    const { requireFeature } = await import("./access.server");
+    const acc = await requireFeature(context as any, "build");
+    if (!acc.isAdmin) return { lessons: [], models: 0 };
     const admin = await db();
     const { lessonsFor, allStudies } = await import("./build.server");
     return { lessons: await lessonsFor(admin, data.type, 40), models: (await allStudies(admin, data.type)).length };

@@ -77,6 +77,8 @@ export type GatewayResult =
     };
 
 export interface GatewayOptions {
+  /** V42: escopo de um membro (sem = lê o escopo do pedido; null explícito = fila do admin) */
+  access?: import("./access.server").GatewayAccess | null;
   /** especialidade da tarefa: usa o provedor/modelo escolhido em IA → Especialidades */
   specialty?: SpecialtyId | null;
   /** modelos fixos (agente ou skill), tentados antes da especialidade */
@@ -95,23 +97,48 @@ function autoWakeOmni(providers: any[] | null | undefined) {
   import("./ai/discovery.server").then((m) => m.wakeOmniRoute()).catch(() => {});
 }
 
+
+// ---------- V42: escopo do membro ----------
+// Membro usa só as chaves dele e, se liberado, as IAs da casa. Chave dele que falha NUNCA mexe no
+// status/fila do provedor do admin (só o provedor da casa é tratado como hoje).
+type ScopedProvider = DbProvider & { __own?: boolean };
+async function gatewayScope(opts: GatewayOptions) {
+  if (opts.access !== undefined) return opts.access;
+  const { currentGatewayAccess } = await import("./access.server");
+  return currentGatewayAccess();
+}
+async function loadProviders(admin: any, scope: import("./access.server").GatewayAccess | null) {
+  let q = admin.from("providers").select("*").order("queue_position", { ascending: true });
+  if (!scope) q = q.eq("enabled", true);
+  const { data, error } = await q;
+  if (error || !scope) return { data: data as ScopedProvider[] | null, error };
+  const rows = ((data ?? []) as ScopedProvider[])
+    // membro: as chaves DELE + os gratuitos sem chave (ligados na conta dele, não usam conta de ninguém)
+    // + as contas da extensão liberadas (IAs da casa). Nenhuma chave sua é usada.
+    .filter((p) => (scope.keys[p.slug] && p.secret_name !== "KEYLESS") || (p.enabled && p.secret_name === "KEYLESS") || (p.enabled && p.slug.startsWith("ext-") && scope.house.includes(p.slug)))
+    // falha num gratuito sem chave chamado por membro também não mexe no status/fila do seu painel
+    .map((p) => ({ ...p, __own: Boolean(scope.keys[p.slug]) || p.secret_name === "KEYLESS" }));
+  return { data: rows, error: null };
+}
+const NO_MEMBER_AI =
+  "Sua conta ainda não tem IA ligada: cadastre uma chave em Minha conta (tem passo a passo) ou peça ao administrador para liberar as IAs da extensão.";
+
 export async function runGateway(
   admin: any, // SupabaseClient with service role
   req: ChatRequest,
   opts: GatewayOptions = {},
 ): Promise<GatewayResult> {
-  const { data: allProviders, error } = await admin
-    .from("providers")
-    .select("*")
-    .eq("enabled", true)
-    .order("queue_position", { ascending: true });
+  const scope = await gatewayScope(opts);
+  const { data: allProviders, error } = await loadProviders(admin, scope);
 
   if (error) return { ok: false, error: error.message, attempts: 0, tried: [] };
   autoWakeOmni(allProviders);
   const allowedSlugs = new Set((opts.targets ?? []).map((t) => t.provider_slug));
-  const providers = (allProviders ?? []).filter((p: DbProvider) => isRetryable(p) && (!opts.strictTargets || allowedSlugs.has(p.slug)));
+  // membro: alvos fixos que ele não tem viram só preferência (não esvazia a fila dele)
+  const strict = opts.strictTargets && !(scope && !(allProviders ?? []).some((p) => allowedSlugs.has(p.slug)));
+  const providers = ((allProviders ?? []) as ScopedProvider[]).filter((p) => (p.__own || isRetryable(p)) && (!strict || allowedSlugs.has(p.slug)));
   if (providers.length === 0)
-    return { ok: false, error: "No active providers configured", attempts: 0, tried: [] };
+    return { ok: false, error: scope ? NO_MEMBER_AI : "No active providers configured", attempts: 0, tried: [] };
 
   const requestedModel = req.model;
   const modelMatched = (providers as DbProvider[]).filter(
@@ -171,7 +198,8 @@ export async function runGateway(
   if ((opts.specialty || opts.targets?.length) && isAutoModel(requestedModel)) {
     try {
       const { specialtyTargets, orderBySpecialty } = await import("./ai/routes.server");
-      const specialty = opts.strictTargets ? [] : await specialtyTargets(admin, opts.specialty);
+      // especialidades do admin não valem para membro (a fila dele é só dele)
+      const specialty = opts.strictTargets || scope ? [] : await specialtyTargets(admin, opts.specialty);
       const r = orderBySpecialty(ordered, [...(opts.targets ?? []), ...specialty]);
       ordered = r.ordered;
       routeModels = r.models;
@@ -190,8 +218,8 @@ export async function runGateway(
     const { ensurePuterToken } = await import("./puter-team.server");
     await ensurePuterToken(admin);
   }
-  for (const p of ordered) {
-    if (!isRetryable(p)) continue; // sem crédito recente: pula, mas continua na rotação
+  for (const p of ordered as ScopedProvider[]) {
+    if (!p.__own && !isRetryable(p)) continue; // sem crédito recente: pula, mas continua na rotação
     // OmniRoute só entra com modelo gratuito definido (rota de especialidade ou padrão).
     if (p.slug === "omniroute" && !routeModels.get(p.slug) && !omniDefault && !p.default_model)
       continue;
@@ -203,6 +231,7 @@ export async function runGateway(
       base_url: p.base_url,
       default_model: p.default_model,
       secret_name: p.secret_name,
+      ...(p.__own && scope ? { api_key: scope.keys[p.slug] } : {}),
     };
     const routed = routeModels.get(p.slug);
     const upstreamReq = routed ? { ...req, model: routed } : providerRequest(req, p);
@@ -214,16 +243,18 @@ export async function runGateway(
         p.request_count > 0
           ? Math.round((p.avg_response_ms * p.request_count + latency) / (p.request_count + 1))
           : latency;
-      await admin
-        .from("providers")
-        .update({
-          last_used_at: new Date().toISOString(),
-          request_count: p.request_count + 1,
-          success_count: p.success_count + 1,
-          avg_response_ms: newAvg,
-          status: "active",
-        })
-        .eq("id", p.id);
+      if (!p.__own)
+        await admin
+          .from("providers")
+          .update({
+            last_used_at: new Date().toISOString(),
+            request_count: p.request_count + 1,
+            success_count: p.success_count + 1,
+            avg_response_ms: newAvg,
+            status: "active",
+          })
+          .eq("id", p.id);
+      if (scope && !p.__own) await (await import("./access.server")).countHouseUse(scope.userId);
       await admin.from("request_logs").insert({
         provider_id: p.id,
         provider_slug: p.slug,
@@ -275,6 +306,22 @@ export async function runGateway(
         status: "tools_unsupported",
         http_status: res.status,
         error: "Tool contract rejected",
+        success: false,
+      });
+      continue;
+    }
+
+    // chave do membro falhou: só pula para a próxima (o provedor do admin não é rebaixado)
+    if (p.__own) {
+      await admin.from("request_logs").insert({
+        provider_id: p.id,
+        provider_slug: p.slug,
+        model: upstreamReq.model ?? p.default_model,
+        latency_ms: latency,
+        status: "error",
+        http_status: res.status,
+        error: `chave do membro: ${res.message}`.slice(0, 500),
+        switch_reason: res.errorCode,
         success: false,
       });
       continue;
@@ -460,20 +507,19 @@ export async function runGatewayStream(
   opts: GatewayOptions = {},
 ): Promise<GatewayStreamResult> {
   const { openProviderStream, supportsNativeStream } = await import("./adapters");
-  const { data: all, error } = await admin
-    .from("providers")
-    .select("*")
-    .eq("enabled", true)
-    .order("queue_position", { ascending: true });
+  const scope = await gatewayScope(opts);
+  const { data: all, error } = await loadProviders(admin, scope);
   if (error) return { ok: false, error: error.message, attempts: 0, tried: [] };
   autoWakeOmni(all);
-  const providers = ((all ?? []) as DbProvider[]).filter(
-    (p) => isRetryable(p) && canServeRequestedModel(p, req.model),
+  const providers = ((all ?? []) as ScopedProvider[]).filter(
+    (p) => (p.__own || isRetryable(p)) && canServeRequestedModel(p, req.model),
   );
   if (!providers.length) {
     return {
       ok: false,
-      error: isAutoModel(req.model)
+      error: scope
+        ? NO_MEMBER_AI
+        : isAutoModel(req.model)
         ? "No active providers configured"
         : `Model not available in Nexus: ${req.model}`,
       attempts: 0,
@@ -488,7 +534,7 @@ export async function runGatewayStream(
       const { specialtyTargets, orderBySpecialty } = await import("./ai/routes.server");
       const r = orderBySpecialty(providers, [
         ...(opts.targets ?? []),
-        ...(await specialtyTargets(admin, opts.specialty)),
+        ...(scope ? [] : await specialtyTargets(admin, opts.specialty)),
       ]);
       streamOrder = r.ordered;
       streamModels = r.models;
@@ -504,7 +550,7 @@ export async function runGatewayStream(
   }
   let attempts = 0;
   const tried: string[] = [];
-  for (const p of streamOrder) {
+  for (const p of streamOrder as ScopedProvider[]) {
     if (
       p.slug === "omniroute" &&
       !streamModels.get(p.slug) &&
@@ -520,6 +566,7 @@ export async function runGatewayStream(
       base_url: p.base_url,
       default_model: p.default_model,
       secret_name: p.secret_name,
+      ...(p.__own && scope ? { api_key: scope.keys[p.slug] } : {}),
     };
     const streamRouted = streamModels.get(p.slug);
     const upstreamReq = streamRouted ? { ...req, model: streamRouted } : providerRequest(req, p);
@@ -528,10 +575,11 @@ export async function runGatewayStream(
       const res = await callProvider(row, upstreamReq);
       const latency = Date.now() - t0;
       if (!res.ok) {
-        await recordFailure(admin, p, res, latency, upstreamReq.model);
+        if (!p.__own) await recordFailure(admin, p, res, latency, upstreamReq.model);
         continue;
       }
-      await recordSuccess(admin, p, latency, res.model, res.estTokens);
+      if (!p.__own) await recordSuccess(admin, p, latency, res.model, res.estTokens);
+      if (scope && !p.__own) await (await import("./access.server")).countHouseUse(scope.userId);
       return {
         ok: true,
         stream: bufferedToSse({ text: res.text, model: res.model }),
@@ -544,9 +592,10 @@ export async function runGatewayStream(
 
     const opened = await openProviderStream(row, upstreamReq);
     if (!opened.ok) {
-      await recordFailure(admin, p, opened, Date.now() - t0, upstreamReq.model);
+      if (!p.__own) await recordFailure(admin, p, opened, Date.now() - t0, upstreamReq.model);
       continue;
     }
+    if (scope && !p.__own) await (await import("./access.server")).countHouseUse(scope.userId);
 
     // Repassa os bytes do provedor e conta o tamanho para registrar no final.
     let chars = 0;
@@ -560,6 +609,7 @@ export async function runGatewayStream(
         controller.enqueue(chunk);
       },
       async flush() {
+        if (p.__own) return; // chave do membro: não mexe nas contas do provedor do admin
         try {
           await recordSuccess(
             admin,

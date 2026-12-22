@@ -1,7 +1,8 @@
 // Catálogo de todas as APIs da Nexus: alimenta a aba "API" e o /api/public/v1/openapi.
-export const API_SCOPES = ["security", "projects", "dev", "3d", "films", "audio", "embeddings", "knowledge"] as const;
+export const API_SCOPES = ["chat", "security", "projects", "dev", "3d", "films", "audio", "embeddings", "knowledge"] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 export const SCOPE_LABEL: Record<ApiScope, string> = {
+  chat: "Chat com as IAs (/v1/chat/completions)",
   security: "Segurança",
   projects: "Criar projeto",
   dev: "Motor de desenvolvimento",

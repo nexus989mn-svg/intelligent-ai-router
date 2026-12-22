@@ -11,6 +11,14 @@ export async function createGhJob(
   db: any,
   j: { kind: string; prompt: string; model: string; source: string; meta: Record<string, unknown>; workflow: string; createdBy?: string | null },
 ) {
+  // V42: projeto de membro roda na máquina do GitHub DELE (nunca na conta do admin)
+  let github: { token: string; repo: string } | null = null;
+  if (j.createdBy) {
+    const { memberGithub } = await import("./member-github.server");
+    const g = await memberGithub(db, j.createdBy);
+    if (g === "missing") throw new Error("Ligue o seu GitHub em Minha conta → Máquina do GitHub (tem passo a passo) para criar projetos.");
+    if (g !== "admin") github = g;
+  }
   const token = newJobToken();
   const { sha256Hex } = await import("@/routes/api/public/film/job");
   const { data: job, error } = await db
@@ -28,7 +36,7 @@ export async function createGhJob(
     .select("id")
     .single();
   if (error) throw new Error(error.message);
-  const d = await dispatchFilm(job.id, token, process.env, fetch, j.workflow);
+  const d = await dispatchFilm(job.id, token, process.env, fetch, github ? "nexus-build.yml" : j.workflow, github);
   if (!d.ok) {
     await db.from("mq_jobs").update({ status: "failed", error: d.error, finished_at: new Date().toISOString() }).eq("id", job.id);
     throw Object.assign(new Error(d.error), { ghJob: true });
@@ -40,15 +48,13 @@ export async function createGhJob(
 export async function startVoicePrep(db: any, voice: { id: string; name: string; sample_url: string }) {
   if (!process.env.GITHUB_FILM_TOKEN || !voice.sample_url) return null;
   try {
-    const { freshVoiceSampleUrl } = await import("./media/voice-sample.server");
-    const refUrl = await freshVoiceSampleUrl(db, voice.sample_url);
     return await createGhJob(db, {
       kind: "voice_prep",
       prompt: `Limpar amostra: ${voice.name}`,
       model: "demucs",
       source: "voice",
       workflow: "nexus-voice.yml",
-      meta: { voice_id: voice.id, voice_name: voice.name, ref_url: refUrl },
+      meta: { voice_id: voice.id, voice_name: voice.name, ref_url: voice.sample_url },
     });
   } catch {
     return null;

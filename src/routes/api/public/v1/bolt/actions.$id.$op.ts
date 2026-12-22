@@ -10,7 +10,8 @@ const CORS = {
 
 function authOk(req: Request) {
   const token = process.env.NEXUS_RUNNER_TOKEN;
-  if (!token) return false;
+  // V42: fechado quando a chave de proteção não está configurada (antes liberava tudo)
+  if (!token || token.length < 16) return false;
   return req.headers.get("authorization") === `Bearer ${token}`;
 }
 

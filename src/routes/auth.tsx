@@ -20,7 +20,14 @@ export const Route = createFileRoute("/auth")({
 
 function AuthPage() {
   const navigate = useNavigate();
-  const [step, setStep] = useState<"password" | "mfa">("password");
+  // V42: quem chega pelo convite (ou "esqueci a senha") cria a senha antes de entrar
+  const [step, setStep] = useState<"password" | "mfa" | "setpass">(() => {
+    if (typeof window === "undefined") return "password";
+    const h = window.location.hash;
+    return /[?&]convite=1/.test(window.location.search) || /type=(invite|recovery)/.test(h) ? "setpass" : "password";
+  });
+  const [newPass, setNewPass] = useState("");
+  const [newPass2, setNewPass2] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -30,11 +37,46 @@ function AuthPage() {
     (async () => {
       const { data } = await supabase.auth.getUser();
       if (!data.user) return;
+      if (/[?&]convite=1/.test(window.location.search) || /type=(invite|recovery)/.test(window.location.hash)) {
+        setStep("setpass");
+        return;
+      }
       const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
       if (aal?.nextLevel === "aal2" && aal.currentLevel !== "aal2") setStep("mfa");
       else navigate({ to: "/nexus" });
     })();
   }, [navigate]);
+
+  async function submitNewPassword(e: React.FormEvent) {
+    e.preventDefault();
+    if (newPass.length < 10) return toast.error("Use pelo menos 10 caracteres.");
+    if (newPass !== newPass2) return toast.error("As senhas não conferem.");
+    setLoading(true);
+    try {
+      const { data } = await supabase.auth.getUser();
+      if (!data.user) throw new Error("O link do convite expirou ou já foi usado. Peça um novo ao administrador, ou use Esqueci a senha.");
+      const { error } = await supabase.auth.updateUser({ password: newPass });
+      if (error) throw error;
+      toast.success("Senha criada. Bem-vindo!");
+      try {
+        history.replaceState(null, "", "/auth");
+      } catch {
+        /* sem history */
+      }
+      navigate({ to: "/nexus" });
+    } catch (err: any) {
+      toast.error(err?.message ?? "Não consegui salvar a senha");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function forgot() {
+    if (!email.includes("@")) return toast.error("Digite o seu e-mail acima primeiro.");
+    const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo: `${window.location.origin}/auth?convite=1` });
+    if (error) toast.error(error.message);
+    else toast.success("Se esse e-mail tiver acesso, chega um link para criar a senha.");
+  }
 
   async function submitPassword(e: React.FormEvent) {
     e.preventDefault();
@@ -100,11 +142,29 @@ function AuthPage() {
           <NexoMascot size={110} state={loading ? "thinking" : "idle"} />
         </div>
         <div className="mt-4 nx-glass nx-hud p-6">
-          {step === "password" ? (
+          {step === "setpass" ? (
+            <>
+              <h1 className="font-display text-2xl font-semibold">Criar sua senha</h1>
+              <p className="mt-1 text-sm text-muted-foreground">Bem-vindo à Nexus IA. Escolha uma senha forte (10+ caracteres).</p>
+              <form onSubmit={submitNewPassword} className="mt-6 space-y-3">
+                <div>
+                  <label htmlFor="np1" className="text-xs text-muted-foreground">Nova senha</label>
+                  <input id="np1" type="password" required minLength={10} value={newPass} onChange={(e) => setNewPass(e.target.value)} autoComplete="new-password" className="mt-1 w-full rounded-md bg-input/70 px-3 py-2.5 text-base outline-none focus:bg-input focus-visible:ring-1 focus-visible:ring-primary sm:text-sm" />
+                </div>
+                <div>
+                  <label htmlFor="np2" className="text-xs text-muted-foreground">Repita a senha</label>
+                  <input id="np2" type="password" required minLength={10} value={newPass2} onChange={(e) => setNewPass2(e.target.value)} autoComplete="new-password" className="mt-1 w-full rounded-md bg-input/70 px-3 py-2.5 text-base outline-none focus:bg-input focus-visible:ring-1 focus-visible:ring-primary sm:text-sm" />
+                </div>
+                <button disabled={loading} className="mt-2 w-full rounded-md bg-primary py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+                  {loading ? "Salvando…" : "Criar senha e entrar"}
+                </button>
+              </form>
+            </>
+          ) : step === "password" ? (
             <>
               <h1 className="font-display text-2xl font-semibold">Entrar</h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                Acesso restrito ao administrador da Nexus IA.
+                Acesso restrito: só contas convidadas pelo administrador.
               </p>
               <form onSubmit={submitPassword} className="mt-6 space-y-3">
                 <div>
@@ -143,7 +203,10 @@ function AuthPage() {
                   {loading ? "Entrando…" : "Entrar"}
                 </button>
               </form>
-              <p className="mt-4 text-center text-[11px] text-muted-foreground">
+              <button type="button" onClick={forgot} className="mt-3 w-full text-center text-xs text-muted-foreground hover:text-foreground">
+                Esqueci a senha
+              </button>
+              <p className="mt-2 text-center text-[11px] text-muted-foreground">
                 Novas contas só por convite do administrador.
               </p>
             </>

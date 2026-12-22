@@ -12,6 +12,10 @@ async function ensureAdmin(context: any) {
 export const agentsList = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
+    // V42: agentes são do admin; membro só vê se "Agentes" for liberado (ainda não disponível)
+    const { getAccess } = await import("./access.server");
+    const acc = await getAccess(context as any);
+    if (!acc.isAdmin) return { rows: [], error: null };
     await ensureAdmin(context);
     const { data, error } = await (context.supabase as any)
       .from("nexus_agents")

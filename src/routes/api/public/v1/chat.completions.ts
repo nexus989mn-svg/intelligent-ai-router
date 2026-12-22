@@ -18,7 +18,8 @@ const CORS = {
 
 function authOk(req: Request) {
   const token = process.env.NEXUS_GATEWAY_TOKEN;
-  if (!token) return false;
+  // V42: fechado quando a chave de proteção não está configurada (antes liberava tudo)
+  if (!token || token.length < 16) return false;
   const h = req.headers.get("authorization") || "";
   return h === `Bearer ${token}`;
 }
@@ -131,7 +132,33 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           const limited = rateLimit(request, "v1/chat.completions");
           if (limited) return limited;
         }
-        if (!authOk(request) && !(await jobKeyOk(request))) {
+        // V42: chave de API por pessoa (nxk_…): membro com "IAs por API" usa só as IAs dele
+        const keyed = await personalKeyScope(request);
+        if (keyed && "error" in keyed) return keyed.error;
+        const { runWithGatewayAccess } = await import("@/lib/nexus/access.server");
+        return runWithGatewayAccess(keyed ? keyed.access : null, () => handlePost(request, Boolean(keyed)));
+      },
+    },
+  },
+});
+
+async function personalKeyScope(request: Request): Promise<null | { error: Response } | { access: import("@/lib/nexus/access.server").GatewayAccess | null }> {
+  if (!/^Bearer\s+nxk_/.test(request.headers.get("authorization") ?? "")) return null;
+  const { apiAuth } = await import("@/lib/nexus/api/keys.server");
+  const caller = await apiAuth(request, "chat");
+  if (caller instanceof Response) return { error: caller };
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { gatewayAccessForOwner } = await import("@/lib/nexus/access.server");
+  const own = await gatewayAccessForOwner(supabaseAdmin as any, caller.ownerId ?? null);
+  if (own.isAdmin) return { access: null };
+  if (!own.member?.active || !own.member.features.includes("api"))
+    return { error: json({ error: { message: "API não liberada para esta conta." } }, { status: 403 }) };
+  return { access: own.access };
+}
+
+async function handlePost(request: Request, preAuthed: boolean) {
+      {
+        if (!preAuthed && !authOk(request) && !(await jobKeyOk(request))) {
           return json({ error: { message: "Unauthorized" } }, { status: 401 });
         }
         const body = await request.json().catch(() => null);
@@ -190,17 +217,15 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
                 { status: 400 },
               );
             }
-            const voiceValue = String(voiceId);
             const { data: v } = await supabaseAdmin
               .from("mq_voices")
               .select("sample_url")
-              .eq(/^[0-9a-f-]{36}$/i.test(voiceValue) ? "id" : "name", voiceValue)
+              .or(`id.eq.${voiceId},name.eq.${voiceId}`)
               .maybeSingle();
             if (!v?.sample_url) {
               return json({ error: { message: "Voz clonada não encontrada" } }, { status: 404 });
             }
-            const { freshVoiceSampleUrl } = await import("@/lib/nexus/media/voice-sample.server");
-            sampleUrl = await freshVoiceSampleUrl(supabaseAdmin, v.sample_url);
+            sampleUrl = v.sample_url;
           }
           const mr = await runMedia(supabaseAdmin, {
             kind: mediaKind,
@@ -441,7 +466,5 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
           },
         };
         return json(openaiResp);
-      },
-    },
-  },
-});
+      }
+}

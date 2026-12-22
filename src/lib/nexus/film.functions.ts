@@ -19,11 +19,13 @@ export async function dispatchFilm(
   env = process.env,
   f: typeof fetch = fetch,
   workflow = "nexus-film.yml",
+  // V42: máquina do GitHub do próprio membro (repositório e chave dele)
+  github?: { token: string; repo: string } | null,
 ) {
-  const token = env.GITHUB_FILM_TOKEN?.trim();
+  const token = github?.token ?? env.GITHUB_FILM_TOKEN?.trim();
   if (!token) return { ok: false, error: "Falta o segredo GITHUB_FILM_TOKEN na Nexus" };
-  const repo = env.GITHUB_FILM_REPO?.trim() || "nexus989mn-svg/intelligent-ai-router";
-  const refs = env.GITHUB_FILM_REF?.trim() ? [env.GITHUB_FILM_REF.trim()] : ["main", "master"];
+  const repo = github?.repo ?? (env.GITHUB_FILM_REPO?.trim() || "nexus989mn-svg/intelligent-ai-router");
+  const refs = github ? ["main", "master"] : env.GITHUB_FILM_REF?.trim() ? [env.GITHUB_FILM_REF.trim()] : ["main", "master"];
   let last = "";
   for (const ref of refs) {
     const r = await f(`https://api.github.com/repos/${repo}/actions/workflows/${workflow}/dispatches`, {
@@ -126,8 +128,6 @@ export const voiceGhCreate = createServerFn({ method: "POST" })
     const { data: voice } = await db.from("mq_voices").select("id, name, sample_url").eq("id", data.voiceId).maybeSingle();
     if (!voice?.sample_url) throw new Error("Essa voz não tem amostra gravada");
     const { createGhJob } = await import("./gh-jobs.server");
-    const { freshVoiceSampleUrl } = await import("./media/voice-sample.server");
-    const refUrl = await freshVoiceSampleUrl(db, voice.sample_url);
     return createGhJob(db, {
       kind: "voice_gh",
       prompt: data.text,
@@ -138,7 +138,7 @@ export const voiceGhCreate = createServerFn({ method: "POST" })
       meta: {
         voice_id: voice.id,
         voice_name: voice.name,
-        ref_url: refUrl,
+        ref_url: voice.sample_url,
         language: data.language,
         engine: data.engine,
         ref_text: data.refText,

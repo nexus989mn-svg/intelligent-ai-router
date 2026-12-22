@@ -14,7 +14,8 @@ const CORS = {
 
 function authOk(req: Request) {
   const token = process.env.NEXUS_GATEWAY_TOKEN;
-  if (!token) return false;
+  // V42: fechado quando a chave de proteção não está configurada (antes liberava tudo)
+  if (!token || token.length < 16) return false;
   const bearer = req.headers.get("authorization") || "";
   return bearer === `Bearer ${token}` || req.headers.get("x-api-key") === token;
 }
