@@ -1,0 +1,35 @@
+// V39: os fundos animados (núcleo 3D e cosmos) são decoração. Eles não podem disputar o processador com a tela:
+// desenham no máximo 30 quadros/s (24 no celular ou aparelho fraco), param enquanto a pessoa rola/arrasta
+// (é aí que o desfoque dos painéis por cima custa caro) e voltam sozinhos logo depois.
+let busyUntil = 0;
+let installed = false;
+
+function install() {
+  if (installed || typeof window === "undefined") return;
+  installed = true;
+  const busy = () => {
+    busyUntil = performance.now() + 220;
+  };
+  window.addEventListener("scroll", busy, { passive: true, capture: true });
+  window.addEventListener("wheel", busy, { passive: true });
+  window.addEventListener("touchmove", busy, { passive: true });
+}
+
+export const weakDevice = () =>
+  typeof window !== "undefined" &&
+  (window.matchMedia?.("(max-width: 768px)").matches ||
+    (navigator.hardwareConcurrency ?? 8) <= 4 ||
+    ((navigator as any).deviceMemory ?? 8) <= 4);
+
+/** Gate de quadros: devolve uma função que diz se este quadro deve ser desenhado. */
+export function frameGate() {
+  install();
+  const minGap = 1000 / (weakDevice() ? 24 : 30);
+  let lastDraw = 0;
+  return (now: number) => {
+    if (now < busyUntil) return false;
+    if (now - lastDraw < minGap) return false;
+    lastDraw = now;
+    return true;
+  };
+}

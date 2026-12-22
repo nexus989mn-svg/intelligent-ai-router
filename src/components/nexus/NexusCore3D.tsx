@@ -4,7 +4,7 @@
 // quadro estático com "menos movimento" e volta ao fundo 2D se o WebGL não existir.
 import { useEffect, useRef, useState } from "react";
 import { NexusCosmos } from "./NexusCosmos";
-import { animateDecoration } from "@/lib/nexus/decorative-animation";
+import { frameGate, weakDevice } from "./fx-gate";
 
 export interface NexusCore3DProps {
   className?: string;
@@ -69,7 +69,8 @@ export function NexusCore3D({
       }
       const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
       const small = Math.min(window.innerWidth, window.innerHeight) < 700;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small ? 1.25 : 1.5));
+      // fundo decorativo: resolução contida (no celular, 1x já fica nítido atrás do escurecimento)
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, small || weakDevice() ? 1 : 1.25));
       renderer.setClearColor(0x000000, 0);
       host.appendChild(renderer.domElement);
       renderer.domElement.style.width = "100%";
@@ -257,9 +258,18 @@ export function NexusCore3D({
       };
       window.addEventListener("pointermove", onMove, { passive: true });
 
-      let stopAnimation = () => {};
+      let visible = true;
+      const io = new IntersectionObserver(([en]) => (visible = en.isIntersecting));
+      io.observe(host);
+
+      let raf = 0;
+      let last = performance.now();
       let t = 0;
-      const frame = (dt: number) => {
+      const gate = frameGate();
+      const frame = (now: number) => {
+        if (visible && !document.hidden && gate(now)) {
+          const dt = Math.min(0.06, (now - last) / 1000);
+          last = now;
           const b = boost.current;
           boost.current = Math.max(0, b - dt * 0.5);
           t += dt * (1 + b * 4);
@@ -278,18 +288,21 @@ export function NexusCore3D({
           root.rotation.y += (mx * 0.25 - root.rotation.y) * 0.04;
           root.rotation.x += (0.42 + my * 0.12 - root.rotation.x) * 0.04;
           renderer.render(scene, camera);
+        } else if (now - last > 200) last = now - 50; // ao voltar da pausa, sem salto na animação
+        raf = requestAnimationFrame(frame);
       };
       if (reduce) {
         t = 6;
         galaxy.rotation.y = 0.4;
         renderer.render(scene, camera);
       } else {
-        stopAnimation = animateDecoration(host, frame);
+        raf = requestAnimationFrame(frame);
       }
 
       cleanup = () => {
-        stopAnimation();
+        cancelAnimationFrame(raf);
         ro.disconnect();
+        io.disconnect();
         window.removeEventListener("pointermove", onMove);
         scene.traverse((o: any) => {
           o.geometry?.dispose?.();
@@ -299,9 +312,7 @@ export function NexusCore3D({
             );
         });
         sprite.dispose();
-        coreGeo.dispose();
         renderer.dispose();
-        renderer.forceContextLoss();
         renderer.domElement.remove();
       };
     })();

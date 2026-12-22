@@ -1,11 +1,14 @@
 // Dados do negócio num lugar só. Nada inventado: o que não foi informado fica vazio e a seção some.
+import spec from "../content/site.json";
+
+// V39: os dados vêm do site.json que a Nexus monta (o modelo de IA só preenche esse arquivo).
 export const SITE = {
-  name: "Empresa",
-  tagline: "Frase curta que diz o que a empresa faz e para quem.",
-  city: "",
+  name: spec.brand.name,
+  tagline: spec.brand.tagline,
+  city: spec.brand.city ?? "",
   /** WhatsApp só com números e DDI (ex.: 5511999999999). Vazio = botão não aparece. */
-  whatsapp: "",
-  instagram: "",
+  whatsapp: spec.contact.whatsapp ?? "",
+  instagram: spec.contact.instagram ?? "",
   services: [] as { title: string; text: string }[],
 };
 

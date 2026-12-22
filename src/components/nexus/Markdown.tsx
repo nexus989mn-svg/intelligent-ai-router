@@ -1,6 +1,7 @@
 // Renderizador Markdown seguro para o Nexus IA.
 // GFM (tabelas, listas, checkboxes), LaTeX (KaTeX), code highlight (highlight.js)
 // e sanitização (rehype-sanitize) para prevenir XSS.
+import { memo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
@@ -29,7 +30,7 @@ const schema = {
   clobberPrefix: "md-",
 };
 
-export function Markdown({ children }: { children: string }) {
+function MarkdownView({ children }: { children: string }) {
   return (
     <div className="nx-md text-sm leading-relaxed break-words">
       <ReactMarkdown
@@ -128,3 +129,7 @@ function extractText(node: any): string {
   if (typeof node === "object" && node.props) return extractText(node.props.children);
   return "";
 }
+
+/** V39: só refaz a formatação quando o texto muda. Antes, cada letra digitada no chat reformatava TODAS as
+ *  mensagens (tabelas, fórmulas, código colorido) e a digitação travava em conversa longa. */
+export const Markdown = memo(MarkdownView, (a, b) => a.children === b.children);

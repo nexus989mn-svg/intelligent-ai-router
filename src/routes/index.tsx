@@ -64,6 +64,24 @@ function useLiveClock() {
   };
 }
 
+/** V39: o relógio é o único pedaço que muda a cada segundo; antes, a página inteira era redesenhada junto. */
+function LiveClock() {
+  const clock = useLiveClock();
+  return (
+    <div className="min-w-0">
+      <p className="nx-eyebrow">Agora</p>
+      <p className="mt-0.5 font-display text-3xl font-semibold tabular-nums">{clock.time}</p>
+      <p className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+        <Calendar className="size-[14px] text-primary" strokeWidth={1.75} />
+        {clock.date}
+        <span className="opacity-40">·</span>
+        <Globe className="size-[14px] text-primary" strokeWidth={1.75} />
+        <span className="truncate">{clock.tz}</span>
+      </p>
+    </div>
+  );
+}
+
 function Splash() {
   return (
     <div
@@ -87,7 +105,6 @@ function Home() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [bootDone, setBootDone] = useState(false);
-  const clock = useLiveClock();
 
   const navigate = useNavigate();
   useEffect(() => {
@@ -231,19 +248,7 @@ function Home() {
           <section className="nx-rise space-y-3" style={{ animationDelay: "120ms" }}>
             <div className="nx-glass nx-hud p-4">
               <div className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="nx-eyebrow">Agora</p>
-                  <p className="mt-0.5 font-display text-3xl font-semibold tabular-nums">
-                    {clock.time}
-                  </p>
-                  <p className="mt-1 flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
-                    <Calendar className="size-[14px] text-primary" strokeWidth={1.75} />
-                    {clock.date}
-                    <span className="opacity-40">·</span>
-                    <Globe className="size-[14px] text-primary" strokeWidth={1.75} />
-                    <span className="truncate">{clock.tz}</span>
-                  </p>
-                </div>
+                <LiveClock />
                 <div className="text-right">
                   <p className="nx-eyebrow">Última atividade</p>
                   <p className="mt-1 font-mono text-xs text-[var(--color-cyan)]">

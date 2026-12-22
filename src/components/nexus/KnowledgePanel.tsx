@@ -1,6 +1,6 @@
 // Biblioteca: o que a Nexus estudou (arquivos, projetos e skills) e o quanto ela já aprendeu com o uso.
 import { useRef, useState } from "react";
-import { Learned, References } from "./BuildPanel";
+import { LearnedComponents, Learned, References } from "./BuildPanel";
 import { MediaRefsPanel } from "./MediaRefsPanel";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -29,24 +29,16 @@ export function KnowledgePanel() {
     mutationFn: async (files: File[]) => {
       let chunks = 0;
       let skipped = 0;
-      let semantic = true;
-      let studiedFiles = 0;
       for (const f of files) {
         if (f.size > 10 * 1024 * 1024) throw new Error(`${f.name} passa de 10 MB`);
         const r: any = await add({ data: { name: f.name, mime: f.type, base64: await toB64(f) } });
         chunks += r.chunks;
         skipped += r.skipped;
-        studiedFiles += r.files ?? 0;
-        semantic = semantic && r.semantic !== false;
       }
-      return { chunks, skipped, semantic, files: studiedFiles };
+      return { chunks, skipped };
     },
     onSuccess: (r) => {
-      if (r.semantic === false) {
-        toast.warning(`Salvo na biblioteca: ${r.files} arquivo(s), ${r.chunks} trecho(s). A busca por significado está temporariamente indisponível; a Nexus usará busca por palavras até o Cloudflare voltar.`);
-      } else {
-        toast.success(`Estudado: ${r.files} arquivo(s), ${r.chunks} trecho(s)${r.skipped ? `. ${r.skipped} arquivo(s) com chave ou senha ficaram de fora.` : ""}`);
-      }
+      toast.success(`Estudado: ${r.chunks} trecho(s)${r.skipped ? `. ${r.skipped} arquivo(s) com chave ou senha ficaram de fora.` : ""}`);
       q.refetch();
     },
     onError: (e: any) => toast.error(e.message),
@@ -176,7 +168,12 @@ function StudiesSection() {
           </button>
         ))}
       </div>
-      {tab === "codigo" ? <References /> : tab === "licoes" ? <Learned /> : <MediaRefsPanel target={tab} />}
+      {tab === "codigo" ? (
+        <div className="space-y-4">
+          <References />
+          <LearnedComponents />
+        </div>
+      ) : tab === "licoes" ? <Learned /> : <MediaRefsPanel target={tab} />}
     </div>
   );
 }

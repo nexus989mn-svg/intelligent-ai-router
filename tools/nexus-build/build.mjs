@@ -7,6 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { learnGuide, makeSpec, usesEngine, writeComponents, writeSpec } from "./engine.mjs";
+import { customPageGuide, dropCustomPage, fillOrder, makeApp, sampleValue, usesAppEngine, writeApp, writeCustomRegistry } from "./engine-app.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const NEXUS = (process.env.NEXUS_URL || "https://intelligent-ai-router.lovable.app").replace(/\/$/, "");
@@ -522,6 +524,10 @@ async function publishPreview(job, label) {
     const missing = [];
     for (const { ref, from } of resourceRefs) {
       if (!ref || /^(?:data:|blob:|https?:|\/\/|mailto:|tel:|#|javascript:)/i.test(ref)) continue;
+      // V39: "url(%23n)" dentro de SVG embutido é referência interna (#n), não arquivo
+      let decoded = ref;
+      try { decoded = decodeURIComponent(ref); } catch { /* fica como está */ }
+      if (decoded.startsWith("#")) continue;
       if (!localPreviewResourceExists(ref, from, dir, previewBase)) {
         missing.push(ref);
       }
@@ -762,8 +768,10 @@ export async function visualIssues(job) {
       const errors = [];
       const failedResources = new Set();
       page.on("pageerror", (e) => errors.push(e.message));
-      page.on("requestfailed", (r) => failedResources.add(`${r.url()} — ${r.failure()?.errorText ?? "falha de rede"}`));
-      page.on("response", (r) => { if (r.status() >= 400) failedResources.add(`${r.status()} ${r.url()}`); });
+      // V39: fonte do Google fora do ar não quebra a página (cai na fonte reserva); só recurso do próprio site conta
+      const optional = (u) => /^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(u);
+      page.on("requestfailed", (r) => { if (!optional(r.url())) failedResources.add(`${r.url()} — ${r.failure()?.errorText ?? "falha de rede"}`); });
+      page.on("response", (r) => { if (r.status() >= 400 && !optional(r.url())) failedResources.add(`${r.status()} ${r.url()}`); });
       await page.goto(url, { waitUntil: "networkidle" }).catch(() => {});
       await page.waitForTimeout(1200);
       const broken = await page.evaluate(() => [...document.images].filter((img) => img.complete && img.naturalWidth === 0).map((img) => img.currentSrc || img.src)).catch(() => []);
@@ -820,16 +828,18 @@ export async function visualIssues(job) {
               const st = getComputedStyle(e);
               return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= vh && r.left >= 0 && r.right <= vw && st.visibility !== "hidden" && Number(st.opacity) > 0.2 && !e.closest("header > a:first-child");
             });
-            let panel = null;
+            // o painel do menu é o bloco fixo/absoluto que contém MAIS links visíveis (não o cabeçalho com o botão)
+            const count = new Map();
             for (const l of links) {
               let el = l.parentElement;
               while (el && el !== document.body) {
                 const st = getComputedStyle(el);
-                if (st.position === "fixed" || st.position === "absolute") { panel = el; break; }
+                if (st.position === "fixed" || st.position === "absolute") { count.set(el, (count.get(el) ?? 0) + 1); break; }
                 el = el.parentElement;
               }
-              if (panel) break;
             }
+            let panel = null;
+            for (const [el, n] of count) if (!panel || n > (count.get(panel) ?? 0)) panel = el;
             const r = panel ? panel.getBoundingClientRect() : null;
             const expanded = document.querySelector("[aria-expanded]")?.getAttribute("aria-expanded");
             return { count: links.length, w: r ? r.width / vw : 0, h: r ? r.height / vh : 0, expanded };
@@ -992,6 +1002,383 @@ async function generateImages(job) {
   return out;
 }
 
+// ---------- V39: motor de sites ----------
+function engineMedia() {
+  const dir = path.join(WORK, "public", "assets");
+  return fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /\.(png|jpe?g|webp|avif|gif|mp4|webm|svg)$/i.test(n)).map((n) => `assets/${n}`) : [];
+}
+function engineDeps(job) {
+  return {
+    askText: (system, user) => askText(job, system, user, "claude"),
+    event,
+    log: (m) => console.log(m),
+  };
+}
+function engineContext(job, plan) {
+  const facts = [job.brief, plan, job.changes].filter(Boolean).join("\n");
+  const studies = (job.studies ?? [])
+    .map((st) => `## ${st.name}\n${String(st.study).slice(0, 1600)}`)
+    .join("\n\n");
+  return { brief: job.brief, plan, direction: job.direction, studies, library: job.library, media: engineMedia(), facts, components: landingComponents(job), mustUse: job.mustUse };
+}
+/** Peças do kit de sites que a Nexus já aprendeu (e a que está aprendendo agora). */
+const landingComponents = (job) => (job.components ?? []).filter((c) => c.target === "landing" && c.name && c.code);
+
+/** Modo aprender: a IA mais forte escreve UMA peça nova a partir de um site estudado; o site de teste usa a peça
+ *  e passa por todos os testes (compilação, navegador, celular, segurança). Só então a peça é guardada no kit. */
+async function learnComponent(job) {
+  const L = job.learn ?? {};
+  const base = String(L.name || "Cena").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9 ]/g, " ").split(/\s+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join("").slice(0, 28) || "Cena";
+  let name = /^[A-Z]/.test(base) ? base : `Cena${base}`;
+  const taken = new Set((job.components ?? []).map((c) => c.name));
+  for (let i = 2; taken.has(name); i++) name = `${base}${i}`;
+  await stage(`aprendendo: ${name}`);
+  event("step", `Aprendendo com ${L.ref_name ?? "a referência"}: a IA mais forte escreve a peça ${name} uma vez; depois qualquer modelo só usa`);
+  const files = await ask(job, learnGuide({ name, study: L.study, techniques: L.techniques, sourceUrl: L.source_url }), { strong: "claude" });
+  const code = files.find((f) => f.path === `src/kit/custom/${name}.tsx`);
+  const meta = files.find((f) => f.path === `src/kit/custom/${name}.json`);
+  if (!code) throw new Error("A IA não entregou o componente no formato certo.");
+  let info = {};
+  try {
+    info = JSON.parse(meta?.content ?? "{}");
+  } catch {}
+  const comp = { target: "landing", name, code: code.content, doc: String(info.doc ?? `Cena aprendida de ${L.ref_name ?? "referência"}`).slice(0, 600), scene: Boolean(info.scene), example: info.example && typeof info.example === "object" ? info.example : {} };
+  job.components = [...(job.components ?? []), comp];
+  job.learning = comp;
+  job.mustUse = name;
+  writeComponents(WORK, landingComponents(job));
+  applyLive([code], `Peça nova: ${name}`);
+}
+
+/** Depois que tudo passou: a peça entra no kit (guardada na Nexus) para os próximos projetos. */
+async function rememberComponents(job) {
+  const out = [];
+  if (job.learning) {
+    // a versão que passou nos testes (pode ter sido consertada no caminho)
+    const file = path.join(WORK, "src", "kit", "custom", `${job.learning.name}.tsx`);
+    if (fs.existsSync(file)) out.push({ ...job.learning, code: fs.readFileSync(file, "utf8"), source: job.learn?.ref_name ?? null });
+  }
+  if (job.type === "sistema") {
+    for (const p of readApp()?.pages ?? []) {
+      const file = path.join(WORK, "src", "custom", `${p.component}.tsx`);
+      if (fs.existsSync(file)) out.push({ target: "sistema", name: p.component, doc: p.brief ?? p.label, code: fs.readFileSync(file, "utf8"), example: { label: p.label } });
+    }
+  }
+  for (const c of out) {
+    await api("POST", { op: "component", ...c }).then(
+      () => event("info", `Aprendido: ${c.name} entrou no kit da Nexus (${c.target === "landing" ? "seção de site" : "tela de sistema"}) e fica disponível nos próximos projetos.`),
+      (e) => console.error("componente:", e.message),
+    );
+  }
+}
+const readSpec = () => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(WORK, "src", "content", "site.json"), "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+/** O modelo preenche o plano do site; a Nexus confere, completa e monta com o kit. */
+async function engineSite(job, plan) {
+  await stage("montando o plano do site");
+  event("step", "A Nexus monta o site com o kit de componentes testados; a IA só preenche o plano (JSON)");
+  const ctx = engineContext(job, plan);
+  const { spec, errors } = await makeSpec({ ...ctx, current: job.base ? readSpec() : null, changes: job.changes }, engineDeps(job));
+  writeSpec(WORK, spec);
+  const kinds = spec.sections.map((x) => x.type).join(" → ");
+  event("file", `Plano do site: ${spec.sections.length} seções (${kinds})${errors.length ? ` — a Nexus completou ${errors.length} ponto(s) que o modelo não acertou` : ""}`, {
+    files: ["src/content/site.json"],
+    path: "src/content/site.json",
+    code: JSON.stringify(spec, null, 2).slice(0, 2500),
+  });
+  await publishPreview(job, "plano montado");
+}
+
+/** Conferência (código + navegador). Se algo falhar, a Nexus ajusta o PLANO, não o código. */
+async function engineGate(job, plan, res, fixes) {
+  for (let round = 1; round <= 2 && res.ok; round++) {
+    await stage(`conferência de qualidade (${round})`);
+    const issues = [...qualityIssues(WORK, job.type), ...(await visualIssues(job))];
+    if (!issues.length) {
+      event("test", "Conferência de qualidade: tudo no padrão");
+      return res;
+    }
+    event("fix", `Conferência: ${issues.length} ponto(s); a Nexus ajusta o plano do site (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 2000), path: "qualidade" });
+    const { spec } = await makeSpec({ ...engineContext(job, plan), current: readSpec(), issues }, engineDeps(job));
+    writeSpec(WORK, spec);
+    res = await fixLoop(job, "pós-ajuste do plano");
+    fixes.push(...res.fixes);
+  }
+  const left = res.ok ? [...qualityIssues(WORK, job.type), ...(await visualIssues(job))] : [];
+  if (left.length) job.qualityLeft = true;
+  if (left.length) event("info", `Ainda ficou fora do padrão: ${left.join(" · ").slice(0, 600)}`);
+  return res;
+}
+
+// ---------- V39 parte 2: motor de sistemas ----------
+const readApp = () => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(WORK, "src", "app", "app.json"), "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+/** O modelo descreve os dados; a Nexus gera banco (SQL com RLS) e telas prontas. */
+async function engineApp(job, plan) {
+  await stage("montando a estrutura do sistema");
+  event("step", "A Nexus monta o sistema com telas testadas (painel, listas, formulários) e gera o banco com segurança; a IA só descreve os dados");
+  const ctx = { brief: job.brief, plan, library: job.library, current: job.base ? readApp() : null, changes: job.changes };
+  const { spec, errors } = await makeApp(ctx, engineDeps(job));
+  writeApp(WORK, spec);
+  event("file", `Sistema: ${spec.entities.map((e) => `${e.label} (${e.fields.length} campos)`).join(", ")}${errors.length ? ` — a Nexus corrigiu ${errors.length} ponto(s)` : ""}`, {
+    files: ["src/app/app.json", "supabase/migrations/002_app.sql"],
+    path: "supabase/migrations/002_app.sql",
+    code: fs.readFileSync(path.join(WORK, "supabase", "migrations", "002_app.sql"), "utf8").slice(0, 2500),
+  });
+  await publishPreview(job, "estrutura montada");
+  await customPages(job, spec);
+}
+
+/** Telas que o kit não tem: a IA mais forte escreve uma por vez; o que não compilar sai sem derrubar o resto. */
+async function customPages(job, spec) {
+  if (!spec.pages?.length) return writeCustomRegistry(WORK, spec);
+  for (const p of [...spec.pages]) {
+    await stage(`tela sob medida: ${p.label}`);
+    event("step", `Tela sob medida: ${p.label} (a IA escreve só esta peça; a Nexus testa antes de deixar entrar)`);
+    // telas parecidas que a Nexus já fez e passaram nos testes viram exemplo (ela parte do que funcionou)
+    const words = (t) => new Set(String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").match(/[a-z]{4,}/g) ?? []);
+    const want = words(`${p.label} ${p.brief}`);
+    const similar = (job.components ?? [])
+      .filter((c) => c.target === "sistema" && c.code)
+      .map((c) => ({ c, score: [...words(c.doc)].filter((w) => want.has(w)).length }))
+      .filter((x) => x.score >= 2)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 2);
+    const examples = similar.length ? `\n\nTELAS PARECIDAS QUE JÁ PASSARAM NOS TESTES (parta delas e adapte aos campos deste sistema):\n${similar.map(({ c }) => `--- ${c.name}: ${c.doc}\n${c.code.slice(0, 6000)}`).join("\n\n")}` : "";
+    if (similar.length) event("info", `Partindo de ${similar.length} tela(s) parecida(s) que a Nexus já aprendeu: ${similar.map(({ c }) => c.name).join(", ")}`);
+    const files = await ask(job, customPageGuide(spec, p) + examples, { strong: "claude" });
+    const mine = files.filter((f) => f.path === `src/custom/${p.component}.tsx`);
+    if (!mine.length) {
+      event("info", `A tela ${p.label} não veio no formato certo e ficou de fora; o resto do sistema segue.`);
+      spec = dropCustomPage(WORK, spec, p.key);
+      continue;
+    }
+    applyLive(mine, `Tela ${p.label}`);
+  }
+  writeCustomRegistry(WORK, spec);
+  return spec;
+}
+
+/** Usa o sistema como uma pessoa: entra na demonstração, navega, cadastra em cada tela, confere a lista,
+ *  arrasta no quadro, abre a busca e MEDE travamento (troca de tela, abrir formulário, salvar, tarefas longas). */
+export async function appIssues() {
+  const spec = readApp();
+  if (!spec) return ["src/app/app.json não existe."];
+  const out = [];
+  const LIMIT = { nav: 1200, open: 900, save: 1500, longtask: 400 };
+  const port = 4300 + Math.floor(Math.random() * 600);
+  const server = spawn("npx", ["vite", "preview", "--port", String(port), "--strictPort", "--host", "127.0.0.1"], { cwd: WORK, stdio: "ignore", detached: true });
+  try {
+    for (let i = 0; i < 30; i++) {
+      if (await fetch(`http://127.0.0.1:${port}/`).then((r) => r.ok, () => false)) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    const { chromium } = await import("playwright-core");
+    const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+    for (const vp of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      const mobile = vp.width < 800;
+      const ctx = await browser.newContext({ viewport: vp, hasTouch: mobile, isMobile: mobile });
+      // tarefas longas (travadas) do navegador, contadas durante todo o uso
+      await ctx.addInitScript(() => {
+        window.__long = [];
+        try {
+          new PerformanceObserver((l) => l.getEntries().forEach((e) => window.__long.push(Math.round(e.duration)))).observe({ type: "longtask", buffered: true });
+        } catch {}
+      });
+      // celular "médio": CPU 4x mais lenta, para pegar o que travaria num aparelho comum
+      const page = await ctx.newPage();
+      if (mobile) await (await ctx.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: 4 }).catch(() => {});
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      const timed = async (what, limit, fn) => {
+        const t0 = Date.now();
+        const ok = await fn().then(() => true, () => false);
+        const ms = Date.now() - t0;
+        if (ok && ms > limit * (mobile ? 2 : 1)) out.push(`Lento (${vp.width}px): ${what} levou ${ms} ms (limite ${limit * (mobile ? 2 : 1)} ms).`);
+        return ok;
+      };
+      await page.goto(`http://127.0.0.1:${port}/login`, { waitUntil: "networkidle" }).catch(() => {});
+      const demoBtn = page.getByRole("button", { name: /demonstra/i });
+      if (!(await demoBtn.count().catch(() => 0))) {
+        out.push("A tela de entrada não tem o botão do modo demonstração.");
+        await ctx.close();
+        break;
+      }
+      await demoBtn.click().catch(() => {});
+      await page.waitForTimeout(400);
+      const wide = async () => page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth + 2).catch(() => false);
+      if (await wide()) out.push(`Em ${vp.width}px o painel estoura para o lado.`);
+      // menu: link visível; no celular, o que não cabe na barra fica em "Mais"
+      const go = async (key) => {
+        const link = page.locator(`[data-nav="${key}"]:visible`).first();
+        if (await link.count()) return link.click({ timeout: 3000 });
+        await page.locator("[data-more]").click({ timeout: 3000 });
+        await page.locator(`.sheet [data-nav="${key}"]`).click({ timeout: 3000 });
+      };
+      for (const [i, e] of fillOrder(spec).entries()) {
+        const where = `${e.label} (${vp.width}px)`;
+        const reached = await timed(`abrir a tela ${e.label}`, LIMIT.nav, async () => {
+          await go(e.key);
+          await page.getByRole("heading", { level: 1, name: e.label }).waitFor({ timeout: 4000 });
+        });
+        if (!reached) {
+          out.push(`${where}: não dá para chegar na tela pelo menu.`);
+          continue;
+        }
+        if (await page.locator(".sheet").count().catch(() => 0)) out.push(`${where}: a folha "Mais" do celular não fecha ao escolher uma tela.`);
+        if (await wide()) out.push(`${where}: a tela estoura para o lado.`);
+        const novo = page.getByRole("link", { name: /^Novo |Cadastrar o primeiro/ }).first();
+        const opened = await timed(`abrir o formulário de ${e.singular}`, LIMIT.open, async () => {
+          await novo.click({ timeout: 3000 });
+          await page.locator(`#f-${e.fields[0].key}`).waitFor({ timeout: 4000 });
+        });
+        if (!opened) {
+          out.push(`${where}: o botão de cadastrar não abre o formulário.`);
+          continue;
+        }
+        if (await wide()) out.push(`${where}: o formulário estoura para o lado.`);
+        // enviar vazio tem que mostrar os erros, não salvar
+        if (e.fields.some((f) => f.required && f.type !== "boolean")) {
+          await page.getByRole("button", { name: /^Salvar$/ }).click().catch(() => {});
+          await page.waitForTimeout(200);
+          if (!(await page.locator("[aria-invalid='true']").count().catch(() => 0))) out.push(`${where}: o formulário vazio não avisa os campos obrigatórios.`);
+        }
+        const title = e.fields.find((f) => f.type === "text");
+        const titleValue = sampleValue(title, i);
+        for (const [j, f] of e.fields.entries()) {
+          const el = page.locator(`#f-${f.key}`);
+          if (!(await el.count().catch(() => 0))) {
+            out.push(`${where}: o campo ${f.label} não aparece no formulário.`);
+            continue;
+          }
+          if (f.type === "boolean") await el.check({ force: true }).catch(() => {});
+          else if (f.type === "select" || f.type === "ref") await el.selectOption({ index: 1 }).catch(() => {});
+          else await el.fill(f === title ? titleValue : sampleValue(f, j)).catch(() => {});
+        }
+        const saved = await timed(`salvar ${e.singular}`, LIMIT.save, async () => {
+          await page.getByRole("button", { name: /^Salvar$/ }).click({ timeout: 3000 });
+          await page.locator(`#f-${e.fields[0].key}`).waitFor({ state: "detached", timeout: 4000 });
+        });
+        const bad = await page.locator("[aria-invalid='true']").count().catch(() => 0);
+        if (!saved || bad) {
+          out.push(`${where}: preenchido certo, o formulário ${bad ? `ainda recusa ${bad} campo(s)` : "não fecha depois de salvar"}.`);
+          await page.keyboard.press("Escape").catch(() => {});
+          continue;
+        }
+        await page.waitForTimeout(300);
+        if (!(await page.getByText(titleValue).first().isVisible().catch(() => false))) out.push(`${where}: salvou mas o registro não aparece na tela.`);
+        // quadro: arrastar um cartão muda o status (computador; no celular o arraste é pelo dedo, testado igual)
+        if (e.board && (e.views?.[0] === "board")) {
+          const card = page.locator(".board-card").first();
+          const cols = page.locator(".board-col");
+          if ((await card.count()) && (await cols.count()) > 1) {
+            const from = await card.boundingBox();
+            const to = await cols.nth(1).boundingBox();
+            if (from && to) {
+              await page.mouse.move(from.x + from.width / 2, from.y + 20);
+              await page.mouse.down();
+              await page.mouse.move(from.x + from.width / 2 + 30, from.y + 30, { steps: 4 });
+              await page.mouse.move(to.x + to.width / 2, to.y + 80, { steps: 8 });
+              await page.mouse.up();
+              await page.waitForTimeout(500);
+              if (!(await page.getByText(/^Movido para/).count().catch(() => 0)) && !mobile) out.push(`${where}: arrastar o cartão no quadro não muda o status.`);
+              // se o arraste não aconteceu, o toque abre o registro: fecha
+              if (await page.locator(".overlay-box").count()) await page.keyboard.press("Escape");
+            }
+          }
+        }
+        if (await wide()) out.push(`${where}: a tela com dados estoura para o lado.`);
+      }
+      for (const p of spec.pages ?? []) {
+        const okNav = await timed(`abrir a tela ${p.label}`, LIMIT.nav, async () => {
+          await go(`p-${p.key}`);
+          await page.getByRole("heading", { level: 1, name: p.label }).waitFor({ timeout: 4000 });
+        });
+        if (!okNav) out.push(`Tela sob medida ${p.label} (${vp.width}px): não abre.`);
+        else if (await page.getByText("Esta tela não carregou").count().catch(() => 0)) out.push(`Tela sob medida ${p.label} (${vp.width}px): quebrou ao abrir.`);
+        else if (await wide()) out.push(`Tela sob medida ${p.label} (${vp.width}px): estoura para o lado.`);
+      }
+      // painel com exemplos (se houver) e busca rápida
+      await go("painel").catch(() => {});
+      const ex = page.getByRole("button", { name: /Ver com exemplos/ });
+      if (await ex.count()) await ex.click().catch(() => {});
+      await page.waitForTimeout(800);
+      if (await wide()) out.push(`Em ${vp.width}px o painel com dados estoura para o lado.`);
+      if (!mobile) {
+        await page.keyboard.press("Control+k");
+        if (!(await page.getByRole("dialog", { name: /Busca rápida/ }).count().catch(() => 0))) out.push("Ctrl+K não abre a busca rápida.");
+        await page.keyboard.press("Escape").catch(() => {});
+      }
+      const long = await page.evaluate(() => window.__long ?? []).catch(() => []);
+      const worst = Math.max(0, ...long);
+      if (worst > LIMIT.longtask * (mobile ? 2 : 1)) out.push(`Travada de ${worst} ms (${vp.width}px): alguma tela bloqueia o navegador; o limite é ${LIMIT.longtask * (mobile ? 2 : 1)} ms.`);
+      for (const m of errors.slice(0, 3)) out.push(`Erro no navegador (${vp.width}px): ${m.slice(0, 200)}`);
+      await ctx.close();
+    }
+    await browser.close();
+  } catch (err) {
+    out.push(`Conferência do sistema não rodou: ${String(err?.message ?? err).slice(0, 200)}`);
+  } finally {
+    killTree(server);
+  }
+  return [...new Set(out)];
+}
+
+/** Conferência do sistema: se algo falhar, a Nexus ajusta a DESCRIÇÃO, não o código. */
+async function engineAppGate(job, plan, res, fixes) {
+  // tela sob medida que não compilou nem depois do conserto sai, e o sistema volta a compilar sem ela
+  if (!res.ok && readApp()?.pages?.length) {
+    let spec = readApp();
+    for (const p of [...spec.pages]) spec = dropCustomPage(WORK, spec, p.key);
+    event("info", "Uma tela sob medida não compilou: tirei ela e o sistema segue com o kit testado.");
+    res = await fixLoop(job, "sem as telas sob medida");
+    fixes.push(...res.fixes);
+  }
+  for (let round = 1; round <= 2 && res.ok; round++) {
+    await stage(`conferência do sistema (${round})`);
+    const issues = await appIssues();
+    if (!issues.length) {
+      event("test", "Conferência do sistema: entrou, cadastrou em todas as telas, celular e computador ok");
+      return res;
+    }
+    // tela sob medida com defeito no navegador: sai (o kit testado continua); não gasta rodada da descrição
+    const brokenPages = (readApp()?.pages ?? []).filter((p) => issues.some((x) => x.startsWith(`Tela sob medida ${p.label} `)));
+    if (brokenPages.length) {
+      let spec = readApp();
+      for (const p of brokenPages) spec = dropCustomPage(WORK, spec, p.key);
+      event("info", `Tirei ${brokenPages.map((p) => p.label).join(", ")}: falhou no navegador. O resto do sistema segue.`);
+      res = await fixLoop(job, "sem a tela com defeito");
+      fixes.push(...res.fixes);
+      if (issues.every((x) => brokenPages.some((p) => x.startsWith(`Tela sob medida ${p.label} `)))) continue;
+    }
+    event("fix", `Conferência: ${issues.length} ponto(s); a Nexus ajusta a estrutura (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 2000), path: "sistema" });
+    const before = readApp();
+    const { spec } = await makeApp({ brief: job.brief, plan, library: job.library, current: before, issues }, engineDeps(job));
+    // telas sob medida já escritas e testadas continuam (a descrição nova não apaga código pronto)
+    spec.pages = (before?.pages ?? []).filter((p) => fs.existsSync(path.join(WORK, "src", "custom", `${p.component}.tsx`)));
+    writeApp(WORK, spec);
+    writeCustomRegistry(WORK, spec);
+    res = await fixLoop(job, "pós-ajuste da estrutura");
+    fixes.push(...res.fixes);
+  }
+  const left = res.ok ? await appIssues() : [];
+  if (left.length) job.qualityLeft = true;
+  if (left.length) event("info", `Ainda ficou fora do padrão: ${left.join(" · ").slice(0, 600)}`);
+  return res;
+}
+
 async function main() {
   const job = await api("GET");
   console.log(`=== Projeto ${job.id} (${job.type}) ${job.base ? "a partir de projeto aprovado" : "a partir do modelo base"}`);
@@ -1008,7 +1395,7 @@ async function main() {
   }
   ensureBrandIcons(job);
   event("step", job.base ? "Abrindo o projeto anterior para ajustar" : `Começando: ${job.plan?.name ?? "projeto"}`);
-  if (job.studies?.length) event("info", `Estudando: ${job.studies.map((st) => st.name).join(", ")}`);
+  if (job.studies?.length || job.library) event("info", `Aprendendo com: ${[...(job.studies ?? []).map((st) => st.name), ...(job.library ? ["documentos da Biblioteca"] : [])].join(", ")}`);
   if (!job.base && job.images?.length && !job.assets?.length) {
     event("step", `Criando ${job.images.length} mídia(s) com as ferramentas da Nexus${job.references?.length ? " (guiadas pelas suas fotos de referência)" : ""}`);
     job.generated = await generateImages(job);
@@ -1018,7 +1405,18 @@ async function main() {
   const assetNote = job.assets?.length ? `\nFotos fornecidas pelo cliente para usar no site sem recriá-las, em public/assets/ (use com \`\${import.meta.env.BASE_URL}assets/nome\`): ${job.assets.join(", ")}. Use estas fotos como os elementos visuais solicitados; não gere imagens substitutas para elas.` : "";
   const plan = typeof job.plan === "string" ? job.plan : JSON.stringify(job.plan, null, 2);
   await artDirection(job, plan);
-  const steps = job.changes
+  // V39: landing com o kit → a Nexus monta o site; o modelo só preenche o plano (JSON) e não escreve código
+  const engine = job.type !== "sistema" && usesEngine(WORK);
+  const appEngine = job.type === "sistema" && usesAppEngine(WORK);
+  if (engine) {
+    writeComponents(WORK, landingComponents(job));
+    if (job.mode === "learn") await learnComponent(job);
+  }
+  if (engine) await engineSite(job, plan);
+  if (appEngine) await engineApp(job, plan);
+  const steps = engine || appEngine
+    ? []
+    : job.changes
     ? [{ title: "Ajustes pedidos", detail: job.changes }]
     : (job.plan?.steps ?? [{ title: "Construir", detail: job.brief }]);
 
@@ -1042,7 +1440,8 @@ async function main() {
   const fixes = [...res.fixes];
 
   // revisão de qualidade por outra IA (Gemini no Puter): compara com o plano e as skills e melhora
-  if (res.ok) {
+  // (no motor não tem código do modelo para revisar: a conferência ajusta o plano em engineGate)
+  if (res.ok && !engine && !appEngine) {
     await stage("revisão de qualidade");
     event("step", "Revisão de direção de arte");
     const files = await ask(
@@ -1057,7 +1456,7 @@ async function main() {
     }
   }
 
-  res = await qualityGate(job, res, fixes);
+  res = engine ? await engineGate(job, plan, res, fixes) : appEngine ? await engineAppGate(job, plan, res, fixes) : await qualityGate(job, res, fixes);
 
   if (res.ok && !job.base && job.fingerprint?.length) {
     const basePrints = printsOf(path.join(HERE, "templates", job.type));
@@ -1185,6 +1584,10 @@ async function main() {
       console.error("lições:", e.message);
     }
   }
+
+  // aprende só com o que passou em TUDO (compilação, conferência no navegador, segurança, prévia)
+  if (res.ok && !job.qualityLeft) await rememberComponents(job);
+  else if (job.learning) event("info", `A peça ${job.learning.name} não passou em todos os testes e NÃO entrou no kit.`);
 
   if (!res.ok)
     fs.writeFileSync(

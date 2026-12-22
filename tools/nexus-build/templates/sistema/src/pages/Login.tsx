@@ -2,9 +2,13 @@ import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
 import { supabase } from "../lib/supabase";
 import { useAuth } from "../auth/AuthProvider";
+import { spec } from "../app/spec";
+import { Icon } from "../ui/Icon";
+import { useTheme } from "../ui/theme";
 
 export default function Login() {
-  const { session } = useAuth();
+  useTheme();
+  const { session, enterDemo } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -23,26 +27,40 @@ export default function Login() {
 
   return (
     <main className="auth">
-      <form className="card auth-card" onSubmit={submit}>
+      <aside className="auth-art" aria-hidden="true">
+        <div className="auth-orb a" />
+        <div className="auth-orb b" />
+        <div className="auth-art-inner">
+          <span className="brand-mark big">{spec.app.name.slice(0, 1)}</span>
+          <h2>{spec.app.name}</h2>
+          <p>{spec.app.tagline}</p>
+          <ul>
+            {spec.entities.slice(0, 4).map((e) => (
+              <li key={e.key}><Icon name={e.icon} size={18} />{e.label}</li>
+            ))}
+          </ul>
+        </div>
+      </aside>
+      <form className="auth-form" onSubmit={submit}>
+        <div className="brand auth-brand"><span className="brand-mark">{spec.app.name.slice(0, 1)}</span><span className="brand-name">{spec.app.name}</span></div>
         <h1>Entrar</h1>
-        {!supabase && <p className="warn">Falta configurar o Supabase no arquivo .env.</p>}
-        <label>
-          E-mail
+        <p className="muted">Acesse com seu e-mail e senha.</p>
+        {!supabase && (
+          <div className="demo-box">
+            <p className="muted small">O banco ainda não está ligado (.env). Você pode ver e testar tudo em demonstração.</p>
+            <button type="button" className="btn btn-ghost" onClick={enterDemo}><Icon name="sparkle" size={18} />Entrar no modo demonstração</button>
+          </div>
+        )}
+        <label className="field">
+          <span className="field-label">E-mail</span>
           <input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
-        <label>
-          Senha
-          <input
-            type="password"
-            autoComplete="current-password"
-            required
-            minLength={8}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
+        <label className="field">
+          <span className="field-label">Senha</span>
+          <input type="password" autoComplete="current-password" required minLength={8} value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
         {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn" disabled={busy}>{busy ? "Entrando…" : "Entrar"}</button>
+        <button className="btn btn-block" disabled={busy}>{busy ? "Entrando…" : "Entrar"}</button>
       </form>
     </main>
   );

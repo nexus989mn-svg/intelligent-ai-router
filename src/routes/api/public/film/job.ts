@@ -95,7 +95,7 @@ export const Route = createFileRoute("/api/public/film/job")({
           .eq("id", r.job.id);
         if (r.job.kind === "voice_prep") return json({ id: r.job.id, mode: "prep" });
         if (r.job.kind === "build") {
-          const { lessonsFor, buildSkills, allStudies } = await import("@/lib/nexus/build.server");
+          const { lessonsFor, buildSkills, allStudies, kitComponents } = await import("@/lib/nexus/build.server");
           // chave da prévia (o endereço da prévia não dá para adivinhar)
           const previewKey: string =
             r.job.meta?.preview_key ?? [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -113,11 +113,37 @@ export const Route = createFileRoute("/api/public/film/job")({
             skills: await buildSkills(r.db, "build", type),
             // V38: skills por etapa (correção de erro e revisão), usadas pelo runner só nessas horas
             skills_fix: await buildSkills(r.db, "fix", type),
+            // V39: o que a Biblioteca tem sobre este pedido (documentos que você subiu + exemplos aprovados)
+            library: await (async () => {
+              try {
+                const { recall } = await import("@/lib/nexus/study.server");
+                const q = `${r.job.meta?.brief ?? r.job.prompt ?? ""}\n${r.job.meta?.changes ?? ""}`;
+                return (await recall(r.db, q.slice(0, 2000))).text.slice(0, 6000);
+              } catch {
+                return "";
+              }
+            })(),
             skills_review: await buildSkills(r.db, "review", type),
             studies: all.filter((st) => ids.includes(st.id)).map((st) => ({ name: st.name, study: st.study.slice(0, 5000), techniques: (st.techniques ?? "").slice(0, 7000) })),
             fingerprint: [...fp],
             id: r.job.id,
-            mode: "build",
+            // V39: peças aprendidas do kit e, no modo aprender, a referência que vira peça nova
+            components: await kitComponents(r.db, r.job.meta?.type).catch(() => []),
+            learn:
+              r.job.meta?.mode === "learn"
+                ? await (async () => {
+                    const ref = all.find((st) => st.id === r.job.meta?.ref_id);
+                    const { data: row } = await r.db.from("mq_jobs").select("prompt, meta").eq("id", r.job.meta?.ref_id).maybeSingle();
+                    return {
+                      name: row?.prompt ?? ref?.name ?? "Referência",
+                      ref_name: row?.prompt ?? ref?.name ?? null,
+                      study: String(row?.meta?.study ?? ref?.study ?? "").slice(0, 6000),
+                      techniques: String(row?.meta?.techniques ?? ref?.techniques ?? "").slice(0, 8000),
+                      source_url: typeof row?.meta?.source_url === "string" ? row.meta.source_url : null,
+                    };
+                  })()
+                : null,
+            mode: r.job.meta?.mode === "learn" ? "learn" : "build",
             type: r.job.meta?.type,
             brief: r.job.meta?.brief ?? r.job.prompt,
             plan: r.job.meta?.plan ?? null,
@@ -279,6 +305,15 @@ export const Route = createFileRoute("/api/public/film/job")({
           let bin = "";
           for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
           return json({ ok: true, kind, file: `${name}.${ext}`, mime, base64: btoa(bin), model: `${res.provider ?? ""} · ${res.model ?? ""}` });
+        }
+        // V39: peça que passou em todos os testes do projeto entra no kit da Nexus
+        if (r.job.kind === "build" && b.op === "component") {
+          const { saveKitComponent } = await import("@/lib/nexus/build.server");
+          try {
+            return json({ ok: true, id: await saveKitComponent(r.db, r.job.id, b) });
+          } catch (e: any) {
+            return json({ error: String(e?.message ?? e).slice(0, 200) }, 400);
+          }
         }
         if (r.job.kind === "build" && (b.op === "lessons" || b.op === "audit")) {
           const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();

@@ -1,58 +1,42 @@
-import { Reveal } from "./components/Reveal";
-import { WhatsAppIcon } from "./components/BrandIcons";
-import { SITE, whatsappLink } from "./lib/site";
+// O site é montado pela Nexus a partir de src/content/site.json (o modelo de IA só preenche esse arquivo).
+// Os componentes ficam em src/kit e já vêm testados: cenas de rolagem, menu, WhatsApp, responsivo.
+import { useLayoutEffect } from "react";
+import data from "./content/site.json";
+import { Footer, WhatsAppFloat } from "./kit/Footer";
+import { Header } from "./kit/Header";
+import { RenderSection } from "./kit/Sections";
+import type { SiteSpec } from "./kit/types";
+import "./kit/kit.css";
+
+const spec = data as unknown as SiteSpec;
+
+function applyTheme(t: SiteSpec["theme"]) {
+  const r = document.documentElement.style;
+  r.setProperty("--bg", t.bg);
+  r.setProperty("--surface", t.surface);
+  r.setProperty("--text", t.text);
+  r.setProperty("--muted", t.muted);
+  r.setProperty("--accent", t.accent);
+  r.setProperty("--accent-text", t.accentText);
+  r.setProperty("--radius", `${t.radius}px`);
+  r.setProperty("--font-display", `"${t.fontDisplay}", Georgia, serif`);
+  r.setProperty("--font-body", `"${t.fontBody}", system-ui, -apple-system, "Segoe UI", sans-serif`);
+  r.setProperty("color-scheme", t.mode);
+}
 
 export default function App() {
-  const wa = whatsappLink(`Olá! Vim pelo site da ${SITE.name} e quero um orçamento.`);
+  useLayoutEffect(() => applyTheme(spec.theme), []);
   return (
-    <>
-      <header className="nav">
-        <a href="#inicio" className="brand">{SITE.name}</a>
-        {/* menu: um link para cada seção; no celular vira botão que abre a lista */}
-        <nav aria-label="Seções">
-          <a href="#inicio">Início</a>
-          {SITE.services.length > 0 && <a href="#servicos">Serviços</a>}
-        </nav>
-        {wa && (
-          <a className="btn btn-small" href={wa} target="_blank" rel="noopener noreferrer">
-            <WhatsAppIcon size={18} /> Falar no WhatsApp
-          </a>
-        )}
-      </header>
+    <div id="top" className={`kit${spec.theme.grain ? " kit--grain" : ""}`}>
+      <a className="kit-skip" href={`#${spec.sections[1]?.id ?? "top"}`}>Pular para o conteúdo</a>
+      <Header spec={spec} />
       <main>
-        <section id="inicio" className="hero">
-          <Reveal>
-            <h1>{SITE.name}</h1>
-            <p className="lead">{SITE.tagline}</p>
-            {wa && (
-              <a className="btn" href={wa} target="_blank" rel="noopener noreferrer">
-                <WhatsAppIcon size={20} /> Pedir orçamento
-              </a>
-            )}
-          </Reveal>
-        </section>
-        {SITE.services.length > 0 && (
-          <section id="servicos" className="section">
-            <h2>Serviços</h2>
-            <div className="grid">
-              {SITE.services.map((s, i) => (
-                <Reveal key={s.title} delay={i * 80}>
-                  <article className="card">
-                    <h3>{s.title}</h3>
-                    <p>{s.text}</p>
-                  </article>
-                </Reveal>
-              ))}
-            </div>
-          </section>
-        )}
+        {spec.sections.map((s) => (
+          <RenderSection key={s.id} s={s} spec={spec} />
+        ))}
       </main>
-      <footer className="footer">
-        <p>
-          © {new Date().getFullYear()} {SITE.name}
-          {SITE.city ? ` · ${SITE.city}` : ""}
-        </p>
-      </footer>
-    </>
+      <Footer spec={spec} />
+      <WhatsAppFloat spec={spec} />
+    </div>
   );
 }

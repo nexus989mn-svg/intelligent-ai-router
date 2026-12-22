@@ -33,6 +33,9 @@ import {
   buildRefList,
   buildRefUpdate,
   buildStart,
+  buildLearnStart,
+  buildComponentList,
+  buildComponentUpdate,
 } from "@/lib/nexus/build.functions";
 import { fingerprint, pickStudyFiles } from "@/lib/nexus/build-ref";
 import { base64ToBytes, unzipToFiles } from "@/lib/nexus/project-zip";
@@ -478,6 +481,16 @@ export function References() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["build-refs"] }),
     onError: (e: any) => toast.error(e?.message ?? "Falhou"),
   });
+  // V39: a referência vira peça do kit (a IA forte escreve uma vez; o site de teste passa em tudo; aí entra)
+  const learnFn = useServerFn(buildLearnStart);
+  const learn = useMutation({
+    mutationFn: (refId: string) => learnFn({ data: { refId } }),
+    onSuccess: () => {
+      toast.success("A Nexus começou a aprender. Acompanhe em Criar projeto; se passar em todos os testes, a peça entra no kit.");
+      qc.invalidateQueries({ queryKey: ["builds"] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
   const refs = list.data?.refs ?? [];
   return (
     <Panel title="Referências (a Nexus estuda a técnica, não copia)" icon={BookOpen}>
@@ -535,6 +548,16 @@ export function References() {
                   <button onClick={() => setOpen(open === r.id ? null : r.id)} className="text-primary">
                     {open === r.id ? "Esconder estudo" : "Ver estudo"}
                   </button>
+                  {r.source === "referencia" && r.type === "landing" && (
+                    <button
+                      onClick={() => learn.mutate(r.id)}
+                      disabled={learn.isPending}
+                      className="inline-flex items-center gap-1 font-semibold text-primary disabled:opacity-50"
+                      title="A Nexus transforma a técnica desta referência numa peça testada do kit"
+                    >
+                      {learn.isPending && learn.variables === r.id ? <Loader2 className="size-3 animate-spin" /> : <Sparkles className="size-3" />} Virar componente
+                    </button>
+                  )}
                   {r.source === "referencia" && (
                     <>
                       <button onClick={() => upd.mutate({ id: r.id, active: !r.active })} className="text-muted-foreground">
@@ -550,6 +573,57 @@ export function References() {
               {open === r.id && (
                 <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-black/40 p-2 text-[10.5px]">{r.study}</pre>
               )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
+  );
+}
+
+/** V39: o kit que cresce — peças que a Nexus aprendeu e que passaram em todos os testes. */
+export function LearnedComponents() {
+  const qc = useQueryClient();
+  const listFn = useServerFn(buildComponentList);
+  const updateFn = useServerFn(buildComponentUpdate);
+  const list = useQuery({ queryKey: ["kit-components"], queryFn: () => listFn(), staleTime: 60_000 });
+  const upd = useMutation({
+    mutationFn: (v: { id: string; active?: boolean; remove?: boolean }) => updateFn({ data: v }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["kit-components"] }),
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
+  const items = list.data?.components ?? [];
+  return (
+    <Panel title="Kit aprendido (peças testadas que a Nexus reutiliza)" icon={GraduationCap}>
+      <p className="text-[11px] text-muted-foreground">
+        Cada peça foi escrita uma vez pela IA mais forte e passou em todos os testes (compilação, navegador, celular e segurança). Seções
+        de site entram no catálogo e qualquer modelo usa só preenchendo o conteúdo; telas de sistema viram exemplo para as próximas parecidas.
+      </p>
+      {list.isLoading ? (
+        <p className="mt-2 text-xs text-muted-foreground">Carregando…</p>
+      ) : !items.length ? (
+        <p className="mt-2 text-xs text-muted-foreground">Ainda nada. Use "Virar componente" numa referência de site, ou crie um sistema com tela sob medida.</p>
+      ) : (
+        <ul className="mt-3 space-y-1.5">
+          {items.map((c) => (
+            <li key={c.id} className="rounded-lg border border-white/[0.07] p-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <b>{c.name}</b>
+                <span className="text-[10px] text-muted-foreground">
+                  {c.target === "landing" ? (c.scene ? "cena de site" : "seção de site") : "tela de sistema"}
+                  {c.source ? ` · de ${c.source}` : ""} · versão {c.uses}
+                  {!c.active ? " · desligada" : ""}
+                </span>
+                <div className="ml-auto flex gap-2">
+                  <button onClick={() => upd.mutate({ id: c.id, active: !c.active })} className="text-muted-foreground">
+                    {c.active ? "Desligar" : "Ligar"}
+                  </button>
+                  <button onClick={() => upd.mutate({ id: c.id, remove: true })} aria-label={`Apagar ${c.name}`} className="text-destructive">
+                    <Trash2 className="size-3.5" />
+                  </button>
+                </div>
+              </div>
+              {c.doc && <p className="mt-1 text-[11px] text-muted-foreground">{c.doc}</p>}
             </li>
           ))}
         </ul>

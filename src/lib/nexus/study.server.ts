@@ -58,6 +58,21 @@ export async function fileToText(name: string, bytes: Uint8Array, mime: string):
   }
 }
 
+/** Dá o vetor de significado a até 25 trechos da biblioteca que ainda não têm (roda junto com as buscas). */
+export async function embedMissing(admin: any, limit = 25) {
+  const { data } = await admin.from("nexus_knowledge").select("id, title, content").is("embedding", null).limit(limit);
+  const rows = (data ?? []) as { id: string; title: string; content: string }[];
+  if (!rows.length) return 0;
+  const vecs = await embed(rows.map((r) => `${r.title}\n${r.content}`));
+  if (!vecs) return 0;
+  let n = 0;
+  for (const [i, r] of rows.entries()) {
+    const { error } = await admin.from("nexus_knowledge").update({ embedding: toVec(vecs[i]!) }).eq("id", r.id);
+    if (!error) n++;
+  }
+  return n;
+}
+
 /** O que a Nexus lembra para este pedido: trechos da biblioteca + exemplos aprovados. */
 export async function recall(admin: any, query: string, opts: { library?: boolean } = {}) {
   const q = query.trim().slice(0, 2000);
@@ -65,7 +80,8 @@ export async function recall(admin: any, query: string, opts: { library?: boolea
   const e = await embed([q]);
   if (!e) {
     if (opts.library === false) return { text: "", emb: null, used: 0 };
-    const terms = [...new Set(q.toLocaleLowerCase("pt-BR").match(/[\\p{L}\\p{N}_-]{3,}/gu) ?? [])].slice(0, 6);
+    // V39: antes era "\\p{L}" (barra dupla) e a busca por palavras nunca achava nada
+    const terms = [...new Set(q.toLocaleLowerCase("pt-BR").match(/[\p{L}\p{N}_-]{3,}/gu) ?? [])].slice(0, 6);
     if (!terms.length) return { text: "", emb: null, used: 0 };
     const filters = terms.map((t) => {
       const safe = t.replace(/[%,()]/g, "");
@@ -79,6 +95,8 @@ export async function recall(admin: any, query: string, opts: { library?: boolea
     return { text, emb: null, used: scored.length };
   }
   const vec = toVec(e[0]!);
+  // V39: trechos guardados sem vetor (skills, estudos) nunca eram achados pela busca por significado: completa aos poucos
+  await embedMissing(admin).catch(() => undefined);
   const [k, x] = await Promise.all([
     opts.library === false
       ? Promise.resolve({ data: [] })

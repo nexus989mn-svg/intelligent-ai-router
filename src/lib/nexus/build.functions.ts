@@ -421,3 +421,79 @@ export const buildRefUpdate = createServerFn({ method: "POST" })
     else await admin.from("mq_jobs").update({ meta: { ...j.meta, active: data.active !== false } }).eq("id", data.id);
     return { ok: true };
   });
+
+// ---------- V39: kit que cresce (peças aprendidas e testadas) ----------
+/** Biblioteca → "Virar componente": a Nexus estuda a referência, a IA mais forte escreve UMA peça do kit,
+ *  um site de teste usa a peça e passa por todos os testes. Só o que passar entra no kit. */
+export const buildLearnStart = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ refId: z.string().uuid() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    if (!process.env.GITHUB_FILM_TOKEN) throw new Error("Falta o GITHUB_FILM_TOKEN para usar a máquina do GitHub.");
+    const admin = await db();
+    const { data: ref } = await admin.from("mq_jobs").select("id, kind, prompt, meta").eq("id", data.refId).single();
+    if (ref?.kind !== "build_ref" || !ref.meta?.study) throw new Error("Referência não encontrada (estude o site antes).");
+    const { ensurePuterToken } = await import("./puter-team.server");
+    const puterOk = Boolean(await ensurePuterToken(admin));
+    const { createGhJob } = await import("./gh-jobs.server");
+    const name = String(ref.prompt).slice(0, 60);
+    const job = await createGhJob(admin, {
+      kind: "build",
+      prompt: `Aprender: ${name}`,
+      model: "nexus-auto",
+      source: "build",
+      workflow: "nexus-build.yml",
+      createdBy: (context as any).userId ?? null,
+      meta: {
+        type: "landing",
+        mode: "learn",
+        ref_id: ref.id,
+        // site de teste da peça: marca fictícia, sem contatos (nada inventado)
+        brief: `Site de teste da Nexus (marca fictícia "Estúdio Aurora", sem telefone nem endereço) para mostrar e testar a peça aprendida de ${name}. Visual cinematográfico no espírito da referência.`,
+        plan: { name: `Aprender: ${name}` },
+        study_ids: [ref.id],
+        strong: true,
+        puter_ok: puterOk,
+      },
+    });
+    return { id: job.id };
+  });
+
+export const buildComponentList = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const { data } = await (await db())
+      .from("mq_jobs")
+      .select("id, prompt, meta, created_at, finished_at")
+      .eq("kind", "kit_component")
+      .order("finished_at", { ascending: false })
+      .limit(200);
+    return {
+      components: ((data ?? []) as any[]).map((j) => ({
+        id: j.id as string,
+        name: j.prompt as string,
+        target: (j.meta?.target ?? "landing") as "landing" | "sistema",
+        doc: String(j.meta?.doc ?? ""),
+        source: (j.meta?.source as string | null) ?? null,
+        scene: Boolean(j.meta?.scene),
+        uses: Number(j.meta?.version ?? 1),
+        active: j.meta?.active !== false,
+        updatedAt: (j.finished_at ?? j.created_at) as string,
+      })),
+    };
+  });
+
+export const buildComponentUpdate = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), active: z.boolean().optional(), remove: z.boolean().optional() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const { data: j } = await admin.from("mq_jobs").select("kind, meta").eq("id", data.id).single();
+    if (j?.kind !== "kit_component") throw new Error("Peça não encontrada.");
+    if (data.remove) await admin.from("mq_jobs").delete().eq("id", data.id);
+    else await admin.from("mq_jobs").update({ meta: { ...j.meta, active: data.active !== false } }).eq("id", data.id);
+    return { ok: true };
+  });

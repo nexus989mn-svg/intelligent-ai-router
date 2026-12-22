@@ -1,0 +1,19 @@
+{
+  "app": { "name": "Sistema", "tagline": "Gestão do dia a dia" },
+  "theme": { "accent": "#4f8cff" },
+  "entities": [
+    {
+      "key": "registros",
+      "label": "Registros",
+      "singular": "Registro",
+      "access": "team",
+      "fields": [
+        { "key": "titulo", "label": "Título", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "situacao", "label": "Situação", "type": "select", "options": ["Aberto", "Em andamento", "Concluído"], "required": true, "list": true },
+        { "key": "data", "label": "Data", "type": "date", "list": true },
+        { "key": "observacoes", "label": "Observações", "type": "longtext" }
+      ]
+    }
+  ],
+  "dashboard": { "cards": [{ "entity": "registros", "kind": "count", "label": "Registros" }], "recent": "registros" }
+}

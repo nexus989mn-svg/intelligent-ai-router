@@ -2,7 +2,7 @@
 // e fórmulas douradas orbitando. Canvas 2D leve: DPR limitado, pausa fora da tela/aba
 // oculta e quadro estático quando o sistema pede menos movimento.
 import { useEffect, useRef } from "react";
-import { animateDecoration } from "@/lib/nexus/decorative-animation";
+import { frameGate, weakDevice } from "./fx-gate";
 
 const DIGITS = "0123456789";
 const GLYPHS = "01∑∫λπΔ∞≈√∂φψΩ{}[]<>/=+*#";
@@ -66,14 +66,16 @@ export function NexusCosmos({
       dpr = 1;
     let rings: Ring[] = [];
     let drops: Drop[] = [];
-    let stopAnimation = () => {};
+    let raf = 0;
+    let visible = true;
+    let last = performance.now();
     let t = 0;
 
     const build = () => {
       const rect = canvas.getBoundingClientRect();
       w = Math.max(1, rect.width);
       h = Math.max(1, rect.height);
-      dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      dpr = Math.min(window.devicePixelRatio || 1, weakDevice() ? 1 : 1.25);
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -187,12 +189,21 @@ export function NexusCosmos({
       }
     };
 
+    const gate = frameGate();
+    const loop = (now: number) => {
+      if (visible && !document.hidden && gate(now)) {
+        draw(Math.min(0.06, (now - last) / 1000));
+        last = now;
+      } else if (now - last > 200) last = now - 50;
+      raf = requestAnimationFrame(loop);
+    };
+
     build();
     if (reduce) {
       t = 12;
       draw(0);
     } else {
-      stopAnimation = animateDecoration(canvas, draw);
+      raf = requestAnimationFrame(loop);
     }
 
     const ro = new ResizeObserver(() => {
@@ -200,9 +211,13 @@ export function NexusCosmos({
       if (reduce) draw(0);
     });
     ro.observe(canvas);
+    const io = new IntersectionObserver(([e]) => (visible = e.isIntersecting));
+    io.observe(canvas);
+
     return () => {
-      stopAnimation();
+      cancelAnimationFrame(raf);
       ro.disconnect();
+      io.disconnect();
     };
   }, [cx, cy, intensity]);
 

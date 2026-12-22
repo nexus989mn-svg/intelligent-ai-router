@@ -293,3 +293,64 @@ export async function studyFromBuild(admin: any, zipPath: string, name: string) 
   const w = await writeStudy(admin, name, files);
   return { ...w, fingerprint: fingerprint(files), techniques: extractTechniques(files) };
 }
+
+// ---------- V39: peças aprendidas (kit que cresce) ----------
+export type KitComponent = { target: "landing" | "sistema"; name: string; doc: string; code: string; example: unknown; scene: boolean };
+
+/** Peças ativas para um projeto: sites recebem as seções aprendidas; sistemas, as telas aprovadas (como exemplo). */
+export async function kitComponents(admin: any, type: string | undefined): Promise<KitComponent[]> {
+  const target = type === "sistema" ? "sistema" : "landing";
+  const { data } = await admin
+    .from("mq_jobs")
+    .select("prompt, meta")
+    .eq("kind", "kit_component")
+    .order("finished_at", { ascending: false })
+    .limit(60);
+  return ((data ?? []) as any[])
+    .filter((j) => j.meta?.active !== false && (j.meta?.target ?? "landing") === target && typeof j.meta?.code === "string")
+    .slice(0, target === "landing" ? 16 : 12)
+    .map((j) => ({
+      target,
+      name: String(j.prompt),
+      doc: String(j.meta.doc ?? "").slice(0, 600),
+      code: String(j.meta.code),
+      example: j.meta.example ?? {},
+      scene: Boolean(j.meta.scene),
+    }));
+}
+
+const COMP_NAME = /^[A-Z][A-Za-z0-9]{2,40}$/;
+/** Guarda (ou atualiza) uma peça que passou em TODOS os testes de um projeto. */
+export async function saveKitComponent(admin: any, jobId: string, c: any) {
+  const target = c?.target === "sistema" ? "sistema" : "landing";
+  const name = String(c?.name ?? "");
+  const code = String(c?.code ?? "");
+  if (!COMP_NAME.test(name)) throw new Error("nome inválido");
+  if (code.length < 80 || code.length > 60_000 || !/export default function/.test(code)) throw new Error("código inválido");
+  // o kit não aceita peça que mexe em coisa sensível: rede, armazenamento, eval
+  if (/\b(eval|new Function|document\.cookie|localStorage|sessionStorage|fetch\s*\(|XMLHttpRequest|WebSocket|import\s*\(\s*["']https?:)/.test(code)) throw new Error("código com recurso não permitido no kit");
+  let example: unknown = c?.example ?? {};
+  if (JSON.stringify(example).length > 8000) example = {};
+  const meta = {
+    target,
+    code,
+    doc: String(c?.doc ?? "").slice(0, 600),
+    example,
+    scene: Boolean(c?.scene),
+    source: c?.source ? String(c.source).slice(0, 120) : null,
+    from_job: jobId,
+    active: true,
+  };
+  const { data: prev } = await admin.from("mq_jobs").select("id, meta").eq("kind", "kit_component").eq("prompt", name).maybeSingle();
+  if (prev) {
+    await admin.from("mq_jobs").update({ meta: { ...meta, version: Number(prev.meta?.version ?? 1) + 1, active: prev.meta?.active !== false }, finished_at: new Date().toISOString() }).eq("id", prev.id);
+    return prev.id as string;
+  }
+  const { data: row, error } = await admin
+    .from("mq_jobs")
+    .insert({ kind: "kit_component", prompt: name, status: "succeeded", source: "build", model: "nexus-auto", finished_at: new Date().toISOString(), meta: { ...meta, version: 1 } })
+    .select("id")
+    .single();
+  if (error) throw new Error(error.message);
+  return row.id as string;
+}
