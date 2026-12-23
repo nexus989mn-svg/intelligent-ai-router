@@ -8,7 +8,7 @@ import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { CLIENT_LESSONS, ensureScenes, learnGuide, makeSpec, parseJson, parseReview, parseScenes, readSceneFiles, reviewerGuide, sceneDirectorGuide, sceneGuide, setSiteRules, usesEngine, writeComponents, writeSpec } from "./engine.mjs";
-import { REMIX_SYSTEM, collectContacts, collectImages, collectTexts, flattenRoot, leftovers, makeStaticProject, mirrorSite, replaceColors, replaceEverywhere } from "./remix.mjs";
+import { DESIGN_LOGIC, IDENTITY_SYSTEM, MODEL3D_SYSTEM, collectFonts, collectPalette, isVivid, REMIX_SYSTEM, collectContacts, collectImages, collectTexts, flattenRoot, leftovers, makeStaticProject, mirrorSite, replaceColors, replaceEverywhere } from "./remix.mjs";
 import { LOGO_PROMPT, optimizeAssets, parseLogoAnswer, parsePhotoCaptions, rewriteRefs, thumbnails } from "./media.mjs";
 import { makeBlueprint, pieceComponent, pieceGuide, similarLearned, usesFreeEngine, writeFreeBase } from "./engine-free.mjs";
 import { customPageGuide, dropCustomPage, fillOrder, makeApp, sampleValue, usesAppEngine, writeApp, writeCustomRegistry } from "./engine-app.mjs";
@@ -1181,7 +1181,7 @@ async function customScenes(job, plan) {
   const existing = projectScenes(job);
   const direction = fs.existsSync(path.join(WORK, "DIRECAO-DE-ARTE.md")) ? fs.readFileSync(path.join(WORK, "DIRECAO-DE-ARTE.md"), "utf8").slice(0, 2500) : "";
   const learned = learnedScenes(job);
-  const system = sceneDirectorGuide({ skills: skills.roteirista ?? "", lessons: teamLessons(job), techniques: job.technique_notes ?? "", learned });
+  const system = sceneDirectorGuide({ skills: skills.roteirista ?? "", lessons: teamLessons(job), techniques: `${DESIGN_LOGIC}\n\n${job.technique_notes ?? ""}`, learned });
   const context = [
     `Pedido do cliente:\n${job.brief}`,
     `Plano aprovado (o conceito aprovado aqui é obrigatório):\n${String(plan).slice(0, 5000)}`,
@@ -2255,8 +2255,9 @@ const refVariants = (job) => {
   return [...out].filter((x) => x.length >= 4);
 };
 const clientWhats = (job) => {
-  const m = /(?:\+?55)?\s*\(?(\d{2})\)?\s*9?\s*(\d{4,5})[-\s]?(\d{4})/.exec(`${job.brief}\n${job.changes ?? ""}`);
-  const d = m ? `${m[1]}${m[2]}${m[3]}` : "";
+  // V58.4: o 9 do celular fica no número ("11 93620-0449" → 5511936200449; antes saía 551136200449)
+  const m = /(?:\+?55)?\s*\(?(\d{2})\)?\s*(9?\s?\d{4})[-\s]?(\d{4})/.exec(`${job.brief}\n${job.changes ?? ""}`);
+  const d = m ? `${m[1]}${m[2].replace(/\s/g, "")}${m[3]}` : "";
   return d.length >= 10 ? `55${d}` : "";
 };
 
@@ -2320,6 +2321,88 @@ async function remixContent(job, plan) {
   if (!pairs.length || !Object.keys(textos).length) event("info", "A IA não devolveu os textos novos: o remix ficou só com nome e contatos trocados. Peça de novo quando houver IA com cota.");
 }
 
+/** V58.4 — Diretor de arte do remix: paleta e fontes do CLIENTE no lugar da identidade da referência. */
+async function remixIdentity(job, plan) {
+  setAgent("Diretor de arte");
+  await stage("criando a identidade visual do cliente");
+  const palette = collectPalette(WORK).slice(0, 30);
+  const fonts = collectFonts(WORK);
+  job.remixed.palette = palette;
+  const ctx = [
+    `CLIENTE NOVO:\n${job.brief}`,
+    `Plano:\n${String(plan).slice(0, 2000)}`,
+    job.changes ? `Pedido agora:\n${job.changes}` : "",
+    `CORES do site original (cor · vezes que aparece · luminosidade 0-1):\n${palette.map((c) => `${c.color} · ${c.n}x · ${c.light}${isVivid(c.color) ? " · VIVA (cor de marca)" : ""}`).join("\n")}`,
+    `FONTES do site original:\n${fonts.map((f) => `${f.family}: usada em ${f.uses.join(" | ").slice(0, 300)}`).join("\n") || "(nenhuma própria)"}`,
+  ].filter(Boolean).join("\n\n");
+  let out = null;
+  for (let i = 0; i < 2 && !out?.cores; i++) out = parseJson(await askText(job, IDENTITY_SYSTEM, ctx, "claude"));
+  if (!out?.cores) {
+    event("info", "Diretor de arte: a IA não devolveu a paleta; o site ficou com as cores da referência. Peça de novo quando houver IA com cota.");
+    return;
+  }
+  const nColor = replaceColors(WORK, out.cores);
+  // variações de cor do produto (seletor): troca os valores antigos de cor viva pelas novas, na ordem
+  let nFont = 0;
+  for (const f of fonts) {
+    const name = String(out.fontes?.[f.family] ?? "").trim();
+    if (!name || !/^[\w\s-]{2,40}$/.test(name)) continue;
+    try {
+      // sem navegador moderno no cabeçalho o Google devolve TTF (o mesmo formato do arquivo que já está no site)
+      const css = await (await fetch(`https://fonts.googleapis.com/css2?family=${encodeURIComponent(name).replace(/%20/g, "+")}:wght@400;600;700&display=swap`, { headers: { "User-Agent": "Mozilla/4.0" } })).text();
+      const url = /url\((https:[^)]+\.ttf)\)/.exec(css)?.[1];
+      if (!url) continue;
+      const bytes = Buffer.from(await (await fetch(url)).arrayBuffer());
+      if (bytes.length < 5000) continue;
+      fs.writeFileSync(f.file, bytes);
+      nFont++;
+    } catch {
+      /* fonte que não baixou: fica a original */
+    }
+  }
+  job.remixed.identity = out;
+  event("file", `Identidade: ${out.conceito ?? "paleta e fontes do cliente"} — ${nColor} troca(s) de cor, ${nFont} fonte(s) nova(s)`, {
+    path: "identidade.json",
+    code: JSON.stringify({ cores: out.cores, fontes: out.fontes, variacoes: out.variacoes }, null, 2).slice(0, 2500),
+  });
+}
+
+/** V58.4 — Modelador 3D: o objeto da referência (ex.: a caneta) vira o produto equivalente do cliente, mesmas peças e animações. */
+async function remixModel(job, plan) {
+  const files = listFiles(WORK).filter((f) => /\.m?js$/i.test(f) && !/three\.module|\.min\.|node_modules|dist/i.test(f));
+  const target = files
+    .map((f) => ({ f, t: fs.readFileSync(path.join(WORK, f), "utf8") }))
+    .filter(({ t }) => t.length < 40_000 && /\b\w*Geometry\s*\(/.test(t) && /(Group|group)\s*\(/.test(t))
+    .sort((a, b) => (b.t.match(/Geometry\s*\(/g) ?? []).length - (a.t.match(/Geometry\s*\(/g) ?? []).length)[0];
+  if (!target) return;
+  setAgent("Modelador 3D");
+  await stage("redesenhando o objeto 3D para o produto do cliente");
+  const groups = [...target.t.matchAll(/\b([A-Za-z_$][\w$]*)\s*=\s*group\s*\(/g)].map((m) => m[1]);
+  const ctx = [
+    `CLIENTE NOVO:\n${job.brief}`,
+    `Plano:\n${String(plan).slice(0, 1500)}`,
+    job.remixed.identity ? `Identidade nova: ${JSON.stringify(job.remixed.identity).slice(0, 1200)}` : "",
+    `Nome da marca: ${job.brandName || job.plan?.name || ""}`,
+    `Grupos/peças que precisam continuar existindo: ${groups.join(", ") || "(os mesmos do arquivo)"}`,
+    `=== FILE: ${target.f} ===\n${target.t}\n=== END ===`,
+  ].filter(Boolean).join("\n\n");
+  const got = await ask(job, `${MODEL3D_SYSTEM}\n\n${ctx}`, { strong: "claude", puter: true });
+  const file = got.find((x) => x.path.replace(/^\.?\//, "") === target.f) ?? (got.length === 1 ? got[0] : null);
+  const code = file?.content ?? "";
+  const missing = groups.filter((g) => !new RegExp(`\\b${g}\\b`).test(code));
+  const tmp = path.join(path.dirname(WORK), "modelo-check.mjs");
+  fs.writeFileSync(tmp, code);
+  const syntax = code ? await new Promise((ok) => execFile("node", ["--check", tmp], (err) => ok(!err))) : false;
+  fs.rmSync(tmp, { force: true });
+  if (!code || missing.length || !syntax || code.length < target.t.length * 0.5) {
+    event("info", `Modelador 3D: não troquei o objeto (${!code ? "a IA não devolveu o arquivo" : !syntax ? "o código novo tinha erro" : missing.length ? `faltaram as peças ${missing.join(", ")}` : "o arquivo veio cortado"}); ficou o objeto da referência com as cores novas.`);
+    return;
+  }
+  job.remixed.model = { file: target.f, before: target.t };
+  fs.writeFileSync(path.join(WORK, target.f), code);
+  event("file", `Modelador 3D: objeto redesenhado para o produto do cliente (${groups.length} peças mantidas)`, { path: target.f, code: code.slice(0, 2500) });
+}
+
 /** Conferência do remix: nada do site original pode sobrar, e a página tem que abrir sem erro. */
 async function remixGate(job, res) {
   setAgent("Conferente");
@@ -2334,7 +2417,20 @@ async function remixGate(job, res) {
   }
   if (left.length) event("fix", `Ainda sobrou do site original: ${left.slice(0, 6).join("; ")}`, { code: left.join("\n"), path: "sobras" });
   else event("test", "Nada do site original sobrou (nome, domínio e contatos trocados)");
-  const issues = (await visualIssues(job)).filter((x) => /estoura|Erro|Recurso quebrado|não carregou/i.test(x));
+  // V58.4: a identidade da referência não pode continuar (cores vivas de marca que sobraram)
+  const before = (job.remixed.palette ?? []).filter((c) => isVivid(c.color)).slice(0, 6).map((c) => c.color);
+  const now = new Set(collectPalette(WORK).map((c) => c.color));
+  const kept = before.filter((c) => now.has(c));
+  if (before.length && kept.length) event("fix", `Ainda sobrou a cor de marca da referência: ${kept.join(", ")} (o Diretor de arte não trocou)`);
+  else if (before.length) event("test", "Identidade trocada: nenhuma cor de marca da referência ficou");
+  let issues = (await visualIssues(job)).filter((x) => /estoura|Erro|Recurso quebrado|não carregou/i.test(x));
+  // objeto novo quebrou a página → volta o objeto da referência (já com as cores novas)
+  if (job.remixed.model && issues.some((x) => /Erro/i.test(x))) {
+    fs.writeFileSync(path.join(WORK, job.remixed.model.file), job.remixed.model.before);
+    job.remixed.model = null;
+    event("fix", "Modelador 3D: o objeto novo deu erro na página; voltei o objeto da referência para o site não quebrar");
+    issues = (await visualIssues(job)).filter((x) => /estoura|Erro|Recurso quebrado|não carregou/i.test(x));
+  }
   if (issues.length) event("info", `Conferência no navegador: ${issues.slice(0, 5).join(" · ").slice(0, 700)}`);
   else event("test", "Abriu no navegador sem erro, sem recurso quebrado e sem estourar para o lado (celular e computador)");
   return res;
@@ -2374,7 +2470,12 @@ async function main() {
   const engine = job.type !== "sistema" && usesEngine(WORK);
   const quick = Boolean(engine && job.base && job.changes && job.mode !== "learn" && (await quickAdjust(job)));
   const remix = Boolean(job.remixed);
-  if (remix) await remixContent(job, plan);
+  if (remix) {
+    await remixContent(job, plan);
+    // V58.4: a cara do cliente (cores, fontes) e o objeto dele no lugar do da referência
+    await remixIdentity(job, plan);
+    await remixModel(job, plan);
+  }
   if (job.type !== "livre" && !quick && !remix) await artDirection(job, plan);
   const appEngine = job.type === "sistema" && usesAppEngine(WORK);
   const freeEngine = job.type === "livre" && usesFreeEngine(WORK);

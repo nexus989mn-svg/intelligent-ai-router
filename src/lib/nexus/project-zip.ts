@@ -50,3 +50,29 @@ export function downloadText(name: string, content: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
+
+/** V58.3: o ZIP baixa com o nome do projeto ("Traço e Papel 2026-12-23 10h31.zip"), não com o número do trabalho. */
+export function zipFileName(name: string | null | undefined, when?: string | null) {
+  const base = String(name ?? "projeto")
+    .replace(/&/g, " e ")
+    .replace(/[^\p{L}\p{N} ._-]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60) || "projeto";
+  const d = when ? new Date(when) : null;
+  const stamp = d && !Number.isNaN(d.getTime())
+    ? ` ${d.toLocaleString("sv-SE", { timeZone: "America/Sao_Paulo" }).slice(0, 16).replace(" ", " ").replace(":", "h")}`
+    : "";
+  return `${base}${stamp}.zip`;
+}
+export function namedZipUrl(url: string | null | undefined, name: string | null | undefined, when?: string | null) {
+  if (!url) return null;
+  try {
+    const u = new URL(url);
+    u.searchParams.delete("download");
+    // espaço como %20 (com "+" o arquivo sairia "Traço+e+Papel.zip")
+    return `${u.toString()}${u.search ? "&" : "?"}download=${encodeURIComponent(zipFileName(name, when))}`;
+  } catch {
+    return url;
+  }
+}

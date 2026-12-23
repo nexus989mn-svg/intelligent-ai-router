@@ -294,7 +294,7 @@ export const buildList = createServerFn({ method: "GET" })
         name: j.prompt,
         status: j.status as string,
         error: j.error as string | null,
-        zipUrl: j.output_url as string | null,
+        zipUrl: (await import("./project-zip")).namedZipUrl(j.output_url as string | null, j.meta?.plan?.name ?? j.prompt, j.finished_at ?? j.created_at),
         stage: j.meta?.stage ?? null,
         type: j.meta?.type,
         brief: j.meta?.brief ?? "",

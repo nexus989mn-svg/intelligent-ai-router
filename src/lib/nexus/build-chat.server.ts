@@ -23,6 +23,8 @@ export type ProjectMeta = {
   phase: "plan" | "build" | "info" | "interview";
   ok?: boolean;
   type?: BuildType;
+  /** V58.3: comentário do dono sobre o projeto que ainda espera um "sim" para virar correção */
+  pendingChange?: string;
   /** V51: projeto ao qual este trabalho pertence (o cartão do chat é um só por projeto) */
   rootId?: string;
   brief?: string;
@@ -203,6 +205,60 @@ export function isQuestion(text: string) {
   return /^(como|o que|oque|qual|quais|quanto|quando|onde|por que|porque|pq|cad[eê]|ser[aá] que|voc[eê] (sabe|consegue|pode me (dizer|explicar))|me explica|explica)\b/.test(t);
 }
 
+/** V58.3: só vira correção quando o dono PEDE (verbo de ação). Elogio, conversa e comentário ela responde. */
+const ACTION = "(corrig\\w*|arrum\\w*|ajeit\\w*|consert\\w*|troc\\w*|mud\\w*|coloc\\w*|p[õo]e|ponha|bot\\w*|tir[ae]|tira\\w*|remov\\w*|apag\\w*|adicion\\w*|acrescent\\w*|aument\\w*|diminu\\w*|refa[zç]\\w*|fa[zç]a?|deix[ae]|ajust\\w*|inclu[ia]\\w*|substitu\\w*|us[ae]|mov[ea]|tent\\w*|continu\\w*|centraliz\\w*|alinh\\w*)";
+export function isChangeRequest(text: string) {
+  const t = text.trim().toLowerCase().replace(/^(ei|oi|ô|ow|nexus|então|entao|agora|e|mas|só|so|tá|ta|beleza|ok|vai|bora|por favor|pfv|pf)[,!\s]+/g, "");
+  if (new RegExp(`^${ACTION}\\b`).test(t)) return true;
+  if (new RegExp(`\\b(pode|poderia|consegue|quero que (você|vc|voce)?|preciso que (você|vc|voce)?|tem que|tenque|tem q|precisa)\\s+(você\\s+|vc\\s+)?${ACTION}\\b`).test(t)) return true;
+  return new RegExp(`([.,!;]|\\b(mas|por[ée]m|só|so|e|então|entao|aí|ai|agora))\\s*${ACTION}\\b`).test(t);
+}
+export function isYes(text: string) {
+  return /^(sim|s|pode|pode sim|pode fazer|corrige|corrija|arruma|manda|manda ver|bora|vai|faz|faça|ok|beleza|blz|isso|claro|quero)\b/i.test(text.trim());
+}
+/** V58.3: agente "Atendente" — lê a mensagem do dono e diz o que ele quer (barato: uma palavra de resposta).
+ *  pedido = quer que mude agora · pergunta = quer resposta (mesmo que seja sobre mudar) ·
+ *  comentario = apontou problema sem pedir · conversa = elogio/papo. Sem IA disponível, cai nas regras. */
+export type Intent = "pedido" | "pergunta" | "comentario" | "conversa";
+export function intentByRules(text: string): Intent {
+  if (isQuestion(text)) return "pergunta";
+  if (isChangeRequest(text)) return "pedido";
+  if (isComplaint(text)) return "comentario";
+  return "conversa";
+}
+export async function readIntent(db: any, text: string, project: string): Promise<Intent> {
+  const rule = intentByRules(text);
+  try {
+    const { runGateway } = await import("./gateway");
+    const r = await runGateway(db, {
+      messages: [
+        {
+          role: "system",
+          content: [
+            "Você é a atendente da Nexus. O dono acabou de receber um site/sistema e mandou uma mensagem. Classifique o que ele QUER:",
+            "pedido = manda mudar/corrigir/criar algo agora (ex.: \"coloca as imagens\", \"vai arruma\", \"troca a cor\", \"tenta de novo\").",
+            "pergunta = quer uma resposta, mesmo que a pergunta seja sobre mudar (ex.: \"dá pra trocar a cor?\", \"por que ficou sem foto?\", \"o que você usou?\").",
+            "comentario = aponta um problema ou falta, sem mandar mudar (ex.: \"ficou ótimo, só faltou as imagens\").",
+            "conversa = elogio, agradecimento ou papo.",
+            "Responda SÓ uma palavra: pedido, pergunta, comentario ou conversa.",
+          ].join("\n"),
+        },
+        { role: "user", content: `Projeto: ${project}\nMensagem do dono: ${text.slice(0, 1200)}` },
+      ],
+      temperature: 0,
+      max_tokens: 8,
+    });
+    const w = String(r.ok ? r.text : "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const hit = (["pedido", "pergunta", "comentario", "conversa"] as Intent[]).find((k) => w.includes(k));
+    // regra clara de pedido (verbo de ação sem "?") vence dúvida da IA para não travar correção pedida
+    if (hit) return rule === "pedido" && hit === "comentario" ? "pedido" : hit;
+  } catch {}
+  return rule;
+}
+function isComplaint(text: string) {
+  return /\b(falt(ou|a|ando)|sem (as? |os? )?\w+|n[ãa]o (tem|apareceu|aparece|carregou|carrega|funciona|abriu|abre)|quebr\w*|erro|bug|feio|ruim|cortad\w*|torto|errad\w*|sumiu)\b/i.test(text);
+}
+
 /** V35: quando uma versão termina, os pedidos anotados durante a construção viram um ajuste automático. */
 export async function startQueuedAdjust(db: any, jobId: string) {
   const { data: job } = await db.from("mq_jobs").select("id, status, meta").eq("id", jobId).maybeSingle();
@@ -335,7 +391,7 @@ export function mergeAssets(...lists: ChatAsset[][]): ChatAsset[] {
 export async function projectChatTurn(
   db: any,
   p: { conversationId: string; message: string; attachments: { kind: string; name: string; data: string; mode?: string; path?: string }[]; userId: string | null },
-): Promise<{ content: string; meta: ProjectMeta; passthrough?: boolean }> {
+): Promise<{ content: string; meta: ProjectMeta; passthrough?: boolean; projectNote?: string; pendingChange?: string }> {
   const { data: last } = await db
     .from("nexus_messages")
     .select("id, meta")
@@ -345,6 +401,34 @@ export async function projectChatTurn(
     .limit(20);
   const prev = ((last ?? []) as any[]).find((m) => m.meta?.tool === "project" && ["plan", "build", "interview"].includes(m.meta.phase))?.meta as ProjectMeta | undefined;
   const newAssets = markLogo(p.message, await saveChatImages(db, p.attachments));
+
+  // V58.3: a atendente lê o que o dono quer. Pergunta ela RESPONDE (com o projeto em mente); comentário ela
+  // pergunta se pode corrigir; só pedido (ou o "sim" depois da pergunta) vira correção, na hora.
+  if (prev?.phase === "build" && prev.jobId) {
+    const latest = ((last ?? []) as any[])[0]?.meta as ProjectMeta | undefined;
+    if (latest?.pendingChange && isYes(p.message) && !isQuestion(p.message)) {
+      p = { ...p, message: `${latest.pendingChange}${p.message.trim().length > 12 ? `\n${p.message}` : ""}` };
+    } else if (!newAssets.length) {
+      const { data: pj } = await db.from("mq_jobs").select("status, meta").eq("id", prev.jobId).maybeSingle();
+      const name = pj?.meta?.plan?.name ?? prev.plan?.name ?? "projeto";
+      const intent = await readIntent(db, p.message, name);
+      if (intent !== "pedido") {
+        const events = ((pj?.meta?.events ?? []) as any[]).slice(-10).map((e) => `- ${e.agent ? `${e.agent}: ` : ""}${String(e.text ?? "").slice(0, 200)}`).join("\n");
+        const status = { succeeded: "entregue", failed: "falhou", running: "em construção", queued: "na fila" }[String(pj?.status)] ?? String(pj?.status ?? "");
+        const projectNote = [
+          `Contexto: o dono está falando do projeto "${name}" (${status}) que a Nexus criou nesta conversa.`,
+          pj?.meta?.brief ? `Pedido original: ${String(pj.meta.brief).slice(0, 800)}` : "",
+          events ? `Últimas etapas da construção:\n${events}` : "",
+          "Responda exatamente o que ele perguntou ou disse, em português, curto e direto. NÃO diga que já está corrigindo nem que vai mudar algo sozinha.",
+          intent === "pergunta" || intent === "comentario"
+            ? "Se a mensagem envolver uma mudança no projeto, termine perguntando se ele quer que você faça agora (ele responde \"sim\")."
+            : "",
+        ].filter(Boolean).join("\n");
+        const pendingChange = intent === "comentario" || (intent === "pergunta" && new RegExp(ACTION).test(p.message.toLowerCase())) ? p.message.slice(0, 2000) : undefined;
+        return { content: "", meta: { tool: "project", phase: "info", pendingChange }, passthrough: true, projectNote, pendingChange };
+      }
+    }
+  }
 
   // depois de um projeto entregue (ou em construção): ajuste em cima dele
   if (prev?.phase === "build" && prev.jobId) {

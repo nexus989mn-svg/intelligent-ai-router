@@ -126,8 +126,20 @@ export async function mirrorSite(url, dir, { maxFiles = 400, maxBytes = 90_000_0
       const width = m[2].length;
       for (let i = 0; i <= 200; i++) add(`${m[1]}${String(i).padStart(width, "0")}${m[3]}`);
     }
+    // V58.3: nome montado no código com variável: `gallery-${i}.webp`, "gallery-" + i + ".webp"
+    const seq = (pre, ext) => {
+      for (let i = 0; i <= 60; i++) {
+        add(`${pre}${i}${ext}`);
+        for (const w of [2, 3]) add(`${pre}${String(i).padStart(w, "0")}${ext}`);
+        if (pageUrl) try { const u = new URL(`${pre}${i}${ext}`, pageUrl); if (u.origin === origin) out.add(u.origin + u.pathname); } catch {}
+      }
+    };
+    const EXT = "(\\.(?:png|jpe?g|webp|avif|gif|svg|glb|gltf))";
+    for (const m of text.matchAll(new RegExp("`([\\w\\-./]*?)\\$\\{[^}]{1,40}\\}" + EXT + "`", "gi"))) seq(m[1], m[2]);
+    for (const m of text.matchAll(new RegExp("[\"']([\\w\\-./]*?)[\"']\\s*\\+\\s*\\(?[\\w.$]+(?:\\s*[+]\\s*\\d+)?\\)?\\s*\\+\\s*[\"']" + EXT + "[\"']", "gi"))) seq(m[1], m[2]);
     return [...out];
   };
+  const pageUrl = new URL(url).toString();
   while (queue.length && count < maxFiles && bytes < maxBytes) {
     const u = queue.shift();
     if (seen.has(u)) continue;
@@ -185,6 +197,11 @@ export function collectTexts(dir, files = walk(dir)) {
     if (!isContent(t)) return;
     if (!found.has(t)) found.set(t, file);
   };
+  // V58.4: texto que o CSS escreve na tela (content:"Traço & Papel …" no fundo de uma seção)
+  for (const f of files.filter((x) => /\.(css|html?)$/i.test(x))) {
+    const text = fs.readFileSync(path.join(dir, f), "utf8");
+    for (const m of text.matchAll(/content\s*:\s*(["'])((?:(?!\1).){3,200})\1/g)) if (/[\p{L}]{3,}\s/u.test(m[2])) add(m[2], f);
+  }
   for (const f of files.filter((x) => /\.(html?|m?jsx?|tsx?|json)$/i.test(x) && !/package(-lock)?\.json$|tsconfig|vite\.config|\.min\.js$/.test(x))) {
     const text = fs.readFileSync(path.join(dir, f), "utf8");
     if (text.length > 600_000) continue;
@@ -246,6 +263,9 @@ export function replaceEverywhere(dir, pairs, files = walk(dir)) {
       // só a palavra/frase inteira: "Forno" não pode virar parte de "FornoAbertura" (nome de componente no código)
       const re = new RegExp(`(?<![\\p{L}\\p{N}_$])${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_$])`, "gu");
       t = t.replace(re, () => (n++, b));
+      // V58.4: dentro de link codificado ("...projeto%20RISKO%20da...") o nome vem colado no %20
+      const enc = new RegExp(`(?<=%[0-9A-Fa-f]{2})${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=%[0-9A-Fa-f]{2}|[&"'\\s]|$)`, "g");
+      t = t.replace(enc, () => (n++, encodeURIComponent(b)));
     }
     if (t !== before) fs.writeFileSync(p, t);
   }
@@ -265,6 +285,8 @@ export function replaceColors(dir, map, files = walk(dir)) {
     for (const [a, b] of pairs) {
       const re = new RegExp(`${a}(?![0-9a-f])`, "gi");
       t = t.replace(re, () => (n++, b));
+      // V58.4: cor dentro do código 3D (0xbeff12) também troca
+      if (/^#[0-9a-f]{6}$/.test(a) && /^#[0-9a-f]{6}$/i.test(b)) t = t.replace(new RegExp(`0x${a.slice(1)}(?![0-9a-f])`, "gi"), () => (n++, `0x${b.slice(1)}`));
     }
     if (t !== before) fs.writeFileSync(p, t);
   }
@@ -281,7 +303,8 @@ export function leftovers(dir, tokens, files = walk(dir), exact = false) {
     for (const k of list) {
       if (!(exact ? t.includes(k) : low.includes(k.toLowerCase()))) continue;
       // conferência exata = mesma regra da troca (palavra inteira); pedaço de nome no código não aparece na tela
-      if (exact && !new RegExp(`(?<![\\p{L}\\p{N}_$])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_$])`, "u").test(t)) continue;
+      const ek = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      if (exact && !new RegExp(`(?<![\\p{L}\\p{N}_$])${ek}(?![\\p{L}\\p{N}_$])|(?<=%[0-9A-Fa-f]{2})${ek}(?=%[0-9A-Fa-f]{2}|[&"'\\s]|$)`, "u").test(t)) continue;
       hits.push(`${k} em ${f}`);
     }
   }
@@ -296,4 +319,90 @@ export const REMIX_SYSTEM = [
   "Cores: proponha a nova paleta trocando as cores principais do site pelas do cliente (mesmo papel: fundo, texto, destaque).",
   "Imagens: para cada imagem do site original que mostra o produto/serviço, escolha a foto do cliente que faz o MESMO papel (ou \"manter\" se for textura/fundo neutro, ou \"remover\").",
   'Responda SÓ JSON: {"textos":{"<número>":"novo texto"},"cores":{"#antiga":"#nova"},"imagens":{"<caminho da imagem original>":"<nome da foto do cliente>|manter|remover"}}',
+].join("\n");
+
+
+// ---------- V58.4: identidade visual do cliente no remix ----------
+
+/** Cores do site (CSS/HTML/JS, inclusive 0xRRGGBB do 3D), da mais usada para a menos usada. */
+export function collectPalette(dir, files = walk(dir)) {
+  const count = new Map();
+  for (const f of files.filter((x) => /\.(css|html?|m?jsx?|svg)$/i.test(x) && !/three\.module|\.min\.js$/i.test(x))) {
+    const t = fs.readFileSync(path.join(dir, f), "utf8");
+    for (const m of t.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})(?![0-9a-f])/gi)) {
+      const h = m[1].length === 3 ? m[1].split("").map((c) => c + c).join("") : m[1];
+      const k = `#${m[1].toLowerCase()}`;
+      count.set(k, (count.get(k) ?? 0) + 1);
+      void h;
+    }
+    for (const m of t.matchAll(/0x([0-9a-f]{6})(?![0-9a-f])/gi)) {
+      const k = `#${m[1].toLowerCase()}`;
+      count.set(k, (count.get(k) ?? 0) + 1);
+    }
+  }
+  return [...count.entries()].sort((a, b) => b[1] - a[1]).map(([color, n]) => ({ color, n, light: luminance(color) }));
+}
+export function luminance(hex) {
+  const h = hex.replace("#", "");
+  const f = h.length === 3 ? h.split("").map((c) => c + c).join("") : h.slice(0, 6);
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(f.slice(i, i + 2), 16) / 255);
+  return Math.round((0.2126 * r + 0.7152 * g + 0.0722 * b) * 100) / 100;
+}
+/** Cor "viva" (saturada) — é a cara da marca no site original (o verde-limão do risko). */
+export function isVivid(hex) {
+  const h = hex.replace("#", "");
+  const f = h.length === 3 ? h.split("").map((c) => c + c).join("") : h.slice(0, 6);
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(f.slice(i, i + 2), 16));
+  return Math.max(r, g, b) - Math.min(r, g, b) > 90;
+}
+
+/** Fontes próprias do site (@font-face com arquivo local). */
+export function collectFonts(dir, files = walk(dir)) {
+  const out = [];
+  for (const f of files.filter((x) => /\.(css|html?)$/i.test(x))) {
+    const t = fs.readFileSync(path.join(dir, f), "utf8");
+    for (const m of t.matchAll(/@font-face\s*{([^}]*)}/gi)) {
+      const fam = /font-family\s*:\s*["']?([^;"'}]+)/i.exec(m[1])?.[1]?.trim();
+      const src = /url\(\s*["']?([^"')]+)["']?\s*\)/i.exec(m[1])?.[1];
+      if (!fam || !src || /^(https?:|data:)/i.test(src)) continue;
+      // onde a fonte aparece (para o diretor saber o papel: título, destaque manuscrito, texto)
+      const uses = (t.match(new RegExp(`[^{}]{0,40}{[^}]*\\b${fam.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b[^}]*}`, "g")) ?? []).slice(0, 4).map((u) => u.slice(0, 120));
+      const file = path.join(path.dirname(path.join(dir, f)), src.replace(/^\//, ""));
+      const alt = path.join(dir, "public", src.replace(/^\//, ""));
+      out.push({ family: fam, src, file: fs.existsSync(file) ? file : fs.existsSync(alt) ? alt : null, uses });
+    }
+  }
+  return out.filter((x) => x.file);
+}
+
+export const IDENTITY_SYSTEM = [
+  "Você é o DIRETOR DE ARTE da Nexus. O site abaixo é a BASE técnica (montagem e animações ficam); a identidade visual dele é de OUTRA marca e precisa sair.",
+  "Crie a identidade do CLIENTE NOVO: paleta e tipografia que combinem com o negócio dele (público, tom, tradição ou ousadia). Se o cliente pediu cores, use as dele.",
+  "Cores: troque TODAS as cores de marca do site original (principalmente as vivas/saturadas e as de fundo) mantendo o PAPEL de cada uma (fundo escuro continua escuro, texto claro continua claro, destaque continua com contraste). Contraste mínimo de leitura 4.5:1 entre texto e fundo.",
+  "Fontes: para cada fonte do site, escolha uma fonte do Google Fonts (nome exato) que faça o mesmo papel com a cara do cliente (título, destaque manuscrito, texto).",
+  "Paleta do objeto/3D: diga também as cores de escolha do produto (variações), se o site tiver seletor de cor.",
+  'Responda SÓ JSON: {"conceito":"1 frase da identidade","cores":{"#antiga":"#nova"},"fontes":{"familia-do-site":"Nome no Google Fonts"},"variacoes":{"Nome da cor":"#hex"}}',
+].join("\n");
+
+export const MODEL3D_SYSTEM = [
+  "Você é o MODELADOR 3D da Nexus. Este arquivo monta, por código (Three.js), o OBJETO principal do site de referência e anima as peças dele.",
+  "Redesenhe o objeto como o produto equivalente do CLIENTE NOVO (ex.: caneta → lápis para papelaria; caneta → bolo em camadas para confeitaria; caneta → máquina de corte para barbearia), com o MESMO número de peças e nos MESMOS grupos/variáveis, para as animações continuarem funcionando (abrir, separar, girar, trocar cor).",
+  "Mantenha EXATAMENTE: imports, nomes de variáveis dos grupos, funções (setup, run, recolor etc.), a lógica de animação e de rolagem, e o tamanho total aproximado do objeto (mesmo comprimento e eixo).",
+  "Mude só: geometrias, materiais, cores fixas e o desenho do rótulo/textura (nome e textos do CLIENTE, nunca da marca original).",
+  "Devolva o arquivo INTEIRO no bloco === FILE: caminho === … === END ===.",
+].join("\n");
+
+/** Lógica de montagem dos melhores sites estudados — para os agentes se INSPIRAREM (e combinarem de outro jeito), não copiarem. */
+export const DESIGN_LOGIC = [
+  "LÓGICA DE DESIGN (aprendida dos sites premiados que a Nexus estudou; combine de um jeito NOVO para cada cliente):",
+  "1. Objeto-herói que viaja: o produto do cliente nasce no topo e ACOMPANHA a rolagem, mudando de lugar, tamanho e ângulo entre as seções (a página inteira gira em torno dele).",
+  "2. Vista explodida: o produto se separa em peças com nome (anatomia) quando a seção entra; um botão monta de novo. Serve para qualquer coisa: bolo em camadas, tênis, perfume, máquina, prato.",
+  "3. Escolha de cor que pinta o site: escolher a variação do produto muda a cor de destaque da página inteira (CSS var) e do próprio objeto.",
+  "4. De perto: close do detalhe do produto ao lado de perguntas abertas/fechadas (details) — técnica, material, como usar.",
+  "5. Gesto do produto: uma assinatura desenhada (SVG com pathLength) que se escreve na rolagem, imitando o gesto do produto (traço, glacê, corte, pincelada).",
+  "6. Ateliê interativo: o visitante USA o produto na página (desenhar, montar, testar sabor/cor) e pode salvar o resultado.",
+  "7. Faixa infinita com pausa: frase da marca correndo, com botão de pausar (acessibilidade).",
+  "8. Galeria em tambor 3D: fotos girando num cilindro, arrastar para girar, tocar para ampliar.",
+  "9. Fechamento grande: frase da marca enorme + um CTA + voltar ao início.",
+  "Regras: o objeto e as cenas são do NEGÓCIO do cliente; cada site escolhe 4 a 6 dessas ideias e muda a ordem, o ritmo e o jeito de mostrar; reduz animação em prefers-reduced-motion; no celular o objeto encolhe e sai da frente do texto.",
 ].join("\n");

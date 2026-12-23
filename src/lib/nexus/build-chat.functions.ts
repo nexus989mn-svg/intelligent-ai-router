@@ -98,7 +98,7 @@ export const projectStatus = createServerFn({ method: "GET" })
       events: (Array.isArray(m.events) ? m.events : []) as { at: string; kind: string; text: string; files?: string[]; code?: string; path?: string }[],
       preview: await (await import("./build.functions")).stablePreview(await db(), j),
       previewVersion: Number(m.preview_version) || 0,
-      zipUrl: (j.output_url as string | null) ?? null,
+      zipUrl: (await import("./project-zip")).namedZipUrl(j.output_url as string | null, (m.plan?.name as string | undefined) ?? (j.prompt as string), (j.finished_at as string | null) ?? (j.created_at as string)),
       shots: (m.shots ?? {}) as Record<string, string>,
       buildOk: m.build_ok ?? null,
       approved: m.approved === true,

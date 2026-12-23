@@ -297,7 +297,10 @@ export const chatSend = createServerFn({ method: "POST" })
         .limit(1)
         .maybeSingle();
       const lm = (lastA as any)?.meta;
-      projectSticky = lm?.tool === "project" && (lm.phase === "interview" || (lm.phase === "plan" && !lm.approved && !isQuestion(data.message)));
+      projectSticky =
+        (lm?.tool === "project" && (lm.phase === "interview" || (lm.phase === "plan" && !lm.approved && !isQuestion(data.message)))) ||
+        // V58.3: "sim" depois de "quer que eu corrija?" volta para o projeto
+        Boolean(lm?.pendingChange && /^(sim|s|pode|pode sim|corrige|corrija|arruma|manda|bora|vai|faz|ok|beleza|blz|isso|claro|quero)\b/i.test(String(data.message).trim()));
     }
     const tool = agentRequest
       ? "agent"
@@ -321,6 +324,8 @@ export const chatSend = createServerFn({ method: "POST" })
 
     // ---------- criar site ou sistema (plano → aprovar → construção ao vivo) ----------
     let projectPassthrough = false;
+    let projectNote = ""; // V58.3: a conversa normal responde sabendo de qual projeto o dono está falando
+    let projectPending: string | undefined;
     if (tool === "project") {
       const { projectChatTurn } = await import("./build-chat.server");
       let content = "";
@@ -330,6 +335,8 @@ export const chatSend = createServerFn({ method: "POST" })
         content = r.content;
         meta = { ...r.meta, latencyMs: Date.now() - started };
         projectPassthrough = Boolean(r.passthrough); // V35: pergunta durante a construção → resposta normal
+        projectNote = r.projectNote ?? "";
+        projectPending = r.pendingChange;
       } catch (e: any) {
         content = `Não consegui montar agora: ${String(e?.message ?? e).slice(0, 300)}`;
         meta = { tool: "project", phase: "info", ok: false };
@@ -486,6 +493,7 @@ export const chatSend = createServerFn({ method: "POST" })
           : [];
       system = buildSkillSystemPrompt(skills);
     }
+    if (projectNote) system = `${system}\n\n${projectNote}`;
 
     // Skills ligadas a modelo/ferramentas (Funções → Skills → Modelo e ferramentas).
     const { loadSkillBindings } = await import("./ai/skill-bindings.server");
@@ -638,6 +646,7 @@ export const chatSend = createServerFn({ method: "POST" })
           specialty,
           turbo: turboInfo,
           learned: mem.used || 0,
+          ...(projectPending ? { pendingChange: projectPending } : {}),
         }
       : { tool: "chat", ok: false, error: result.error, tried: result.tried };
     const { data: msg } = await db
