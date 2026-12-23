@@ -1,0 +1,65 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import sharp from "sharp";
+import { dedupeSpecMedia, forceBrandName, optimizeAssets, parseLogoAnswer, rewriteRefs, thumbnails } from "./media.mjs";
+
+const m = (src) => ({ src, alt: "x" });
+test("fotos não se repetem: troca por foto sem uso e a logo nunca vira foto de seção", () => {
+  const spec = {
+    sections: [
+      { type: "hero-layers", id: "a", background: m("assets/a.webp") },
+      { type: "split-media", id: "b", media: m("assets/a.webp") },
+      { type: "horizontal-gallery", id: "c", items: [{ title: "1", media: m("assets/b.webp") }, { title: "2", media: m("assets/logo.png") }, { title: "3", media: m("assets/b.webp") }, { title: "4", media: m("assets/c.webp") }] },
+    ],
+  };
+  const { changes } = dedupeSpecMedia(spec, ["a.webp", "b.webp", "c.webp", "d.webp", "logo.png"], "logo.png");
+  const all = JSON.stringify(spec).match(/[a-z]+\.(webp|png)/g);
+  assert.ok(changes >= 2);
+  assert.ok(!all.includes("logo.png"), "logo saiu das seções");
+  assert.equal(new Set(all).size, all.length, `sem repetição: ${all}`);
+});
+
+test("sem fotos sobrando: item repetido sai da galeria (mantém pelo menos 2)", () => {
+  const spec = { sections: [{ type: "horizontal-gallery", id: "c", items: [1, 2, 3, 4].map((i) => ({ title: String(i), media: m("assets/a.webp") })) }] };
+  dedupeSpecMedia(spec, ["a.webp", "b.webp"], "");
+  const items = spec.sections[0].items;
+  assert.equal(items.length, 2);
+  assert.deepEqual(items.map((x) => x.media.src).sort(), ["assets/a.webp", "assets/b.webp"]);
+});
+
+test("nome lido da logo substitui o nome inventado em todo o texto", () => {
+  const spec = { brand: { name: "Atelier de Confeitaria", tagline: "Alta confeitaria" }, seo: { title: "Atelier de Confeitaria | Bolos", description: "x" }, sections: [{ type: "text-reveal", id: "t", text: "No Atelier de Confeitaria cada bolo é único" }] };
+  forceBrandName(spec, "Doce Matinê");
+  assert.equal(spec.brand.name, "Doce Matinê");
+  assert.equal(spec.sections[0].text, "No Doce Matinê cada bolo é único");
+  assert.match(spec.seo.title, /^Doce Matinê/);
+});
+
+test("resposta da IA sobre a logo", () => {
+  assert.deepEqual(parseLogoAnswer('ok {"logos":[{"n":3,"name":"Doce  Matinê"}],"photos":[1,2]}', 4), { logoIndex: 2, name: "Doce Matinê" });
+  assert.equal(parseLogoAnswer('{"logos":[{"n":9,"name":"X"}]}', 4), null);
+  assert.equal(parseLogoAnswer("nada", 4), null);
+});
+
+test("foto pesada vira WebP leve e o código do projeto é atualizado", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nx-media-"));
+  fs.mkdirSync(path.join(dir, "public", "assets"), { recursive: true });
+  fs.mkdirSync(path.join(dir, "src", "content"), { recursive: true });
+  const noise = Buffer.alloc(2400 * 1800 * 3);
+  for (let i = 0; i < noise.length; i++) noise[i] = ((i % 7200) / 30 + Math.random() * 60) & 255;
+  await sharp(noise, { raw: { width: 2400, height: 1800, channels: 3 } }).png().toFile(path.join(dir, "public", "assets", "bolo.png"));
+  fs.writeFileSync(path.join(dir, "src", "content", "site.json"), JSON.stringify({ a: "assets/bolo.png" }));
+  const before = fs.statSync(path.join(dir, "public", "assets", "bolo.png")).size;
+  const map = await optimizeAssets(dir, ["bolo.png"]);
+  assert.deepEqual(map, { "bolo.png": "bolo.webp" });
+  const after = fs.statSync(path.join(dir, "public", "assets", "bolo.webp")).size;
+  assert.ok(after < before / 2, `${before} → ${after}`);
+  assert.equal((await sharp(path.join(dir, "public", "assets", "bolo.webp")).metadata()).width, 1800);
+  assert.equal(rewriteRefs(dir, map), 1);
+  assert.match(fs.readFileSync(path.join(dir, "src", "content", "site.json"), "utf8"), /bolo\.webp/);
+  const th = await thumbnails([path.join(dir, "public", "assets", "bolo.webp")]);
+  assert.ok(th[0].b64.length < 400_000);
+});

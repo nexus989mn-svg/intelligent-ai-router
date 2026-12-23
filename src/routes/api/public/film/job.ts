@@ -159,7 +159,8 @@ export const Route = createFileRoute("/api/public/film/job")({
             references: ((r.job.meta?.assets ?? []) as { name: string; mode?: string }[]).filter((a) => a.mode === "ref").map((a) => a.name),
             // V45: qual foto é a logo (o motor põe no cabeçalho e as cenas podem usar)
             logo: ((r.job.meta?.assets ?? []) as { name: string; mode?: string; logo?: boolean }[]).find((a) => a.logo && a.mode !== "ref")?.name ?? null,
-            images: (r.job.meta?.plan?.images ?? []).slice(0, 6),
+            // V47: o pedido de imagem leva o assunto do site (antes "Imagem do produto 1" virava qualquer coisa)
+            images: ((r.job.meta?.plan?.images ?? []) as any[]).slice(0, 6).map((im) => ({ ...im, prompt: `${[r.job.meta?.plan?.name, r.job.meta?.plan?.summary].filter(Boolean).join(" — ").slice(0, 300)}. ${im.prompt ?? ""}`.trim() })),
             visual: r.job.meta?.visual ?? null,
             lessons: await lessonsFor(r.db, r.job.meta?.type),
           });
@@ -281,6 +282,23 @@ export const Route = createFileRoute("/api/public/film/job")({
           return json({ ok: true });
         }
         // imagem para o site gerada pela fila de imagem da Nexus, guiada pelas fotos de referência
+        // V47: a máquina mostra miniaturas das fotos para uma IA que enxerga (qual é a logo e o nome escrito nela)
+        if (r.job.kind === "build" && b.op === "vision") {
+          const imgs = Array.isArray((b as any).images) ? ((b as any).images as any[]).slice(0, 16) : [];
+          const ok = imgs.every((i) => /^image\/(jpeg|png|webp)$/.test(String(i?.mime)) && typeof i?.b64 === "string" && i.b64.length < 400_000);
+          if (!imgs.length || !ok || typeof (b as any).prompt !== "string") return json({ error: "imagens inválidas" }, 400);
+          const { runGateway } = await import("@/lib/nexus/gateway");
+          const res = await runGateway(
+            r.db,
+            {
+              messages: [{ role: "user", content: [{ type: "text", text: String((b as any).prompt).slice(0, 4000) }, ...imgs.map((i) => ({ type: "image_url", image_url: { url: `data:${i.mime};base64,${i.b64}` } }))] as any }],
+              temperature: 0,
+              max_tokens: 1200,
+            },
+            { specialty: "vision" as any, access: own.access },
+          );
+          return res.ok ? json({ content: res.text, model: `${res.provider_slug} · ${res.model}` }) : json({ error: res.error ?? "IA de imagem indisponível" }, 502);
+        }
         if (r.job.kind === "build" && b.op === "image") {
           // a fila de mídia usa as contas do admin: membro só quando "Imagem, voz e vídeo" for adaptada e liberada
           if (!own.isAdmin) return json({ error: "Geração de mídia ainda não liberada para esta conta (o site segue sem gerar imagem)." }, 403);

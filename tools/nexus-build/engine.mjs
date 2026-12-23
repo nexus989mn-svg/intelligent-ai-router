@@ -1,6 +1,7 @@
 // Motor de sites da Nexus (V39). O modelo de IA NÃO escreve código: ele só devolve o plano do site em JSON
 // (seções do catálogo, textos, cores, fotos). A Nexus confere tudo (validateSpec), corrige o que der,
 // manda refazer o que estiver errado e monta o site com os componentes testados do kit (templates/landing/src/kit).
+import { dedupeSpecMedia, fixMissingMedia, forceBrandName } from "./media.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -329,8 +330,19 @@ export function parseJson(text) {
   return null;
 }
 
+// V47: regras que valem para todo site.json gravado (nome lido da logo, logo do cliente, fotos sem repetir)
+const SITE_RULES = { brandName: "", logo: "" };
+export function setSiteRules(r) {
+  Object.assign(SITE_RULES, r);
+}
+
 /** Grava o plano no projeto: site.json, título/descrição e as fontes no index.html. */
 export function writeSpec(dir, spec) {
+  if (SITE_RULES.brandName) forceBrandName(spec, SITE_RULES.brandName);
+  const assetsDir = path.join(dir, "public", "assets");
+  const media = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : [];
+  fixMissingMedia(spec, media);
+  dedupeSpecMedia(spec, media, SITE_RULES.logo || spec?.brand?.logo || "");
   fs.writeFileSync(path.join(dir, "src", "content", "site.json"), `${JSON.stringify(spec, null, 2)}\n`);
   const idx = path.join(dir, "index.html");
   let html = fs.readFileSync(idx, "utf8");
@@ -364,6 +376,7 @@ export async function makeSpec({ brief, plan, direction, studies, library, media
     plan ? `Plano aprovado:\n${plan}` : "",
     `Mídias disponíveis (use só estas): ${media.length ? media.join(", ") : "nenhuma (deixe src vazio)"}`,
     logo ? `A logo do cliente é assets/${logo} (já vai no cabeçalho; não use a logo como foto de seção).` : "",
+    SITE_RULES.brandName ? `O NOME DA MARCA é "${SITE_RULES.brandName}" (lido da logo do cliente). Use exatamente esse nome; nunca invente outro.` : "",
     current ? `Plano atual do site (JSON):\n${JSON.stringify(current)}` : "",
     changes ? `O cliente pediu estas mudanças (aplique TODAS, mantendo o que ele não pediu para mudar):\n${changes}` : "",
     issues?.length ? `A conferência no navegador achou estes problemas (corrija pelo plano: troque seção, encurte texto, ajuste cores):\n- ${issues.join("\n- ")}` : "",
@@ -444,8 +457,9 @@ export function sceneDirectorGuide() {
     "Decida as CENAS ANIMADAS sob medida que o desenvolvedor vai programar do zero para este site (não existe catálogo: invente a cena certa para este negócio).",
     "Regras:",
     "- TODA animação que o cliente pediu com palavras (ex.: 'uma caixa de presente que desfaz o laço e abre a tampa sozinha', 'carrossel 3D', 'o bolo montando camada por camada', 'texto que se escreve', 'cortina abrindo') vira uma cena, descrita com fidelidade ao pedido. Nunca troque por algo mais simples.",
-    "- Se o cliente não pediu nenhuma, proponha 1 ou 2 cenas assinatura ligadas ao produto/serviço (o que o visitante vê no início, o que muda, o estado final).",
-    "- No máximo 4 cenas. Cada cena diz COMO será feita com o que existe: fotos do cliente (camadas, máscaras, recortes, 3D com CSS), formas desenhadas em código (SVG/CSS 3D com as cores da marca) quando a foto não tem as partes separadas (ex.: uma foto da caixa fechada não tem a tampa solta: a caixa é desenhada em código e a foto do produto aparece dentro), canvas para partículas.",
+    "- Se o cliente não pediu nenhuma, proponha UMA cena assinatura ligada ao produto/serviço (o que o visitante vê no início, o que muda, o estado final).",
+    "- MENOS É MAIS: animação só onde conta a história. O resto da página fica calmo (foto parada e bem enquadrada, texto legível). Nunca coloque efeito em toda foto ou em toda seção.",
+    "- No máximo 2 cenas, a não ser que o cliente tenha pedido mais com palavras. Cada cena diz COMO será feita com o que existe: fotos do cliente (camadas, máscaras, recortes, 3D com CSS), formas desenhadas em código (SVG/CSS 3D com as cores da marca) quando a foto não tem as partes separadas (ex.: uma foto da caixa fechada não tem a tampa solta: a caixa é desenhada em código e a foto do produto aparece dentro), canvas para partículas.",
     "- Diga a interação: ligada à rolagem (scrub, com ou sem prender a tela), automática ao aparecer, ou por arrastar/tocar (carrossel).",
     "- Diga como fica no celular e sem animação (prefers-reduced-motion).",
     'Responda SÓ com JSON: {"scenes":[{"name":"NomeEmPascalCase","request":"o que o cliente pediu, nas palavras dele (ou vazio se foi proposta sua)","description":"roteiro da cena: estado inicial → o que acontece em ordem → estado final","technique":"como construir (camadas/SVG/CSS 3D/canvas, o que anima, quanto tempo/quanta rolagem)","interaction":"scroll-scrub|scroll-pin|on-enter|drag|auto","media":["assets/arquivo.ext"],"after":"id ou tipo da seção depois da qual ela entra (ex.: hero)","mobile":"como fica no celular"}]}',
@@ -458,7 +472,10 @@ export function parseScenes(raw, media = [], taken = []) {
   const have = new Set(media);
   const used = new Set(taken);
   const out = [];
-  for (const sc of (Array.isArray(raw?.scenes) ? raw.scenes : []).slice(0, 4)) {
+  const list = Array.isArray(raw?.scenes) ? raw.scenes : [];
+  // V47: sem exagero — até 2 cenas, ou as que o cliente pediu com palavras (máximo 4)
+  const asked = list.filter((x) => String(x?.request ?? "").trim().length > 3).length;
+  for (const sc of list.slice(0, Math.min(4, Math.max(2, asked)))) {
     let name = String(sc?.name ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join("");
     if (!/^[A-Z]/.test(name)) name = `Cena${name}`;
     name = name.slice(0, 36);

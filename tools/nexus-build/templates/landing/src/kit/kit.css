@@ -174,6 +174,11 @@
 .kit-skip { position: absolute; left: -9999px; top: 0; z-index: 80; background: var(--accent); color: var(--accent-text); padding: 0.6rem 1rem; border-radius: 0 0 10px 0; }
 .kit-skip:focus { left: 0; }
 .kit-custom { position: relative; }
+/* V47: a cena sob medida não invade a seção seguinte (texto por cima de texto ao rolar) */
+.kit-custom { overflow: clip; overflow-clip-margin: 0px; }
+/* V47: foto nunca estica nem passa da largura */
+.kit img { max-width: 100%; }
+.kit-custom img:not([data-fit="contain"]) { object-fit: cover; }
 
 /* V45: só a foto ativa da história faz o zoom lento (as escondidas não animam) */
 .kit-story__frame .kit-media { transform: scale(1); transition: transform 6s ease-out; }

@@ -8,6 +8,16 @@ import type { BuildPlan, BuildType } from "./build.server";
 import { TYPE_LABEL, TYPE_PARTS } from "./build.server";
 
 export type ChatAsset = { name: string; path: string; mode: "site" | "ref"; logo?: boolean };
+/** V47: 11 fotos + logo + referências cabem (antes o limite de 12 cortava a logo e as últimas fotos). */
+export const MAX_ASSETS = 24;
+
+/** "usa as imagens que mandei", "são 11 imagens e 1 logo"… → as fotos marcadas como referência também vão para o site. */
+export function wantsSentPhotosOnSite(text: string) {
+  return /\b(us[ae]r?|coloc[ae]r?|p[õo]e|bota|quero)\b[^.!?\n]{0,40}\b(as |todas as |essas )?(\d+ )?(imagens|fotos)\b[^.!?\n]{0,30}\b(que (eu )?(te )?(mandei|enviei|passei)|enviadas|do cliente|no site)/i.test(text) || /\b\d+\s+(imagens|fotos)\s+e\s+(1|uma)\s+logo\b/i.test(text) || /\b(us[ae]r?|coloc[ae]r?)\s+(as|todas as)\s+\d+\s+(imagens|fotos)\b/i.test(text);
+}
+export function promoteRefs(assets: ChatAsset[], text: string): ChatAsset[] {
+  return wantsSentPhotosOnSite(text) ? assets.map((a) => (a.mode === "ref" ? { ...a, mode: "site" as const } : a)) : assets;
+}
 export type ProjectMeta = {
   tool: "project";
   phase: "plan" | "build" | "info" | "interview";
@@ -206,7 +216,7 @@ export async function startQueuedAdjust(db: any, jobId: string) {
           plan: job.meta?.plan,
           adjustOf: job.id,
           changes,
-          assets: [...((job.meta?.assets ?? []) as ChatAsset[]), ...queued.flatMap((q) => q.assets ?? [])].slice(0, 12),
+          assets: [...((job.meta?.assets ?? []) as ChatAsset[]), ...queued.flatMap((q) => q.assets ?? [])].slice(0, MAX_ASSETS),
           visual: job.meta?.visual ?? "",
         }),
         queued[queued.length - 1]!.userId ?? null,
@@ -302,14 +312,14 @@ export async function conversationAssets(db: any, conversationId: string): Promi
     const { data: jobs } = await db.from("mq_jobs").select("meta").in("id", jobIds.slice(0, 20));
     for (const j of (jobs ?? []) as any[]) for (const a of (j.meta?.assets ?? []) as ChatAsset[]) if (a?.path && !seen.has(a.path)) (seen.add(a.path), out.push(a));
   }
-  return out.slice(0, 12);
+  return out.slice(0, MAX_ASSETS);
 }
 
 /** Junta listas de fotos sem repetir (a mais nova primeiro não importa: a ordem de envio é mantida). */
 export function mergeAssets(...lists: ChatAsset[][]): ChatAsset[] {
   const seen = new Map<string, ChatAsset>();
   for (const a of lists.flat()) if (a?.path) seen.set(a.path, { ...(seen.get(a.path) ?? {}), ...a, logo: Boolean(seen.get(a.path)?.logo || a.logo) || undefined });
-  return [...seen.values()].slice(0, 12);
+  return [...seen.values()].slice(0, MAX_ASSETS);
 }
 
 /** Um turno do modo projeto no chat. Devolve o texto e o meta da resposta da Nexus. */
@@ -352,7 +362,7 @@ export async function projectChatTurn(
           plan: job.meta?.plan,
           adjustOf: job.id,
           changes: p.message,
-          assets: mergeAssets(((job.meta?.assets ?? []) as ChatAsset[]).length ? (job.meta.assets as ChatAsset[]) : await conversationAssets(db, p.conversationId), newAssets),
+          assets: promoteRefs(mergeAssets((job.meta?.assets ?? []) as ChatAsset[], await conversationAssets(db, p.conversationId), newAssets), `${p.message}\n${job.meta?.brief ?? ""}`),
           visual: job.meta?.visual ?? "",
         }),
         p.userId,
@@ -372,7 +382,7 @@ export async function projectChatTurn(
       if (isQuestion(p.message)) return { content: "", meta: { tool: "project", phase: "info" }, passthrough: true };
       const queued = ((failed.meta.queued ?? []) as any[]).map((q) => String(q.text ?? "")).filter(Boolean);
       const changes = [...queued, p.message].join("\n- ").slice(0, 4000);
-      const assets = mergeAssets((failed.meta.assets ?? []) as ChatAsset[], await conversationAssets(db, p.conversationId), ...((failed.meta.queued ?? []) as any[]).map((q) => (q.assets ?? []) as ChatAsset[]), newAssets);
+      const assets = promoteRefs(mergeAssets((failed.meta.assets ?? []) as ChatAsset[], await conversationAssets(db, p.conversationId), ...((failed.meta.queued ?? []) as any[]).map((q) => (q.assets ?? []) as ChatAsset[]), newAssets), `${changes}\n${failed.meta.brief ?? ""}`);
       const F = await import("./build.functions");
       const r = await F.buildStartCore(
         F.buildStartInput.parse({
@@ -398,7 +408,9 @@ export async function projectChatTurn(
   const carry = replanning || interviewing;
   const type = carry ? prev!.type! : detectType(p.message);
   let brief = replanning ? `${prev!.brief}\n\nComplemento do dono: ${p.message}` : interviewing ? prev!.brief! : p.message;
-  const assets = [...(carry ? (prev!.assets ?? []) : []), ...newAssets].slice(0, 12);
+  // V47: projeto novo na MESMA conversa continua com as fotos já enviadas nela (antes ia sem nenhuma e a Nexus
+  // inventava imagens); "use as imagens que mandei" também traz as que tinham ido como referência
+  const assets = promoteRefs(mergeAssets(carry ? (prev!.assets ?? []) : [], await conversationAssets(db, p.conversationId), newAssets), `${p.message}\n${carry ? prev!.brief ?? "" : ""}`);
   const studied = [...(interviewing ? (prev!.interview?.studied ?? []) : []), ...(await studyGithubLinks(db, p.message, type, p.userId))];
   const youtube = [...new Set([...(interviewing ? (prev!.interview?.youtube ?? []) : []), ...youtubeEmbeds(`${replanning ? prev!.brief : ""} ${p.message}`)])];
   const visualNew = await studyRefs(db, newAssets, `Referências: ${brief.slice(0, 60)}`);
@@ -435,6 +447,8 @@ export async function projectChatTurn(
     }),
     p.userId,
   );
+  // V47: com fotos do cliente, a Nexus não inventa imagens (era daí que vinham as fotos de planta)
+  if (assets.some((a) => a.mode === "site") && Array.isArray((r.plan as any)?.images)) (r.plan as any).images = [];
   return {
     content: planMarkdown(r.plan as BuildPlan, type, {
       basedOn: r.model?.title ?? null,

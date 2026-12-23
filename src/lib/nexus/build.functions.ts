@@ -148,7 +148,7 @@ export const buildStartInput = z
               logo: z.boolean().optional(),
             }),
           )
-          .max(12)
+          .max(24)
           .default([]),
         /** direção visual tirada das fotos de referência (estudo de estilo) */
         visual: z.string().max(3000).default(""),

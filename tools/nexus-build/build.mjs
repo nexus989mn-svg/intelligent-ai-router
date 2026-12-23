@@ -7,7 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { ensureScenes, learnGuide, makeSpec, parseJson, parseScenes, readSceneFiles, sceneDirectorGuide, sceneGuide, usesEngine, writeComponents, writeSpec } from "./engine.mjs";
+import { ensureScenes, learnGuide, makeSpec, parseJson, parseScenes, readSceneFiles, sceneDirectorGuide, sceneGuide, setSiteRules, usesEngine, writeComponents, writeSpec } from "./engine.mjs";
+import { LOGO_PROMPT, optimizeAssets, parseLogoAnswer, parsePhotoCaptions, rewriteRefs, thumbnails } from "./media.mjs";
 import { makeBlueprint, pieceComponent, pieceGuide, similarLearned, usesFreeEngine, writeFreeBase } from "./engine-free.mjs";
 import { customPageGuide, dropCustomPage, fillOrder, makeApp, sampleValue, usesAppEngine, writeApp, writeCustomRegistry } from "./engine-app.mjs";
 
@@ -1022,7 +1023,8 @@ function engineContext(job, plan) {
   const studies = (job.studies ?? [])
     .map((st) => `## ${st.name}\n${String(st.study).slice(0, 1600)}`)
     .join("\n\n");
-  return { brief: job.brief, plan, direction: job.direction, studies, library: job.library, media: engineMedia(), facts, components: landingComponents(job), mustUse: job.mustUse, logo: job.logo ?? null };
+  const notes = photoNotesText(job);
+  return { brief: notes ? `${job.brief}\n\n${notes}\nUse em cada seção a foto cujo conteúdo combina com o texto dela.` : job.brief, plan, direction: job.direction, studies, library: job.library, media: engineMedia(), facts, components: landingComponents(job), mustUse: job.mustUse, logo: job.logo ?? null };
 }
 /** Peças do kit de sites que a Nexus já aprendeu (e a que está aprendendo agora). */
 const landingComponents = (job) => (job.components ?? []).filter((c) => c.target === "landing" && c.name && c.code);
@@ -1114,7 +1116,9 @@ async function customScenes(job, plan) {
       `Plano:\n${String(plan).slice(0, 5000)}`,
       job.changes ? `O cliente pediu agora (ajuste):\n${job.changes}` : "",
       `Fotos disponíveis: ${media.length ? media.join(", ") : "nenhuma"}`,
+      photoNotesText(job),
       job.logo ? `Logo do cliente: ${job.logo}` : "",
+      job.brandName ? `Nome da marca (lido da logo): ${job.brandName}. Use exatamente este nome.` : "",
       existing.length ? `Cenas que o site já tem: ${existing.map((c) => `${c.name} (${c.doc})`).join("; ")}. Para MUDAR uma delas use o MESMO nome; só crie nova se o pedido for outra coisa; se o pedido não mexe nelas, devolva scenes vazio.` : "",
       direction ? `Direção de arte:\n${direction}` : "",
     ].filter(Boolean).join("\n\n"),
@@ -1142,7 +1146,8 @@ async function writeScene(job, sc, problems = []) {
     ? `\n\nA versão atual da cena NÃO passou no teste do navegador. Problemas medidos:\n- ${problems.join("\n- ")}\n\nCódigo atual:\n\`\`\`tsx\n${current.slice(0, 30000)}\n\`\`\`\nCorrija a CAUSA de cada problema (não esconda a cena, não tire a animação pedida) e devolva os dois arquivos completos.`
     : "";
   event("step", problems.length ? `Cena ${sc.name}: corrigindo o que o teste achou` : `Cena sob medida ${sc.name}: ${sc.description.slice(0, 180)}`);
-  const files = await ask(job, sceneGuide({ scene: sc, brief: job.brief, theme, media: engineMedia() }) + extra, { strong: problems.length > 1 ? "codex" : "claude" });
+  const notes = photoNotesText(job);
+  const files = await ask(job, sceneGuide({ scene: sc, brief: job.brief, theme, media: engineMedia() }) + (notes ? `\n\n${notes}` : "") + extra, { strong: problems.length > 1 ? "codex" : "claude" });
   const code = files.find((f) => f.path === `src/kit/custom/${sc.name}.tsx`);
   if (!code) {
     event("info", `A IA não entregou o código da cena ${sc.name}.`);
@@ -1253,6 +1258,24 @@ export async function sceneIssues(job) {
           }, t.id).catch(() => []);
           if (prev) steps.push(sig.reduce((n, v, k) => n + (v !== prev[k] ? 1 : 0), 0));
           prev = sig;
+          // V47: texto da cena fora da própria seção = letra por cima de letra quando a próxima seção chega
+          const leak = await page.evaluate((id) => {
+            const el = document.getElementById(id);
+            const box = (el.closest(".pin-spacer") ?? el).getBoundingClientRect();
+            const sec = el.getBoundingClientRect();
+            const top = Math.min(box.top, sec.top), bottom = Math.max(box.bottom, sec.bottom);
+            let worst = 0;
+            for (const t of el.querySelectorAll("h1,h2,h3,p,li,a,button,figcaption")) {
+              const r = t.getBoundingClientRect();
+              if (r.width < 4 || r.height < 4 || !(t.innerText || "").trim()) continue;
+              let o = 1;
+              for (let p = t; p && p !== el.parentElement; p = p.parentElement) o *= Number(getComputedStyle(p).opacity);
+              if (o < 0.2) continue;
+              worst = Math.max(worst, r.bottom - bottom, top - r.top);
+            }
+            return Math.round(worst);
+          }, t.id).catch(() => 0);
+          if (leak > 24) add(name, `No ${label} o texto da cena sai da própria seção (${leak}px) e fica por cima da seção vizinha ao rolar. Mantenha tudo dentro da seção: o que se move com translate precisa terminar dentro dela (ou sumir com opacity 0 no fim).`);
         }
         // e de uma vez, rápido (como quem desce com o dedo), para pegar travada
         for (let y = from; y < to; y += 140) {
@@ -1771,6 +1794,92 @@ async function freeGate(job, res, fixes) {
   return res;
 }
 
+/**
+ * V47: antes de montar o site — (1) descobre qual imagem é a LOGO e lê o nome escrito nela (também entre as que
+ * vieram como referência); (2) converte as fotos pesadas para WebP e atualiza o código do projeto anterior.
+ */
+/** V47: o que cada foto do cliente mostra (lido por uma IA que enxerga) + a regra de casar animação com a foto. */
+function photoNotesText(job) {
+  const notes = (job.photoNotes ?? []).filter((x) => x?.name && x?.says);
+  if (!notes.length) return "";
+  return [
+    "O QUE CADA FOTO MOSTRA DE VERDADE (a animação tem que combinar com isto):",
+    ...notes.map((x) => `- assets/${x.name}: ${x.says}`),
+    "REGRA: só anime o que existe na foto (zoom lento, paralaxe, revelar com máscara, foco, troca suave entre fotos). Nunca invente objeto que a foto não tem nem desenhe por cima dela algo que não combina; escolha para cada cena a foto cujo conteúdo conta aquela parte da história.",
+  ].join("\n");
+}
+
+/** V47: ajuste de site do motor recebe o kit atual (correções de travamento/fotos chegam no projeto antigo). */
+function refreshKit() {
+  if (!usesEngine(WORK)) return 0;
+  const from = path.join(HERE, "templates", "landing", "src", "kit");
+  let n = 0;
+  for (const f of fs.readdirSync(from)) {
+    const src = path.join(from, f);
+    if (!fs.statSync(src).isFile()) continue; // a pasta custom/ (cenas do projeto) fica como está
+    fs.copyFileSync(src, path.join(WORK, "src", "kit", f));
+    n++;
+  }
+  return n;
+}
+
+async function prepareClientMedia(job) {
+  if (job.base && refreshKit()) event("info", "Kit de seções atualizado para a versão mais nova (correções de rolagem e fotos).");
+  const assetsDir = path.join(WORK, "public", "assets");
+  fs.mkdirSync(assetsDir, { recursive: true });
+  const refDir = path.join(WORK, ".refs");
+  const refs = [];
+  for (const name of (job.references ?? []).slice(0, 8)) {
+    try {
+      const bytes = await api("GET", null, `&asset=file&name=${encodeURIComponent(name)}`);
+      fs.mkdirSync(refDir, { recursive: true });
+      fs.writeFileSync(path.join(refDir, name), bytes);
+      refs.push(name);
+    } catch {
+      /* referência que não baixa fica de fora */
+    }
+  }
+  const files = [...(job.assets ?? []).map((n) => path.join(assetsDir, n)), ...refs.map((n) => path.join(refDir, n))].filter((f) => fs.existsSync(f) && /\.(png|jpe?g|webp)$/i.test(f));
+  if (files.length) {
+    try {
+      const thumbs = await thumbnails(files.slice(0, 16));
+      if (thumbs.length) {
+        await stage("lendo a logo e as fotos do cliente");
+        const r = await api("POST", { op: "vision", prompt: LOGO_PROMPT(thumbs.length), images: thumbs.map((t) => ({ mime: t.mime, b64: t.b64 })) });
+        const found = parseLogoAnswer(r?.content, thumbs.length);
+        const says = parsePhotoCaptions(r?.content, thumbs.length);
+        job.photoNotes = Object.entries(says)
+          .filter(([i]) => !thumbs[i].file.startsWith(refDir))
+          .map(([i, t]) => ({ name: path.basename(thumbs[i].file), says: t }))
+          .filter((x) => !found || x.name !== path.basename(thumbs[found.logoIndex].file));
+        if (found) {
+          const file = thumbs[found.logoIndex].file;
+          const name = path.basename(file);
+          if (file.startsWith(refDir)) {
+            fs.copyFileSync(file, path.join(assetsDir, name));
+            job.assets = [...(job.assets ?? []), name];
+          }
+          if (!job.logo) job.logo = name;
+          if (found.name) job.brandName = found.name;
+          event("info", `Logo do cliente: ${name}${found.name ? ` — nome da marca: "${found.name}"` : ""}. O site usa esse nome.`);
+        }
+      }
+    } catch (e) {
+      event("info", `Não consegui ler a logo agora (${String(e.message).slice(0, 80)}); sigo com o nome do pedido.`);
+    }
+  }
+  fs.rmSync(refDir, { recursive: true, force: true });
+  const map = await optimizeAssets(WORK, job.assets ?? [], { log: (m) => console.log(m) });
+  if (Object.keys(map).length) {
+    job.assets = (job.assets ?? []).map((n) => map[n] ?? n);
+    job.photoNotes = (job.photoNotes ?? []).map((x) => ({ ...x, name: map[x.name] ?? x.name }));
+    if (job.logo && map[job.logo]) job.logo = map[job.logo];
+    const n = rewriteRefs(WORK, map);
+    event("info", `${Object.keys(map).length} foto(s) convertida(s) para WebP leve (o site não trava ao rolar)${n ? `; ${n} arquivo(s) do projeto atualizados` : ""}.`);
+  }
+  setSiteRules({ brandName: job.brandName ?? "", logo: job.logo ?? "" });
+}
+
 async function main() {
   const job = await api("GET");
   console.log(`=== Projeto ${job.id} (${job.type}) ${job.base ? "a partir de projeto aprovado" : "a partir do modelo base"}`);
@@ -1785,6 +1894,7 @@ async function main() {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, bytes);
   }
+  if (job.type !== "livre") await prepareClientMedia(job);
   if (job.type !== "livre") ensureBrandIcons(job);
   event("step", job.base ? "Abrindo o projeto anterior para ajustar" : `Começando: ${job.plan?.name ?? "projeto"}`);
   if (job.studies?.length || job.library) event("info", `Aprendendo com: ${[...(job.studies ?? []).map((st) => st.name), ...(job.library ? ["documentos da Biblioteca"] : [])].join(", ")}`);
