@@ -83,3 +83,10 @@ test("makeSpec: recusa a 1ª resposta errada, aceita a 2ª e nunca pede código"
   assert.equal(r.spec.brand.name, "Maison Étoile");
   assert.ok(specGuide().includes("scroll-story"));
 });
+
+import { specRank } from "./engine.mjs";
+test("V49: plano completo com 4 avisos vale mais que plano de 3 seções", () => {
+  const full = { spec: { sections: Array.from({ length: 11 }, () => ({})) }, errors: ["a", "b", "c", "d"] };
+  const tiny = { spec: { sections: Array.from({ length: 3 }, () => ({})) }, errors: ["x", "y"] };
+  assert.ok(specRank(full) < specRank(tiny));
+});

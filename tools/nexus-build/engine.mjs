@@ -186,7 +186,8 @@ export function validateSpec(raw, ctx = {}) {
     const s = { type, id };
     if (NAV_OK.has(type) && str(s0.nav, 18)) s.nav = str(s0.nav, 18);
     const need = (k, max) => {
-      const v = str(s0[k], max);
+      // V49: título faltando não derruba a seção inteira: usa o rótulo do menu ou o sobretítulo
+      const v = str(s0[k], max) || (k === "title" ? str(s0.nav, max) || str(s0.eyebrow, max) || TITLE_FALLBACK[type] || "" : "");
       if (!v) errors.push(`${where}: falta "${k}".`);
       else if (GENERIC.test(v)) errors.push(`${where}: "${k}" está genérico ("${v}"). Escreva o texto real do negócio.`);
       return v;
@@ -364,6 +365,11 @@ export const usesEngine = (dir) => fs.existsSync(path.join(dir, "src", "kit", "S
  * Pede o plano ao modelo e confere, até 3 tentativas. deps: { askText(system, user) → string, event(kind, text, extra), log }
  * Retorna o plano conferido (completado pela Nexus se o modelo não acertou tudo).
  */
+const TITLE_FALLBACK = { contact: "Fale com a gente", faq: "Perguntas frequentes", process: "Como funciona", location: "Onde estamos", "cta-band": "Vamos conversar?" };
+
+/** Melhor tentativa: um site completo com poucos erros vale mais que um site pela metade "sem erro". */
+export const specRank = (v) => (v?.spec ? v.errors.length + (v.spec.sections.length < 6 ? 20 : 0) - Math.min(v.spec.sections.length, 11) * 0.1 : Infinity);
+
 export async function makeSpec({ brief, plan, direction, studies, library, media, facts, current, changes, issues, components = [], mustUse, logo }, deps) {
   const system = [
     specGuide(components),
@@ -391,7 +397,7 @@ export async function makeSpec({ brief, plan, direction, studies, library, media
     const v = raw ? validateSpec(raw, { media, facts, components, logo }) : { spec: null, errors: ["Não veio um JSON válido."] };
     for (const m of [mustUse].flat().filter(Boolean)) if (v.spec && !v.spec.sections.some((x) => x.type === "custom" && x.component === m)) v.errors.push(`Faltou a seção custom com o componente ${m}.`);
     deps.log?.(`plano do site (tentativa ${round}): ${v.errors.length} problema(s)`);
-    if (v.spec && (!best || v.errors.length < best.errors.length)) best = v;
+    if (v.spec && (!best || specRank(v) < specRank(best))) best = v;
     if (v.spec && !v.errors.length) break;
     deps.event?.("fix", `A Nexus recusou o plano do modelo (${v.errors.length} problema(s)) e pediu para refazer`, { code: v.errors.join("\n").slice(0, 1500), path: "plano" });
     user = `${base}\n\nSua resposta anterior foi recusada pela conferência da Nexus. Corrija TODOS estes pontos e devolva o JSON completo:\n- ${v.errors.join("\n- ")}`;

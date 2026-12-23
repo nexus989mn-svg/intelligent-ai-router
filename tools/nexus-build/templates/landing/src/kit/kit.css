@@ -50,7 +50,9 @@
 .kit-hero { position: relative; min-height: 100svh; display: grid; align-items: end; overflow: hidden; isolation: isolate; }
 .kit-hero__bg, .kit-hero__fg { position: absolute; inset: -6% 0; z-index: -2; }
 .kit-hero__fg { z-index: -1; }
-.kit-hero__shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, color-mix(in oklab, var(--bg) 35%, transparent) 0%, transparent 35%, color-mix(in oklab, var(--bg) 92%, transparent) 100%); }
+/* V49: texto do topo sempre legível, mesmo em foto cheia de detalhe */
+.kit-hero__shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(180deg, color-mix(in oklab, var(--bg) 40%, transparent) 0%, transparent 28%, color-mix(in oklab, var(--bg) 60%, transparent) 55%, color-mix(in oklab, var(--bg) 95%, transparent) 100%); }
+.kit-hero__content { text-shadow: 0 2px 18px color-mix(in oklab, var(--bg) 70%, transparent); }
 .kit-hero__content { padding: 8rem var(--pad) clamp(4rem, 10vw, 7rem); max-width: var(--maxw); width: 100%; margin: 0 auto; }
 .kit-hero__title { font-size: clamp(2.8rem, 9vw, 7.5rem); max-width: 14ch; }
 .kit-scroll-hint { position: absolute; left: 50%; bottom: 1.4rem; width: 26px; height: 42px; border: 1.5px solid color-mix(in oklab, var(--text) 50%, transparent); border-radius: 14px; transform: translateX(-50%); }

@@ -1275,6 +1275,18 @@ export async function sceneIssues(job) {
             }
             return Math.round(worst);
           }, t.id).catch(() => 0);
+          // V49: texto cortado dentro de caixinha pequena (ex.: "Molho de" sem o resto)
+          const cut = await page.evaluate((id) => {
+            const el = document.getElementById(id);
+            const out = [];
+            for (const t of el.querySelectorAll("*")) {
+              const st = getComputedStyle(t);
+              if (!/hidden|clip/.test(st.overflow + st.overflowX + st.overflowY) || !(t.innerText || "").trim() || t.children.length > 3) continue;
+              if (t.scrollWidth > t.clientWidth + 2 || t.scrollHeight > t.clientHeight + 4) out.push((t.innerText || "").trim().slice(0, 30));
+            }
+            return out.slice(0, 3);
+          }, t.id).catch(() => []);
+          if (cut.length) add(name, `No ${label} tem texto cortado dentro da cena: ${cut.map((x) => `"${x}"`).join(", ")}. A caixa tem que crescer com o texto (sem altura/largura fixa em texto) ou o texto tem que ser menor.`);
           if (leak > 24) add(name, `No ${label} o texto da cena sai da própria seção (${leak}px) e fica por cima da seção vizinha ao rolar. Mantenha tudo dentro da seção: o que se move com translate precisa terminar dentro dela (ou sumir com opacity 0 no fim).`);
         }
         // e de uma vez, rápido (como quem desce com o dedo), para pegar travada
