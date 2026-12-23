@@ -299,9 +299,15 @@ export function techniqueNotes(all: Study[], max = 8, each = 550) {
  * V58: o pedido citou um site estudado ("no estilo do risko.vexion.site", "copia o site da cacau-show")?
  * Então a construção parte do código inteiro dele (remix): só o conteúdo muda.
  */
+export function wantsExactCopy(text: string) {
+  return /\b(copi(a|e|ar|ando)|clon(e|a|ar)|igualzinho|id[eê]ntico|exatamente igual|cópia (fiel|exata|inteira)|mesmo site)\b/i.test(text);
+}
+
 export function remixRefFor(all: { id: string; name: string; source: string; source_url?: string | null; source_zip?: string | null }[], text: string) {
   const low = text.toLowerCase();
   if (!low.trim()) return null;
+  // V59: referência é ESTUDO (técnica e inspiração). Cópia inteira só quando o dono pede com essas palavras.
+  if (!wantsExactCopy(low)) return null;
   const norm = (x: string) => x.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
   for (const s of all) {
     if (s.source !== "referencia" || (!s.source_url && !s.source_zip)) continue;

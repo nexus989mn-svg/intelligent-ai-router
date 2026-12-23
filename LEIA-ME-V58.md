@@ -49,3 +49,9 @@ V58.4 (identidade visual e objeto do cliente no remix):
 - Conferente: reprova se sobrar cor de marca da referência; pega texto escrito pelo CSS (content:"…").
 - Lógica de design (9 ideias aprendidas dos sites premiados) vai para o roteirista se INSPIRAR e combinar de outro jeito.
 - Corrigido: WhatsApp do cliente perdia o 9; nome da referência sobrava dentro de link codificado.
+
+V58.5 (Fotógrafo):
+- Remix sem foto do cliente: cada imagem de produto/cena do site de referência (galeria, cards, fotos) é CONSTRUÍDA
+  para o negócio do cliente pela IA de imagem da Nexus, no mesmo tamanho. Se a IA de imagem falhar, busca na internet
+  uma foto de licença livre (Openverse: CC0, domínio público ou CC BY) e guarda os créditos em creditos-imagens.txt.
+- Conferente compara com as cores da referência lidas antes de qualquer troca.

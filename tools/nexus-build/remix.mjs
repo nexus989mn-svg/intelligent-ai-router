@@ -317,8 +317,8 @@ export const REMIX_SYSTEM = [
   "Regras: nada do site original pode sobrar (nome, marca, produtos, frases, endereços, telefones, redes). Não invente preço, endereço, horário, avaliação ou número que o cliente não deu: troque por algo verdadeiro e genérico do negócio dele, ou deixe vazio (\"\").",
   "Textos de interface neutros (\"Menu\", \"Fechar\", \"Voltar ao início\", \"Anterior\", \"Próximo\") podem ficar iguais (não liste).",
   "Cores: proponha a nova paleta trocando as cores principais do site pelas do cliente (mesmo papel: fundo, texto, destaque).",
-  "Imagens: para cada imagem do site original que mostra o produto/serviço, escolha a foto do cliente que faz o MESMO papel (ou \"manter\" se for textura/fundo neutro, ou \"remover\").",
-  'Responda SÓ JSON: {"textos":{"<número>":"novo texto"},"cores":{"#antiga":"#nova"},"imagens":{"<caminho da imagem original>":"<nome da foto do cliente>|manter|remover"}}',
+  "Imagens: para CADA imagem do site original que mostra produto, pessoa, lugar ou cena (galeria, cards, fotos), escolha a foto do cliente que faz o MESMO papel. Se o cliente NÃO mandou foto para aquele papel, a imagem tem que ser CONSTRUÍDA para o negócio dele: responda {\"gerar\":\"prompt em inglês de uma foto realista do produto/cena do cliente, no mesmo enquadramento e clima da original\",\"busca\":\"2 a 4 palavras em inglês para achar uma foto livre parecida\"}. Use \"manter\" só para textura/fundo neutro sem produto, e \"remover\" para o que não faz sentido.",
+  'Responda SÓ JSON: {"textos":{"<número>":"novo texto"},"cores":{"#antiga":"#nova"},"imagens":{"<caminho da imagem original>":"<nome da foto do cliente>|manter|remover|{\"gerar\":\"...\",\"busca\":\"...\"}"}}',
 ].join("\n");
 
 

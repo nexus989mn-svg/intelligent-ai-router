@@ -31,6 +31,8 @@ export type Section =
   | { type: "cta-band"; id: string; title: string; text?: string; cta: string }
   | { type: "contact"; id: string; nav?: string; eyebrow?: string; title: string; text?: string; options?: string[] }
   | { type: "location"; id: string; nav?: string; title: string; address: string; hours?: string; mapsUrl?: string }
+  | { type: "immersion"; id: string; nav?: string; eyebrow?: string; title: string; subtitle?: string; result: Media; stages: { title: string; text: string; label?: string; kind?: "linhas" | "cor" | "camada" | "revelar"; media?: Media; tool?: Media }[]; items?: { label: string; media?: Media }[] }
+  | { type: "shop"; id: string; nav?: string; eyebrow?: string; title: string; intro?: string; items: { name: string; text?: string; price?: string; media?: Media }[] }
   | { type: "custom"; id: string; nav?: string; component: string; props?: Record<string, unknown> };
 
 export type SiteSpec = {

@@ -148,6 +148,8 @@ function mediaSlots(spec) {
     const push = (owner, key, list, i) => owner?.[key]?.src !== undefined && slots.push({ section: s, owner, key, list, i });
     if (s.type === "hero-layers") (push(s, "background"), push(s, "foreground"));
     if (s.type === "hero-split" || s.type === "split-media") push(s, "media");
+    // V59: na imersão e na loja o produto aparece de propósito mais de uma vez (na cena e no card): não troca
+    if (s.type === "immersion" || s.type === "shop") continue;
     for (const k of ["steps", "items"]) if (Array.isArray(s[k])) s[k].forEach((it, i) => push(it, "media", s[k], i));
   }
   return slots;

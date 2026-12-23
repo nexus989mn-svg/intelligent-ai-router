@@ -25,6 +25,8 @@ const SECTION_DOC = {
   "cta-band": "Faixa de chamada com botão de WhatsApp. Props: title, text?, cta.",
   "contact": "Formulário que monta a mensagem e abre o WhatsApp (sem servidor). Props: eyebrow?, title, text?, options? [assuntos].",
   "location": "Endereço e horário com botão para o mapa. Props: title, address, hours?, mapsUrl?.",
+  "immersion": "IMERSÃO (V59): o RESULTADO do negócio se constrói na rolagem, etapa por etapa, com os materiais e produtos DO CLIENTE. Invente o RITUAL do nicho (não copie a cena de site nenhum). Cada etapa escolhe como constrói: 'linhas' (o resultado se desenha, traçado da foto), 'cor' (o resultado se pinta), 'camada' (uma foto do cliente entra por cima da anterior: camadas de bolo, ingredientes, peças, roupa) ou 'revelar' (foto nova varre a anterior: antes e depois de corte, reforma, pele, carro). 'tool' é uma FOTO do cliente do objeto que trabalha naquela etapa (bico de confeitar, máquina, pincel, ferramenta, o próprio produto); sem foto adequada, deixe sem tool. Props: eyebrow?, title, subtitle?, result {src, alt} (foto do resultado pronto), stages [3-6 {title, text, label (anotação curta escrita à mão), kind ('linhas'|'cor'|'camada'|'revelar'), media? {src, alt} (obrigatório em camada/revelar), tool? {src, alt}}], items? [até 6 {label, media {src, alt}}] (produtos usados, aparecem no fim).",
+  "shop": "LOJA na página (V59): cards dos produtos com botão Adicionar, carrinho e envio do pedido pelo WhatsApp do cliente. Preço só se o cliente informou (senão fica 'Sob consulta'). Props: eyebrow?, title, intro?, items [2-12 {name, text?, price? (como o cliente passou, ex. 'R$ 24,90'), media {src, alt}}].",
 };
 export const SECTION_TYPES = Object.keys(SECTION_DOC);
 const NAV_OK = new Set(SECTION_TYPES.filter((t) => t !== "marquee" && t !== "cta-band" && t !== "text-reveal"));
@@ -49,6 +51,7 @@ export function specGuide(components = []) {
     "REGRAS:",
     "- A primeira seção é hero-layers ou hero-split. Use de 7 a 11 seções, alternando o ritmo (tela cheia, grade, faixa, frase, galeria).",
     "- Cinematográfico: inclua scroll-story OU horizontal-gallery (de preferência os dois) e pelo menos um entre text-reveal, process e split-media.",
+    "- IMERSÃO (V59): todo negócio que vende produto ou faz algo com as mãos ganha uma seção immersion logo depois da abertura: invente o RITUAL do cliente com os materiais e produtos DELE (não copie a cena de site nenhum) e use como result a foto do resultado pronto. Se o cliente vende produtos, inclua uma seção shop com os produtos que aparecem na cena.",
     "- Termine com contact (e/ou cta-band) quando houver WhatsApp; location se houver endereço.",
     "- 'nav' (rótulo curto do menu, 1-2 palavras) nas seções principais (4 a 7). Não ponha nav em marquee, cta-band e text-reveal.",
     `- Fontes: fontDisplay entre ${FONTS.display.join(", ")}; fontBody entre ${FONTS.body.join(", ")}.`,
@@ -258,6 +261,30 @@ export function validateSpec(raw, ctx = {}) {
         Object.assign(s, { eyebrow: opt("eyebrow", 50), title: need("title", 90), text: opt("text", 220) });
         s.options = (Array.isArray(s0.options) ? s0.options : []).map((o) => str(o, 50)).filter(Boolean).slice(0, 8);
         break;
+      case "immersion":
+        Object.assign(s, { eyebrow: opt("eyebrow", 50), title: need("title", 90), subtitle: opt("subtitle", 220) });
+        s.result = pic(s0.result, `${where}.result`);
+        if (!s.result.src) errors.push(`${where}: a imersão precisa de "result" com a foto do resultado pronto (da lista de mídias).`);
+        s.stages = arr("stages", 3, 6, (x, w) => {
+          const o = { ...item(x, w, [["title", 60, true], ["text", 220, true], ["label", 40, false]]) };
+          const k = String(x.kind ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+          if (["linhas", "cor", "camada", "revelar"].includes(k)) o.kind = k;
+          if (x.media?.src) o.media = pic(x.media, `${w}.media`);
+          if ((o.kind === "camada" || o.kind === "revelar") && !o.media?.src) { errors.push(`${w}: etapa "${o.kind}" precisa de "media" com uma foto do cliente.`); o.kind = "cor"; delete o.media; }
+          if (x.tool && typeof x.tool === "object" && x.tool.src) { const t = pic(x.tool, `${w}.tool`); if (t.src) o.tool = t; }
+          return o;
+        });
+        s.items = (Array.isArray(s0.items) ? s0.items : []).slice(0, 6).map((x, j) => ({ label: str(x?.label, 40), media: pic(x?.media, `${where}.items[${j}].media`) })).filter((x) => x.label);
+        break;
+      case "shop":
+        Object.assign(s, { eyebrow: opt("eyebrow", 50), title: need("title", 90), intro: opt("intro", 240) });
+        s.items = arr("items", 2, 12, (x, w) => {
+          const o = { ...item(x, w, [["name", 60, true], ["text", 160, false], ["price", 24, false]]), media: pic(x.media, `${w}.media`) };
+          // preço só como o cliente passou (com R$ e número); nada inventado em formato estranho
+          if (o.price && !/\d/.test(o.price)) delete o.price;
+          return o;
+        });
+        break;
       case "location":
         Object.assign(s, { title: need("title", 90), address: need("address", 160), hours: opt("hours", 120) });
         if (/^https:\/\/(www\.)?(google\.[a-z.]+\/maps|maps\.app\.goo\.gl|goo\.gl\/maps)/.test(String(s0.mapsUrl ?? ""))) s.mapsUrl = String(s0.mapsUrl);
@@ -274,7 +301,7 @@ export function validateSpec(raw, ctx = {}) {
   const openingOk = ctx.opening && sections[0]?.type === "custom" && sections[0].component === ctx.opening;
   if (ctx.opening && !openingOk) errors.push(`A primeira seção tem que ser a cena de abertura {"type":"custom","component":"${ctx.opening}"} (ela substitui o hero).`);
   if (!ctx.opening && (!sections.length || !/^hero-/.test(sections[0].type))) errors.push("A primeira seção tem que ser hero-layers ou hero-split.");
-  if (!hasScene && !sections.some((s) => s.type === "scroll-story" || s.type === "horizontal-gallery")) errors.push("Falta a cena assinatura: inclua scroll-story ou horizontal-gallery.");
+  if (!hasScene && !sections.some((s) => s.type === "scroll-story" || s.type === "horizontal-gallery" || s.type === "immersion")) errors.push("Falta a cena assinatura: inclua scroll-story ou horizontal-gallery.");
   // com cena sob medida o ritmo é do roteiro; sem cena, o kit pede variedade
   if (!hasScene && !sections.some((s) => ["text-reveal", "process", "split-media"].includes(s.type))) errors.push("Inclua pelo menos um entre text-reveal, process e split-media.");
   if (sections.length < (hasScene ? 4 : 6)) errors.push(`Só ${sections.length} seções: use ${hasScene ? "de 5 a 10" : "de 7 a 11"}.`);
@@ -291,7 +318,7 @@ export function completeSpec(spec) {
   const openingScene = s.sections[0]?.type === "custom";
   if (!s.sections.length || (!/^hero-/.test(s.sections[0].type) && !openingScene))
     s.sections.unshift({ type: "hero-layers", id: "inicio", nav: "Início", title: s.brand.name || "Bem-vindo", subtitle: s.brand.tagline, cta: s.contact.whatsapp ? "Falar no WhatsApp" : undefined, background: { src: "", alt: "" } });
-  if (!s.sections.some((x) => x.type === "scroll-story" || x.type === "horizontal-gallery" || x.type === "custom")) {
+  if (!s.sections.some((x) => x.type === "scroll-story" || x.type === "horizontal-gallery" || x.type === "immersion" || x.type === "custom")) {
     const feats = s.sections.find((x) => x.type === "feature-grid");
     if (feats?.items?.length >= 3)
       s.sections.splice(Math.min(2, s.sections.length), 0, { type: "scroll-story", id: "como-fazemos", nav: "Como fazemos", title: feats.title, steps: feats.items.slice(0, 5).map((it) => ({ title: it.title, text: it.text, media: { src: "", alt: it.title } })) });
@@ -347,6 +374,11 @@ export function setSiteRules(r) {
 export function writeSpec(dir, spec) {
   if (SITE_RULES.brandName) forceBrandName(spec, SITE_RULES.brandName);
   if (SITE_RULES.facts) stripInventedFacts(spec, SITE_RULES.facts);
+  // V59: preço na loja só se o cliente escreveu aquele valor no pedido (a IA não inventa preço)
+  if (SITE_RULES.facts !== undefined) for (const sec of spec?.sections ?? []) if (sec.type === "shop") for (const it of sec.items ?? []) {
+    const n = String(it.price ?? "").replace(/[^\d,]/g, "");
+    if (it.price && (!n || !String(SITE_RULES.facts).replace(/[^\d,]/g, " ").split(/\s+/).includes(n))) delete it.price;
+  }
   if (SITE_RULES.foreign?.length) stripForeignNames(spec, SITE_RULES.foreign, SITE_RULES.brandName || spec?.brand?.name);
   const assetsDir = path.join(dir, "public", "assets");
   const media = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : [];

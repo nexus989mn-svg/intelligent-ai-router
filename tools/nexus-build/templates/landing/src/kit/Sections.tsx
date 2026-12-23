@@ -5,6 +5,8 @@ import { WhatsAppIcon } from "../components/BrandIcons";
 import { whatsappLink } from "../lib/site";
 import { Media } from "./Media";
 import { CustomSection } from "./Custom";
+import Immersion from "./Immersion";
+import Shop from "./Shop";
 import { gsap, ScrollTrigger, useScene } from "./motion";
 import type { Section, SiteSpec } from "./types";
 
@@ -420,6 +422,8 @@ export function RenderSection({ s, spec }: { s: Section; spec: SiteSpec }): Reac
     case "cta-band": return <CtaBand s={s} spec={spec} />;
     case "contact": return <Contact s={s} spec={spec} />;
     case "location": return <Location s={s} />;
+    case "immersion": return <Immersion id={s.id} eyebrow={s.eyebrow} title={s.title} subtitle={s.subtitle} result={s.result} stages={s.stages} items={s.items} />;
+    case "shop": return <Shop id={s.id} eyebrow={s.eyebrow} title={s.title} intro={s.intro} items={s.items} brand={spec.brand.name} />;
     case "custom": return <CustomSection id={s.id} component={s.component} props={s.props} />;
     default: return null;
   }

@@ -8,6 +8,7 @@ import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { CLIENT_LESSONS, ensureScenes, learnGuide, makeSpec, parseJson, parseReview, parseScenes, readSceneFiles, reviewerGuide, sceneDirectorGuide, sceneGuide, setSiteRules, usesEngine, writeComponents, writeSpec } from "./engine.mjs";
+import { cutoutImmersionTools } from "./cutout.mjs";
 import { DESIGN_LOGIC, IDENTITY_SYSTEM, MODEL3D_SYSTEM, collectFonts, collectPalette, isVivid, REMIX_SYSTEM, collectContacts, collectImages, collectTexts, flattenRoot, leftovers, makeStaticProject, mirrorSite, replaceColors, replaceEverywhere } from "./remix.mjs";
 import { LOGO_PROMPT, optimizeAssets, parseLogoAnswer, parsePhotoCaptions, rewriteRefs, thumbnails } from "./media.mjs";
 import { makeBlueprint, pieceComponent, pieceGuide, similarLearned, usesFreeEngine, writeFreeBase } from "./engine-free.mjs";
@@ -1593,6 +1594,7 @@ async function engineSite(job, plan) {
   // V45: toda cena programada para este cliente entra no site (se o modelo esqueceu, a Nexus coloca)
   const spec = ensureScenes(made.spec, projectScenes(job));
   writeSpec(WORK, spec);
+  await immersionTools(spec);
   // V51: guarda a "cara" deste site para o próximo não sair igual
   api("POST", { op: "layout", layout: { types: spec.sections.map((x) => (x.type === "custom" ? `custom:${x.component}` : x.type)), fonts: [spec.theme?.fontDisplay, spec.theme?.fontBody].filter(Boolean), palette: `${spec.theme?.mode ?? ""} ${spec.theme?.bg ?? ""} ${spec.theme?.accent ?? ""}` } }).catch(() => undefined);
   const kinds = spec.sections.map((x) => x.type).join(" → ");
@@ -1602,6 +1604,18 @@ async function engineSite(job, plan) {
     code: JSON.stringify(spec, null, 2).slice(0, 2500),
   });
   await publishPreview(job, "plano montado");
+}
+
+/** V59 — as fotos que viram "ferramenta" na imersão saem recortadas (sem fundo) ou a etapa fica sem ferramenta. */
+async function immersionTools(spec) {
+  if (!spec?.sections?.some((s) => s.type === "immersion" && s.stages?.some((st) => st.tool?.src && !/-recorte\.png$/.test(st.tool.src)))) return;
+  const prev = AGENT;
+  setAgent("Fotógrafo");
+  await stage("recortando as ferramentas da imersão (tirando o fundo das fotos)");
+  const { ok, bad } = await cutoutImmersionTools(spec, path.join(WORK, "public"), (m) => event("info", m));
+  writeSpec(WORK, spec);
+  if (ok) event("image", `Recorte: ${ok} ferramenta(s) sem fundo, conferidas${bad ? `; ${bad} descartada(s)` : ""}`);
+  setAgent(prev);
 }
 
 /** Conferência (código + navegador). Se algo falhar, a Nexus ajusta o PLANO, não o código. */
@@ -1616,7 +1630,9 @@ async function engineGate(job, plan, res, fixes) {
     }
     event("fix", `Conferência: ${issues.length} ponto(s); a Nexus ajusta o plano do site (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 2000), path: "qualidade" });
     const { spec } = await makeSpec({ ...engineContext(job, plan), current: readSpec(), issues }, engineDeps(job));
-    writeSpec(WORK, ensureScenes(spec, projectScenes(job)));
+    const again = ensureScenes(spec, projectScenes(job));
+    writeSpec(WORK, again);
+    await immersionTools(again);
     res = await fixLoop(job, "pós-ajuste do plano");
     fixes.push(...res.fixes);
   }
@@ -2210,7 +2226,8 @@ async function remixLoad(job) {
     fs.rmSync(WORK, { recursive: true, force: true });
     fs.cpSync(dir, WORK, { recursive: true });
     fs.rmSync(dir, { recursive: true, force: true });
-    job.remixed = { kind, name: r.name, url: r.url, contacts: collectContacts(WORK) };
+    // V58.5: as cores de marca da referência são lidas ANTES de qualquer troca (a conferência compara com elas)
+    job.remixed = { kind, name: r.name, url: r.url, contacts: collectContacts(WORK), palette: collectPalette(WORK).slice(0, 30) };
     event("file", `Remix: código de ${r.name} aberto (${kind === "static" ? "site estático" : "projeto Vite/React"})`, { files: walkTop(WORK) });
     return true;
   } catch (e) {
@@ -2298,7 +2315,60 @@ async function remixContent(job, plan) {
   // imagens: a foto do cliente vai por cima da imagem que faz o mesmo papel (no mesmo formato, mesmo nome)
   let nImg = 0;
   const sharp = (await import("sharp")).default;
-  for (const [img, pick] of Object.entries(out?.imagens ?? {})) {
+  // V58.5 — Fotógrafo: sem foto do cliente para aquele papel, a imagem é CONSTRUÍDA (IA de imagem da Nexus)
+  // e, se não der, buscada na internet só com licença livre (Openverse: CC0, domínio público ou CC BY com crédito)
+  const credits = [];
+  let nMade = 0;
+  const imgPlan = Object.entries(out?.imagens ?? {});
+  const toMake = imgPlan.filter(([, v]) => v && typeof v === "object" && (v.gerar || v.busca)).slice(0, 12);
+  if (toMake.length) setAgent("Fotógrafo");
+  for (const [img, v] of toMake) {
+    const target = path.join(WORK, String(img).replace(/^\/+/, ""));
+    if (!fs.existsSync(target) || !/\.(png|jpe?g|webp|avif)$/i.test(target)) continue;
+    await stage(`construindo a imagem ${path.basename(target)}`);
+    let bytes = null;
+    let how = "";
+    if (v.gerar) {
+      try {
+        const r = await api("POST", { op: "image", name: path.basename(target).replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 40), prompt: String(v.gerar).slice(0, 800), kind: "image" });
+        if (r?.base64) (bytes = Buffer.from(r.base64, "base64")), (how = "criada pela IA de imagem");
+      } catch (e) {
+        console.error("imagem:", e.message);
+      }
+    }
+    if (!bytes && (v.busca || v.gerar)) {
+      try {
+        const q = encodeURIComponent(String(v.busca || v.gerar).split(/\s+/).slice(0, 5).join(" "));
+        const res = await (await fetch(`https://api.openverse.org/v1/images/?q=${q}&license=cc0,pdm,by&page_size=12&mature=false`, { headers: { "User-Agent": "Nexus IA (site builder)" } })).json();
+        const hit = (res?.results ?? []).find((x) => (x.width ?? 0) >= 600 && /^https?:/.test(x.url ?? ""));
+        if (hit) {
+          const got = await fetch(hit.url, { headers: { "User-Agent": "Nexus IA (site builder)" } });
+          if (got.ok) {
+            bytes = Buffer.from(await got.arrayBuffer());
+            how = `foto livre (${String(hit.license).toUpperCase()})`;
+            credits.push(`${path.basename(target)}: "${hit.title ?? "foto"}" — ${hit.creator ?? "autor desconhecido"} — licença ${String(hit.license).toUpperCase()} ${hit.license_version ?? ""} — ${hit.foreign_landing_url ?? hit.url}`);
+          }
+        }
+      } catch (e) {
+        console.error("busca de imagem:", e.message);
+      }
+    }
+    if (!bytes) continue;
+    try {
+      const meta = await sharp(target).metadata();
+      let p = sharp(bytes).resize({ width: meta.width ?? 1200, height: meta.height ?? undefined, fit: "cover" });
+      const ext = path.extname(target).toLowerCase();
+      p = ext === ".png" ? p.png() : ext === ".webp" ? p.webp({ quality: 82 }) : ext === ".avif" ? p.avif() : p.jpeg({ quality: 84 });
+      fs.writeFileSync(target, await p.toBuffer());
+      nMade++;
+      event("image", `Imagem ${path.basename(target)} ${how}`, { files: [String(img)] });
+    } catch {
+      /* formato que não converteu: fica a original */
+    }
+  }
+  if (credits.length) fs.writeFileSync(path.join(WORK, fs.existsSync(path.join(WORK, "public")) ? "public" : "", "creditos-imagens.txt"), `Imagens de terceiros usadas neste site (licença livre):\n${credits.join("\n")}\n`);
+  if (toMake.length) setAgent("Redator");
+  for (const [img, pick] of imgPlan.filter(([, v]) => typeof v === "string")) {
     const target = path.join(WORK, String(img).replace(/^\/+/, ""));
     const src = path.join(WORK, ".cliente", String(pick));
     if (!fs.existsSync(target) || !fs.existsSync(src) || !/\.(png|jpe?g|webp|avif)$/i.test(target)) continue;
@@ -2314,7 +2384,7 @@ async function remixContent(job, plan) {
     }
   }
   fs.rmSync(path.join(WORK, ".cliente"), { recursive: true, force: true });
-  event("file", `Remix: ${nText} troca(s) de texto, ${nColor} de cor e ${nImg} foto(s) do cliente no lugar das originais`, {
+  event("file", `Remix: ${nText} troca(s) de texto, ${nColor} de cor, ${nImg} foto(s) do cliente e ${nMade} imagem(ns) construída(s) no lugar das originais`, {
     path: "remix.json",
     code: JSON.stringify({ textos: pairs.slice(0, 60), cores: out?.cores ?? {}, imagens: out?.imagens ?? {} }, null, 2).slice(0, 2500),
   });
@@ -2327,7 +2397,6 @@ async function remixIdentity(job, plan) {
   await stage("criando a identidade visual do cliente");
   const palette = collectPalette(WORK).slice(0, 30);
   const fonts = collectFonts(WORK);
-  job.remixed.palette = palette;
   const ctx = [
     `CLIENTE NOVO:\n${job.brief}`,
     `Plano:\n${String(plan).slice(0, 2000)}`,
