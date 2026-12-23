@@ -17,7 +17,6 @@ export const MEMBER_FEATURES: MemberFeature[] = [
   { id: "agents", label: "Agentes (atendimento)", group: "Inteligência", ready: false, hint: "Criar e testar agentes; clientes e contratos só dele" },
   { id: "ai_os", label: "AI OS", group: "Inteligência", ready: false },
   { id: "ai_center", label: "Modelos e especialidades", group: "Gateway IA", ready: false },
-  { id: "omniroute_panel", label: "Painel do OmniRoute", group: "Gateway IA", ready: false },
   { id: "smart_routing", label: "Smart Routing", group: "Gateway IA", ready: false },
   { id: "n8n", label: "Conexão n8n", group: "Gateway IA", ready: false },
   { id: "puter_team", label: "Time do Puter", group: "Inteligência", ready: false },

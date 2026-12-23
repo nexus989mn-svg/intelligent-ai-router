@@ -1,4 +1,4 @@
-// IA → OmniRoute, provedores, catálogo de modelos (com testes reais), especialidades e consumo.
+// IA → provedores, catálogo de modelos (com testes reais), especialidades e consumo.
 // Só modelos GRATUITOS podem ser escolhidos para as especialidades.
 import { ResourcesPanel } from "./ResourcesPanel";
 import { useMemo, useState } from "react";
@@ -42,7 +42,6 @@ const TABS: { id: Tab; label: string; icon: any }[] = [
   { id: "specialties", label: "Especialidades", icon: Sparkles },
   { id: "models", label: "Modelos", icon: Layers },
   { id: "providers", label: "Provedores", icon: Network },
-  { id: "omni", label: "OmniRoute", icon: Cloud },
   { id: "usage", label: "Consumo", icon: Activity },
 ];
 
@@ -129,7 +128,6 @@ export function AiCenterPanel() {
       {o && tab === "specialties" && <SpecialtiesTab o={o} />}
       {o && tab === "models" && <ModelsTab o={o} />}
       {o && tab === "providers" && <ProvidersTab o={o} />}
-      {o && tab === "omni" && <OmniTab o={o} />}
       {o && tab === "usage" && <UsageTab />}
     </div>
   );
@@ -601,124 +599,6 @@ function ProvidersTab({ o }: { o: Overview }) {
         );
       })}
     </ul>
-  );
-}
-
-/* -------------------------------- OmniRoute ------------------------------- */
-function OmniTab({ o }: { o: Overview }) {
-  const qc = useQueryClient();
-  const wake = useServerFn(aiWakeOmniRoute);
-  const discover = useServerFn(aiDiscover);
-  const omni = o.omni;
-  const row = (o.providers as any[]).find((p) => p.slug === "omniroute");
-  const w = useMutation({
-    mutationFn: () => wake(),
-    onSuccess: (r) =>
-      r.awake
-        ? toast.success(`OmniRoute respondeu em ${r.ms} ms`)
-        : toast.message("Sinal enviado. Se ele estava dormindo, leva 60–90 s para acordar."),
-  });
-  const d = useMutation({
-    mutationFn: () => discover({ data: { slug: "omniroute" } }),
-    onSuccess: (r) => {
-      const x = r.results[0];
-      if (!x) toast.error("Rode o SQL da atualização: o OmniRoute ainda não está cadastrado.");
-      else if (x.ok) toast.success(`OmniRoute: ${x.models} modelos no catálogo`);
-      else toast.error(`OmniRoute: ${x.error}`);
-      qc.invalidateQueries({ queryKey: ["ai-catalog"] });
-      qc.invalidateQueries({ queryKey: ["ai-overview"] });
-    },
-  });
-  const steps = [
-    { ok: Boolean(row), label: "Cadastrado na Nexus", hint: "vem do SQL da atualização" },
-    {
-      ok: Boolean(omni.baseUrl) && !omni.localhost,
-      label: "NEXUS_AI_BASE_URL",
-      hint: omni.localhost
-        ? "localhost não funciona: use o endereço público"
-        : (omni.baseUrl ?? "endereço público do seu OmniRoute (Fly.io, VPS…)"),
-    },
-    {
-      ok: omni.hasKey,
-      label: "NEXUS_AI_API_KEY",
-      hint: "chave criada no painel do OmniRoute (API Keys)",
-    },
-    {
-      ok: Boolean(omni.defaultModel),
-      label: "NEXUS_AI_DEFAULT_MODEL (opcional)",
-      hint:
-        omni.defaultModel ||
-        "ex.: auto/coding:free. Sem ele, o OmniRoute só é usado pelas especialidades.",
-    },
-    {
-      ok: Boolean(row?.enabled),
-      label: "Ligado na fila",
-      hint: "ligue em Funções → Provedores depois de testar",
-    },
-  ];
-  return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Panel title="Configuração" icon={Cloud}>
-        <ul className="space-y-2">
-          {steps.map((s) => (
-            <li key={s.label} className="flex items-start gap-2 text-xs">
-              {s.ok ? (
-                <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-[oklch(0.8_0.16_150)]" />
-              ) : (
-                <CircleDashed className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-              )}
-              <div className="min-w-0">
-                <p className="font-medium">{s.label}</p>
-                <p className="break-all text-[11px] text-muted-foreground">{s.hint}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button
-            onClick={() => w.mutate()}
-            disabled={!omni.configured || w.isPending}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 px-3 py-1.5 text-xs hover:bg-white/5 disabled:opacity-40"
-          >
-            {w.isPending ? (
-              <Loader2 className="size-3 animate-spin" />
-            ) : (
-              <Activity className="size-3 text-primary" />
-            )}
-            Acordar / testar conexão
-          </button>
-          <button
-            onClick={() => d.mutate()}
-            disabled={!omni.configured || d.isPending}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-40"
-          >
-            {d.isPending ? (
-              <Loader2 className="size-3 animate-spin" />
-            ) : (
-              <RefreshCw className="size-3" />
-            )}
-            Buscar modelos do OmniRoute
-          </button>
-        </div>
-      </Panel>
-      <Panel title="Como funciona" icon={BrainCircuit}>
-        <ul className="list-disc space-y-1.5 pl-4 text-xs text-muted-foreground">
-          <li>
-            O OmniRoute é <b>mais um provedor</b> da fila. Desligado ou dormindo, a Nexus usa o
-            próximo.
-          </li>
-          <li>
-            Ao abrir o chat, a Nexus manda um sinal para acordá-lo (só lista modelos, sem gastar
-            nada).
-          </li>
-          <li>
-            No OmniRoute valem os modelos marcados como free (ex.: <code>auto/coding:free</code>). O
-            "auto" puro não é usado.
-          </li>
-          <li>Cada provedor conectado nele tem seus próprios limites.</li>
-        </ul>
-      </Panel>
-    </div>
   );
 }
 

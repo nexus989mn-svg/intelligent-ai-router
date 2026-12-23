@@ -66,6 +66,8 @@ export const BotConfigSchema = z.object({
   monthlyReplies: z.number().int().min(0).max(1_000_000).default(0),
   limitMessage: z.string().max(400).default("Recebi sua mensagem! Uma pessoa da equipe vai te responder em breve."),
   automations: z.array(AutomationSchema).max(20).default([]),
+  /** AI OS: agentes já prontos que ele pode consultar (do mesmo dono) */
+  linkedBots: z.array(z.object({ id: z.string().uuid(), name: z.string().max(80), when: z.string().max(300).default("") })).max(10).default([]),
 });
 export type BotConfig = z.infer<typeof BotConfigSchema>;
 export const parseConfig = (raw: unknown): BotConfig => BotConfigSchema.parse(raw ?? {});
@@ -274,6 +276,8 @@ export function toolsFor(cfg: BotConfig) {
       fn("cancelar_agendamento", "Cancela uma marcação DESTA pessoa.", { agendamento_id: { type: "string", description: "os 8 primeiros caracteres servem" } }, ["agendamento_id"]),
     );
   if (cfg.web) t.push(fn("pesquisar_web", "Pesquisa na internet (só use para algo público, nunca para fatos do negócio).", { consulta: { type: "string" } }, ["consulta"]));
+  if (cfg.linkedBots.length)
+    t.push(fn("consultar_agente", `Pergunta a um agente especialista e devolve a resposta dele. Agentes: ${cfg.linkedBots.map((b) => `"${b.name}"${b.when ? ` (${b.when})` : ""}`).join("; ")}.`, { agente: { type: "string", enum: cfg.linkedBots.map((b) => b.name) }, pergunta: { type: "string" } }, ["agente", "pergunta"]));
   for (const a of cfg.actions)
     t.push(fn(`acao_${a.name}`, a.description, Object.fromEntries(a.params.map((p) => [p.name, { type: "string", description: p.description }])), a.params.filter((p) => p.required).map((p) => p.name)));
   return t;

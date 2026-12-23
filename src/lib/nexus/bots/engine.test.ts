@@ -130,3 +130,16 @@ describe("V46: contrato, segurança e PDF", () => {
     expect(parts[0]!.title).toMatch(/Cardápio \(1\//);
   });
 });
+
+import { contractTemplate } from "./contract";
+describe("V47: modelo do contrato", () => {
+  it("código do modelo é estável e muda quando entram cláusulas do advogado; numeração segue certa", async () => {
+    const a = await sha256Hex(contractTemplate());
+    expect(await sha256Hex(contractTemplate())).toBe(a);
+    const withClauses = contractTemplate("Multa de 2% por atraso.");
+    expect(await sha256Hex(withClauses)).not.toBe(a);
+    expect(withClauses).toContain("CLÁUSULA 9 - CLÁUSULAS ADICIONAIS");
+    expect(withClauses).toContain("CLÁUSULA 10 - CONDIÇÕES ESPECIAIS");
+    expect(withClauses).toContain("CLÁUSULA 11 - DISPOSIÇÕES GERAIS");
+  });
+});

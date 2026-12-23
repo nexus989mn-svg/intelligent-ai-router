@@ -1,6 +1,6 @@
 // Nexus IA — o app principal (estilo ChatGPT): conversa em tela cheia, barra lateral com
 // conversas, agentes e o menu Funções. Ferramentas no "+" do campo de mensagem.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useNavigate } from "@tanstack/react-router";
@@ -58,7 +58,6 @@ import { askClaudeOnPuter, connectPuter, disconnectPuter, puterOn } from "@/lib/
 import { chatFeedback } from "@/lib/nexus/knowledge.functions";
 import { agentsList } from "@/lib/nexus/agents.functions";
 import { publicGetStatus } from "@/lib/nexus/public.functions";
-import { useOmniAutoWake } from "./use-omni-autowake";
 
 type Tool = "chat" | "image" | "voice" | "video" | "web" | "agent" | "project";
 type Attachment = { kind: "image" | "text"; name: string; data: string; mode?: "site" | "ref" };
@@ -139,8 +138,6 @@ export function NexusChatPanel() {
   const listSkills = useServerFn(skillsList);
   const listAgents = useServerFn(agentsList);
   const getStatus = useServerFn(publicGetStatus);
-  // OmniRoute acorda sozinho ao abrir o chat e a cada 5 min (use-omni-autowake).
-  useOmniAutoWake();
 
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([]);
@@ -240,6 +237,17 @@ export function NexusChatPanel() {
     ta.style.height = "auto";
     ta.style.height = `${Math.min(ta.scrollHeight, 220)}px`;
   }, [input]);
+
+  // V47: as mensagens não são redesenhadas a cada tecla; os botões chamam sempre a versão atual da função
+  const latest = useRef<any>({});
+  const stable = useMemo(
+    () => ({
+      regenerate: () => latest.current.regenerate?.(),
+      talk: (slug: string) => latest.current.talk?.(slug),
+      project: (id: any, msg: Msg | null) => latest.current.project?.(id, msg),
+    }),
+    [],
+  );
 
   const sendM = useMutation({
     mutationFn: async (p: {
@@ -513,6 +521,21 @@ export function NexusChatPanel() {
     </div>
   );
 
+  latest.current = {
+    regenerate,
+    talk: (slug: string) => {
+      agents.refetch();
+      newChat(slug);
+    },
+    project: (id: any, msg: Msg | null) => {
+      if (msg) setMessages((x) => [...x.map((y) => (y.id === id ? { ...y, meta: { ...y.meta, approved: true } } : y)), msg]);
+      else {
+        setTool("project");
+        setTimeout(() => taRef.current?.focus(), 50);
+      }
+    },
+  };
+
   return (
     <div className="relative flex h-dvh overflow-hidden">
       <NexusBackdrop
@@ -635,23 +658,14 @@ export function NexusChatPanel() {
           ) : (
             <div className="mx-auto max-w-3xl space-y-6 py-4">
               {messages.map((m) => (
-                <MessageView
+                <MemoMessageView
                   key={m.id}
                   m={m}
                   canRegenerate={m.id === lastAssistantId && !pending}
-                  onRegenerate={regenerate}
-                  onTalk={(slug) => {
-                    agents.refetch();
-                    newChat(slug);
-                  }}
+                  onRegenerate={stable.regenerate}
+                  onTalk={stable.talk}
                   conversationId={activeId}
-                  onProjectMessage={(msg) => {
-                    if (msg) setMessages((x) => [...x.map((y) => (y.id === m.id ? { ...y, meta: { ...y.meta, approved: true } } : y)), msg]);
-                    else {
-                      setTool("project");
-                      setTimeout(() => taRef.current?.focus(), 50);
-                    }
-                  }}
+                  onProjectMessage={(msg) => stable.project(m.id, msg)}
                 />
               ))}
               <div ref={endRef} />
@@ -1053,6 +1067,11 @@ function ConversationRow({
     </div>
   );
 }
+
+const MemoMessageView = memo(
+  (p: Parameters<typeof MessageView>[0]) => <MessageView {...p} />,
+  (a, b) => a.m === b.m && a.canRegenerate === b.canRegenerate && a.conversationId === b.conversationId,
+);
 
 function MessageView({
   m,

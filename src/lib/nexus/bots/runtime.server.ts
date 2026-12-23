@@ -32,8 +32,8 @@ export type BotRow = {
 };
 export type Channel = "teste" | "web" | "api" | "whatsapp";
 /** Automações do evento (aviso na equipe, webhook…). Nunca no canal de teste: ataques do teste de segurança não disparam nada. Espera no máximo 6 s. */
-async function fire(db: any, bot: BotRow, channel: Channel, event: "agendamento" | "cancelamento" | "humano" | "novo_contato", vars: Record<string, any>) {
-  if (channel === "teste") return;
+async function fire(db: any, bot: BotRow, channel: Channel, internalCall: boolean, event: "agendamento" | "cancelamento" | "humano" | "novo_contato", vars: Record<string, any>) {
+  if (channel === "teste" || internalCall) return;
   try {
     const { fireAutomations } = await import("./automations.server");
     await Promise.race([fireAutomations(db, bot, event, vars), new Promise((r) => setTimeout(r, 6000))]);
@@ -111,14 +111,14 @@ export async function botTurn(
     .eq("id", contact.id);
 
   const who = () => ({ nome: contact.name ?? input.name ?? "", telefone: contact.phone ?? input.phone ?? (input.channel === "whatsapp" ? input.externalId : ""), mensagem: text.slice(0, 300) });
-  if (contact.__new) await fire(db, bot, input.channel, "novo_contato", who());
+  if (contact.__new) await fire(db, bot, input.channel, String(input.externalId).startsWith("aios:"), "novo_contato", who());
   if (bot.status === "pausado") return { reply: null, handoff: false, contactId: contact.id };
   // humano assumiu: o agente não responde
   if (contact.human) return { reply: null, handoff: true, contactId: contact.id };
   if (wantsHuman(cfg, text)) {
     await db.from("nexus_bot_contacts").update({ human: true }).eq("id", contact.id);
     await addMessage(db, bot.id, contact.id, "assistant", cfg.handoff.message, { handoff: true });
-    await fire(db, bot, input.channel, "humano", who());
+    await fire(db, bot, input.channel, String(input.externalId).startsWith("aios:"), "humano", who());
     return { reply: cfg.handoff.message, handoff: true, contactId: contact.id };
   }
 
@@ -222,6 +222,16 @@ export async function botTurn(
         const r: any = await (webSearch as any)(String(args?.consulta ?? "").slice(0, 200), 4);
         return JSON.stringify((r?.results ?? r ?? []).slice?.(0, 4) ?? []).slice(0, 3000);
       }
+      if (name === "consultar_agente" && cfg.linkedBots.length) {
+        const link = cfg.linkedBots.find((b) => b.name === String(args?.agente ?? ""));
+        if (!link) return "erro: agente não ligado";
+        if ((input as any).depth >= 1) return "erro: um agente consultado não pode consultar outro";
+        const { data: sub } = await db.from("nexus_bots").select("*").eq("id", link.id).eq("owner_id", bot.owner_id).maybeSingle();
+        if (!sub || sub.status === "pausado") return "erro: agente indisponível";
+        // conversa própria por contato do AI OS: o especialista lembra do contexto, sem misturar pessoas
+        const r = await botTurn(db, { ...sub, status: bot.status === "ativo" ? sub.status : "teste" }, { channel: input.channel === "teste" ? "teste" : "api", externalId: `aios:${bot.id.slice(0, 8)}:${contact.id}`, text: String(args?.pergunta ?? "").slice(0, 2000), now, depth: 1 } as any);
+        return r.reply ? `resposta de ${link.name}: ${r.reply}` : "erro: o agente não respondeu";
+      }
       if (name.startsWith("acao_")) {
         const a = cfg.actions.find((x) => `acao_${x.name}` === name);
         if (!a) return "erro: ação desconhecida";
@@ -292,9 +302,9 @@ export async function botTurn(
 
   if (input.channel !== "teste" && (did.bookingId || did.cancelledId || did.handoff)) {
     const { bookingVars } = await import("./automations.server");
-    if (did.bookingId) await fire(db, bot, input.channel, "agendamento", await bookingVars(db, did.bookingId, cfg.timezone));
-    if (did.cancelledId) await fire(db, bot, input.channel, "cancelamento", await bookingVars(db, did.cancelledId, cfg.timezone));
-    if (did.handoff) await fire(db, bot, input.channel, "humano", who());
+    if (did.bookingId) await fire(db, bot, input.channel, String(input.externalId).startsWith("aios:"), "agendamento", await bookingVars(db, did.bookingId, cfg.timezone));
+    if (did.cancelledId) await fire(db, bot, input.channel, String(input.externalId).startsWith("aios:"), "cancelamento", await bookingVars(db, did.cancelledId, cfg.timezone));
+    if (did.handoff) await fire(db, bot, input.channel, String(input.externalId).startsWith("aios:"), "humano", who());
   }
 
   return { reply, handoff: did.handoff || Boolean(error), contactId: contact.id, booked: did.bookingId, model: usedModel, error };

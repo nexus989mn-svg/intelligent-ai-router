@@ -41,7 +41,10 @@ export type Terms = z.infer<typeof TermsSchema>;
 const fill = (v: string, empty = "conforme combinado entre as partes") => (v && v.trim() ? v.trim() : empty);
 
 /** Texto completo do contrato (português simples, cláusulas numeradas). */
-export function contractText(company: Company, client: ClientData, t: Terms, product: { name: string; kind: "agent" | "aios" }, today: Date) {
+export function contractText(company: Company, client: ClientData, t: Terms, product: { name: string; kind: "agent" | "aios" }, today: Date, houseClauses = "") {
+  const extraSections: [string, string][] = [];
+  if (houseClauses.trim()) extraSections.push(["CLÁUSULAS ADICIONAIS", houseClauses.trim()]);
+  if (t.extras && t.extras.trim()) extraSections.push(["CONDIÇÕES ESPECIAIS", t.extras.trim()]);
   const what = product.kind === "agent" ? `agente de atendimento com inteligência artificial denominado "${product.name}"` : `sistema de inteligência artificial (AI OS) denominado "${product.name}"`;
   const date = today.toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric", timeZone: "America/Sao_Paulo" });
   return [
@@ -90,8 +93,8 @@ export function contractText(company: Company, client: ClientData, t: Terms, pro
     "CLÁUSULA 8 - PROPRIEDADE",
     "8.1. As informações, textos e marcas da CONTRATANTE continuam sendo dela. A plataforma, os códigos e os métodos da CONTRATADA continuam sendo da CONTRATADA, que concede à CONTRATANTE o direito de uso durante a vigência.",
     "",
-    ...(t.extras && t.extras.trim() ? ["CLÁUSULA 9 - CONDIÇÕES ESPECIAIS", t.extras.trim(), ""] : []),
-    `CLÁUSULA ${t.extras && t.extras.trim() ? "10" : "9"} - DISPOSIÇÕES GERAIS`,
+    ...extraSections.flatMap(([title, body], i) => [`CLÁUSULA ${9 + i} - ${title}`, body, ""]),
+    `CLÁUSULA ${9 + extraSections.length} - DISPOSIÇÕES GERAIS`,
     "As partes concordam que este contrato pode ser assinado eletronicamente, reconhecendo a validade da assinatura feita pela plataforma da CONTRATADA, com registro de data, hora, endereço de rede e código de integridade do documento (Medida Provisória nº 2.200-2/2001, art. 10, § 2º). Fica eleito o foro da comarca de " +
       `${company.city} para dirimir dúvidas deste contrato.`,
     "",
@@ -100,6 +103,16 @@ export function contractText(company: Company, client: ClientData, t: Terms, pro
     `CONTRATADA: ${company.name} - ${company.signer}`,
     `CONTRATANTE: ${client.name}${client.signer ? ` - ${client.signer}` : ""}`,
   ].join("\n");
+}
+
+/** Modelo com dados de exemplo: é o que o advogado revisa. O código dele muda se o texto-base mudar. */
+export const SAMPLE = {
+  company: { name: "[RAZÃO SOCIAL DA CONTRATADA]", doc: "[CNPJ]", address: "[ENDEREÇO]", signer: "[REPRESENTANTE]", signerRole: "[CARGO]", email: "", city: "[CIDADE/UF]" } as Company,
+  client: { name: "[CONTRATANTE]", doc: "[CPF/CNPJ]", email: "[E-MAIL]", phone: "[TELEFONE]", address: "[ENDEREÇO]", signer: "" } as ClientData,
+  terms: { setup: "[VALOR DE IMPLANTAÇÃO]", monthly: "[VALOR MENSAL]", payment: "[FORMA E DATAS DE PAGAMENTO]", term: "[PRAZO]", limit: "[USO INCLUÍDO]", overage: "[COBRANÇA DO EXCEDENTE]", hosting: "nexus", scope: "[O QUE O AGENTE FAZ]", extras: "[CONDIÇÕES ESPECIAIS COMBINADAS]", start: "" } as Terms,
+};
+export function contractTemplate(houseClauses = "") {
+  return contractText(SAMPLE.company, SAMPLE.client, SAMPLE.terms, { name: "[NOME DO AGENTE]", kind: "agent" }, new Date("2026-01-01T12:00:00Z"), houseClauses);
 }
 
 export async function sha256Hex(text: string) {

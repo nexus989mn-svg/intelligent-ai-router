@@ -145,3 +145,25 @@ describe("V46: agente atendendo", () => {
     expect(r.handoff).toBe(true);
   });
 });
+
+describe("V47: AI OS consulta agente ligado", () => {
+  it("pergunta ao especialista do mesmo dono e usa a resposta; outro dono não", async () => {
+    const { db, T } = memDb({ ...seedProv(), nexus_bots: [
+      { id: "11111111-1111-4111-8111-111111111111", owner_id: "adm", name: "Cobrança", public_id: "q", status: "teste", model_test: null, model_prod: null, config: { instructions: "Boleto vence dia 10." } },
+      { id: "22222222-2222-4222-8222-222222222222", owner_id: "outro", name: "Alheio", public_id: "z", status: "teste", model_test: null, model_prod: null, config: {} },
+    ] });
+    fakeAi([
+      { tool: "consultar_agente", args: { agente: "Cobrança", pergunta: "quando vence o boleto?" } },
+      { text: "Vence dia 10." },
+      { text: "Seu boleto vence dia 10." },
+    ]);
+    const os = bot({ booking: { enabled: false }, linkedBots: [{ id: "11111111-1111-4111-8111-111111111111", name: "Cobrança", when: "financeiro" }, { id: "22222222-2222-4222-8222-222222222222", name: "Alheio", when: "" }] });
+    const r = await botTurn(db, os, { channel: "web", externalId: "v9", text: "quando vence meu boleto?", now: NOW });
+    expect(r.reply).toBe("Seu boleto vence dia 10.");
+    const sub = T.nexus_bot_contacts!.find((c) => c.bot_id === "11111111-1111-4111-8111-111111111111");
+    expect(sub?.external_id).toMatch(/^aios:bot1:/);
+    fakeAi([{ tool: "consultar_agente", args: { agente: "Alheio", pergunta: "oi" } }, { text: "ok" }]);
+    await botTurn(db, os, { channel: "web", externalId: "v9", text: "e o outro?", now: NOW });
+    expect(T.nexus_bot_contacts!.some((c) => c.bot_id === "22222222-2222-4222-8222-222222222222")).toBe(false);
+  });
+});

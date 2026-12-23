@@ -318,15 +318,95 @@ export const botApprove = createServerFn({ method: "POST" })
     const { parseConfig } = await import("./bots/engine");
     const cfg = parseConfig(bot.config);
     const scope = terms.scope || `Atendimento automático${cfg.business ? ` de ${cfg.business}` : ""} pelos canais contratados${cfg.booking.enabled ? ", com agendamento" : ""}, respondendo somente com as informações cadastradas e transferindo para a equipe quando necessário.`;
-    const body = contractText(co, { name: client.name, doc: client.doc ?? "", email: client.email ?? "", phone: client.phone ?? "", address: client.address ?? "", signer: "" }, { ...terms, scope }, { name: bot.name, kind: bot.kind }, new Date());
+    const model = await contractModel(d);
+    const body = contractText(co, { name: client.name, doc: client.doc ?? "", email: client.email ?? "", phone: client.phone ?? "", address: client.address ?? "", signer: "" }, { ...terms, scope }, { name: bot.name, kind: bot.kind }, new Date(), model.clauses);
     const token = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
-    const { data: contract, error: ce } = await d.from("nexus_contracts").insert({ owner_id: me.userId, client_id: client.id, bot_id: bot.id, terms: { ...terms, scope }, body, sha256: await sha256Hex(body), sign_token: token }).select("id").single();
+    // modelo ainda não aprovado pelo advogado: o contrato fica em rascunho (sem link) até você liberar
+    const { data: contract, error: ce } = await d.from("nexus_contracts").insert({ owner_id: me.userId, client_id: client.id, bot_id: bot.id, terms: { ...terms, scope }, body, sha256: await sha256Hex(body), sign_token: token, status: model.approved ? "enviado" : "rascunho" }).select("id").single();
     if (ce) throw new Error(ce.message);
     const { error: be } = await d.from("nexus_bots").update({ client_id: client.id, status: "ativo", updated_at: new Date().toISOString() }).eq("id", bot.id);
     if (be) throw new Error(be.message);
     const { getRequest } = await import("@tanstack/react-start/server");
     const origin = new URL(getRequest().url).origin;
-    return { clientId: client.id as string, contractId: contract.id as string, signUrl: `${origin}/assinar/${token}` };
+    return { clientId: client.id as string, contractId: contract.id as string, signUrl: model.approved ? `${origin}/assinar/${token}` : null };
+  });
+
+// ------------------------------------------------------------------------------------------------
+// Modelo do contrato: fica na aba Empresa; só vira link de assinatura depois que o advogado aprova
+// ------------------------------------------------------------------------------------------------
+async function contractModel(d: any) {
+  const { contractTemplate, sha256Hex } = await import("./bots/contract");
+  const { data } = await d.from("settings").select("value").eq("key", "codfax_contract_model").maybeSingle();
+  const v: any = data?.value ?? {};
+  const clauses = typeof v.clauses === "string" ? v.clauses : "";
+  const template = contractTemplate(clauses);
+  const sha = await sha256Hex(template);
+  return { clauses, template, sha, approval: v.approval ?? null, approved: Boolean(v.approval && v.approval.sha === sha) };
+}
+async function saveModel(d: any, value: unknown) {
+  const { error } = await d.from("settings").upsert({ key: "codfax_contract_model", value, updated_at: new Date().toISOString() }, { onConflict: "key" });
+  if (error) throw new Error(error.message);
+}
+
+export const contractModelGet = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await who(context);
+    const m = await contractModel(await db());
+    return { clauses: m.clauses, template: m.template, sha: m.sha, approval: m.approval, approved: m.approved, stale: Boolean(m.approval && !m.approved) };
+  });
+
+export const contractModelSet = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ clauses: z.string().max(8000) }).parse(d))
+  .handler(async ({ context, data }) => {
+    const me = await who(context);
+    if (!me.isAdmin) throw new Error("Só o administrador altera o modelo do contrato.");
+    const d = await db();
+    const m = await contractModel(d);
+    // mudou o texto: a aprovação antiga deixa de valer (o código do modelo muda)
+    await saveModel(d, { clauses: data.clauses, approval: m.approval });
+    return { ok: true };
+  });
+
+export const contractModelApprove = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ lawyer: z.string().trim().min(3).max(120), oab: z.string().trim().max(30).default(""), sha: z.string().regex(/^[0-9a-f]{64}$/), revoke: z.boolean().optional() }).parse(d))
+  .handler(async ({ context, data }) => {
+    const me = await who(context);
+    if (!me.isAdmin) throw new Error("Só o administrador aprova o modelo.");
+    const d = await db();
+    const m = await contractModel(d);
+    if (data.revoke) {
+      await saveModel(d, { clauses: m.clauses, approval: null });
+      return { ok: true };
+    }
+    if (data.sha !== m.sha) throw new Error("O modelo mudou desde que você abriu. Recarregue e confira de novo.");
+    await saveModel(d, { clauses: m.clauses, approval: { sha: m.sha, lawyer: data.lawyer, oab: data.oab, at: new Date().toISOString() } });
+    return { ok: true };
+  });
+
+/** Libera um contrato em rascunho: refaz o texto com o modelo aprovado e os dados atuais e gera o link. */
+export const contractRelease = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ contractId: Id }).parse(d))
+  .handler(async ({ context, data }) => {
+    const me = await who(context);
+    const d = await db();
+    const m = await contractModel(d);
+    if (!m.approved) throw new Error("O modelo do contrato ainda não foi aprovado (aba Empresa).");
+    const co = await company(d);
+    if (!co) throw new Error("Preencha os dados da empresa (aba Empresa).");
+    const { data: c } = await d.from("nexus_contracts").select("*").eq("id", data.contractId).eq("owner_id", me.userId).maybeSingle();
+    if (!c) throw new Error("Contrato não encontrado.");
+    if (c.status !== "rascunho") throw new Error("Este contrato já foi liberado.");
+    const [{ data: client }, { data: bot }] = await Promise.all([d.from("nexus_clients").select("*").eq("id", c.client_id).maybeSingle(), d.from("nexus_bots").select("name, kind").eq("id", c.bot_id).maybeSingle()]);
+    const { contractText, sha256Hex, TermsSchema } = await import("./bots/contract");
+    const body = contractText(co, { name: client.name, doc: client.doc ?? "", email: client.email ?? "", phone: client.phone ?? "", address: client.address ?? "", signer: "" }, TermsSchema.parse(c.terms ?? {}), { name: bot?.name ?? "", kind: bot?.kind ?? "agent" }, new Date(), m.clauses);
+    const { error } = await d.from("nexus_contracts").update({ body, sha256: await sha256Hex(body), status: "enviado" }).eq("id", c.id).eq("status", "rascunho");
+    if (error) throw new Error(error.message);
+    const { getRequest } = await import("@tanstack/react-start/server");
+    return { signUrl: `${new URL(getRequest().url).origin}/assinar/${c.sign_token}` };
   });
 
 export const botSetStatus = createServerFn({ method: "POST" })

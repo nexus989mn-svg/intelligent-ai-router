@@ -21,7 +21,6 @@ import { Route as ApiPublicBotSplatRouteImport } from './routes/api/public/bot/$
 import { Route as ApiPublicExecutorSplatRouteImport } from './routes/api/public/executor/$'
 import { Route as ApiPublicFilmJobRouteImport } from './routes/api/public/film/job'
 import { Route as ApiPublicFilmMotorRouteImport } from './routes/api/public/film/motor'
-import { Route as ApiPublicOmnirouteBackupRouteImport } from './routes/api/public/omniroute/backup'
 import { Route as ApiPublicPreviewSplatRouteImport } from './routes/api/public/preview/$'
 import { Route as ApiPublicSecurityRunnerRouteImport } from './routes/api/public/security/runner'
 import { Route as ApiPublicV1EmbeddingsRouteImport } from './routes/api/public/v1/embeddings'
@@ -112,12 +111,6 @@ const ApiPublicFilmMotorRoute = ApiPublicFilmMotorRouteImport.update({
   path: '/api/public/film/motor',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ApiPublicOmnirouteBackupRoute =
-  ApiPublicOmnirouteBackupRouteImport.update({
-    id: '/api/public/omniroute/backup',
-    path: '/api/public/omniroute/backup',
-    getParentRoute: () => rootRouteImport,
-  } as any)
 const ApiPublicPreviewSplatRoute = ApiPublicPreviewSplatRouteImport.update({
   id: '/api/public/preview/$',
   path: '/api/public/preview/$',
@@ -294,7 +287,6 @@ export interface FileRoutesByFullPath {
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
   '/api/public/film/job': typeof ApiPublicFilmJobRoute
   '/api/public/film/motor': typeof ApiPublicFilmMotorRoute
-  '/api/public/omniroute/backup': typeof ApiPublicOmnirouteBackupRoute
   '/api/public/preview/$': typeof ApiPublicPreviewSplatRoute
   '/api/public/security/runner': typeof ApiPublicSecurityRunnerRoute
   '/api/public/v1/embeddings': typeof ApiPublicV1EmbeddingsRoute
@@ -337,7 +329,6 @@ export interface FileRoutesByTo {
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
   '/api/public/film/job': typeof ApiPublicFilmJobRoute
   '/api/public/film/motor': typeof ApiPublicFilmMotorRoute
-  '/api/public/omniroute/backup': typeof ApiPublicOmnirouteBackupRoute
   '/api/public/preview/$': typeof ApiPublicPreviewSplatRoute
   '/api/public/security/runner': typeof ApiPublicSecurityRunnerRoute
   '/api/public/v1/embeddings': typeof ApiPublicV1EmbeddingsRoute
@@ -383,7 +374,6 @@ export interface FileRoutesById {
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
   '/api/public/film/job': typeof ApiPublicFilmJobRoute
   '/api/public/film/motor': typeof ApiPublicFilmMotorRoute
-  '/api/public/omniroute/backup': typeof ApiPublicOmnirouteBackupRoute
   '/api/public/preview/$': typeof ApiPublicPreviewSplatRoute
   '/api/public/security/runner': typeof ApiPublicSecurityRunnerRoute
   '/api/public/v1/embeddings': typeof ApiPublicV1EmbeddingsRoute
@@ -429,7 +419,6 @@ export interface FileRouteTypes {
     | '/api/public/executor/$'
     | '/api/public/film/job'
     | '/api/public/film/motor'
-    | '/api/public/omniroute/backup'
     | '/api/public/preview/$'
     | '/api/public/security/runner'
     | '/api/public/v1/embeddings'
@@ -472,7 +461,6 @@ export interface FileRouteTypes {
     | '/api/public/executor/$'
     | '/api/public/film/job'
     | '/api/public/film/motor'
-    | '/api/public/omniroute/backup'
     | '/api/public/preview/$'
     | '/api/public/security/runner'
     | '/api/public/v1/embeddings'
@@ -517,7 +505,6 @@ export interface FileRouteTypes {
     | '/api/public/executor/$'
     | '/api/public/film/job'
     | '/api/public/film/motor'
-    | '/api/public/omniroute/backup'
     | '/api/public/preview/$'
     | '/api/public/security/runner'
     | '/api/public/v1/embeddings'
@@ -560,7 +547,6 @@ export interface RootRouteChildren {
   ApiPublicExecutorSplatRoute: typeof ApiPublicExecutorSplatRoute
   ApiPublicFilmJobRoute: typeof ApiPublicFilmJobRoute
   ApiPublicFilmMotorRoute: typeof ApiPublicFilmMotorRoute
-  ApiPublicOmnirouteBackupRoute: typeof ApiPublicOmnirouteBackupRoute
   ApiPublicPreviewSplatRoute: typeof ApiPublicPreviewSplatRoute
   ApiPublicSecurityRunnerRoute: typeof ApiPublicSecurityRunnerRoute
   ApiPublicV1EmbeddingsRoute: typeof ApiPublicV1EmbeddingsRoute
@@ -677,13 +663,6 @@ declare module '@tanstack/react-router' {
       path: '/api/public/film/motor'
       fullPath: '/api/public/film/motor'
       preLoaderRoute: typeof ApiPublicFilmMotorRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/public/omniroute/backup': {
-      id: '/api/public/omniroute/backup'
-      path: '/api/public/omniroute/backup'
-      fullPath: '/api/public/omniroute/backup'
-      preLoaderRoute: typeof ApiPublicOmnirouteBackupRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/preview/$': {
@@ -936,7 +915,6 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicExecutorSplatRoute: ApiPublicExecutorSplatRoute,
   ApiPublicFilmJobRoute: ApiPublicFilmJobRoute,
   ApiPublicFilmMotorRoute: ApiPublicFilmMotorRoute,
-  ApiPublicOmnirouteBackupRoute: ApiPublicOmnirouteBackupRoute,
   ApiPublicPreviewSplatRoute: ApiPublicPreviewSplatRoute,
   ApiPublicSecurityRunnerRoute: ApiPublicSecurityRunnerRoute,
   ApiPublicV1EmbeddingsRoute: ApiPublicV1EmbeddingsRoute,

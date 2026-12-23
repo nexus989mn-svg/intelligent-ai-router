@@ -54,7 +54,6 @@ export type SectionId =
   | "knowledge"
   | "security"
   | "ai_center"
-  | "omniroute_panel"
   | "dev_engine"
   | "build"
   | "api_hub"
@@ -123,14 +122,7 @@ export const FUNCTIONS: FunctionItem[] = [
     label: "Modelos e especialidades",
     icon: BrainCircuit,
     group: "Gateway IA",
-    hint: "OmniRoute, catálogo e quem faz cada tarefa",
-  },
-  {
-    id: "omniroute_panel",
-    label: "Painel do OmniRoute",
-    icon: ExternalLink,
-    group: "Gateway IA",
-    hint: "Abrir a interface do OmniRoute",
+    hint: "Provedores, catálogo e quem faz cada tarefa",
   },
   {
     id: "providers",

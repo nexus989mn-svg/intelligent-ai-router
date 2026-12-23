@@ -31,6 +31,10 @@ import {
   clientsList,
   companyGet,
   companySet,
+  contractModelApprove,
+  contractModelGet,
+  contractModelSet,
+  contractRelease,
 } from "@/lib/nexus/bots.functions";
 import { waNumberCloud, waNumberConnect, waNumberDisconnect, waNumberStatus, waNumberWeb, waServerAdd, waServerDelete, waServerProvision, waServers } from "@/lib/nexus/wa.functions";
 
@@ -86,7 +90,12 @@ export function BotsHub({ kind = "agent", isAdmin = true }: { kind?: Kind; isAdm
       {tab === "teste" && <TestTab kind={kind} />}
       {tab === "clientes" && <ClientsTab kind={kind} />}
       {tab === "whatsapp" && <ServersTab isAdmin={isAdmin} />}
-      {tab === "empresa" && <CompanyTab />}
+      {tab === "empresa" && (
+        <div className="space-y-4">
+          <CompanyTab />
+          <ContractModel />
+        </div>
+      )}
       {tab === "especialistas" && (
         <Suspense fallback={<Loader2 className="size-5 animate-spin" />}>
           <OldAgents />
@@ -162,6 +171,43 @@ function ExportButton({ id, name }: { id: string; name: string }) {
     onError: err,
   });
   return <button className={`${btnG} ml-auto`} onClick={() => m.mutate()}><FileDown className="size-4" /> Baixar pacote</button>;
+}
+
+function LocalPackageButton({ bot }: { bot: any }) {
+  const make = async () => {
+    const [{ zipSync, strToU8 }, { localPackageFiles }] = await Promise.all([import("fflate"), import("@/lib/nexus/bots/local-package")]);
+    const files = localPackageFiles({ base: location.origin, publicId: bot.public_id, name: bot.name });
+    const dir = bot.name.replace(/[^\w -]+/g, "").trim() || "atendimento";
+    const zip = zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [`${dir}/${k}`, strToU8(v)])));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
+    a.download = `${dir} - computador do cliente.zip`;
+    a.click();
+  };
+  return <button className={btnG} onClick={() => make().catch(err)} title="Página de atendimento que roda no computador do cliente; as respostas vêm da Nexus"><FileDown className="size-4" /> Para o PC do cliente</button>;
+}
+
+function LinkedBots({ selfId, list, onChange }: { selfId: string; list: any[]; onChange: (l: any[]) => void }) {
+  const fn = useServerFn(botsList);
+  const q = useQuery({ queryKey: ["bots"], queryFn: () => fn() });
+  const others = (((q.data as any)?.rows ?? []) as any[]).filter((b) => b.id !== selfId && b.kind === "agent");
+  return (
+    <section className={card}>
+      <h3 className="font-semibold">Agentes ligados a este AI OS</h3>
+      <p className="text-xs text-muted-foreground">O AI OS pergunta para eles quando o assunto é deles (ex.: agenda → atendente; financeiro → cobrança). Cada um mantém as próprias regras e memória.</p>
+      {list.map((l, i) => (
+        <div key={l.id} className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-sm">{l.name}</span>
+          <input className={`${inp} flex-1`} placeholder="Quando chamar (ex.: agendamentos)" value={l.when ?? ""} onChange={(e) => onChange(list.map((x, j) => (j === i ? { ...x, when: e.target.value } : x)))} />
+          <button aria-label="Desligar" onClick={() => onChange(list.filter((_, j) => j !== i))}><Trash2 className="size-4" /></button>
+        </div>
+      ))}
+      <select className={inp} value="" onChange={(e) => { const b = others.find((x) => x.id === e.target.value); if (b) onChange([...list, { id: b.id, name: b.name.slice(0, 80), when: "" }]); }} aria-label="Ligar agente">
+        <option value="">+ Ligar um agente…</option>
+        {others.filter((b) => !list.some((l) => l.id === b.id)).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+      </select>
+    </section>
+  );
 }
 
 function ImportButton({ onDone }: { onDone: (id: string) => void }) {
@@ -241,6 +287,7 @@ function BotEditor({ id, onClose }: { id: string; onClose: () => void }) {
         <h2 className="font-display text-lg font-semibold">{bot.name}</h2>
         <StatusPill s={bot.status} />
         <ExportButton id={id} name={bot.name} />
+        <LocalPackageButton bot={bot} />
       </div>
 
       <section className={card}>
@@ -311,6 +358,7 @@ function BotEditor({ id, onClose }: { id: string; onClose: () => void }) {
         <Field label="Sites que podem usar o chat/agenda" hint="Um por linha, ex.: https://barbearia.com.br (vazio = qualquer site)"><textarea className={inp} rows={2} value={f.origins} onChange={(e) => setF({ ...f, origins: e.target.value })} /></Field>
       </section>
 
+      {bot.kind === "aios" ? <LinkedBots selfId={id} list={cfg.linkedBots ?? []} onChange={(linkedBots) => setC({ linkedBots })} /> : null}
       <Automations list={cfg.automations ?? []} onChange={(automations) => setC({ automations })} />
 
       <div className="sticky bottom-2 z-10 flex gap-2">
@@ -593,17 +641,23 @@ function Approve({ bot, onDone }: { bot: any; onDone: () => void }) {
   const [clientId, setClientId] = useState("");
   const [client, setClient] = useState({ name: "", doc: "", email: "", phone: "", address: "", signer: "" });
   const [t, setT] = useState({ setup: "", monthly: "", payment: "", term: "12 (doze) meses, renovável automaticamente", limit: bot.config?.monthlyReplies ? `${bot.config.monthlyReplies} respostas por mês` : "", overage: "", hosting: "nexus", scope: "", extras: "", start: "" });
-  const [res, setRes] = useState<{ signUrl: string } | null>(null);
+  const [res, setRes] = useState<{ signUrl: string | null } | null>(null);
   const m = useMutation({ mutationFn: () => approve({ data: { id: bot.id, clientId: clientId || undefined, client: clientId ? undefined : client, terms: t } }), onSuccess: setRes, onError: err });
   const blockers = [!bot.model_prod && "escolha e salve o modelo pago", (!bot.security || bot.security.stale || !["aprovado", "atencao"].includes(bot.security.status)) && "passe no teste de segurança"].filter(Boolean);
   if (res)
     return (
       <section className={`${card} border-emerald-500/40`}>
         <h3 className="font-semibold text-emerald-300">Liberado! O cliente já está em Clientes.</h3>
-        <p className="text-sm">Mande este link para o cliente assinar com o dedo:</p>
-        <code className="block break-all rounded bg-black/40 p-2 text-xs">{res.signUrl}</code>
+        {res.signUrl ? (
+          <>
+            <p className="text-sm">Mande este link para o cliente assinar com o dedo:</p>
+            <code className="block break-all rounded bg-black/40 p-2 text-xs">{res.signUrl}</code>
+          </>
+        ) : (
+          <p className="text-sm text-amber-300">O contrato ficou em rascunho porque o modelo ainda não foi aprovado pelo advogado (aba Empresa). Depois da aprovação, libere em Clientes → Contrato.</p>
+        )}
         <div className="flex flex-wrap gap-2">
-          <button className={btnP} onClick={() => copy(res.signUrl)}><ClipboardCopy className="size-4" /> Copiar link</button>
+          {res.signUrl ? <button className={btnP} onClick={() => copy(res.signUrl!)}><ClipboardCopy className="size-4" /> Copiar link</button> : null}
           <button className={btnG} onClick={onDone}>Ir para a lista</button>
         </div>
       </section>
@@ -760,6 +814,8 @@ function ClientPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useQuery({ queryKey: ["client", id], queryFn: () => get({ data: { id } }) });
   const [bot, setBot] = useState<string | null>(null);
   const p = useMutation({ mutationFn: (d: { id: string; contractId?: string }) => pdf({ data: d }), onSuccess: (r) => download(r.base64, r.name), onError: err });
+  const release = useServerFn(contractRelease);
+  const rel = useMutation({ mutationFn: (contractId: string) => release({ data: { contractId } }), onSuccess: (r) => (copy(r.signUrl), toast.success("Contrato liberado. Link copiado."), q.refetch()), onError: err });
   if (bot) return <BotEditor id={bot} onClose={() => (setBot(null), q.refetch())} />;
   if (q.isLoading) return <Loader2 className="size-5 animate-spin" />;
   if (q.error) return <p className="text-sm text-red-300">{String((q.error as any).message)}</p>;
@@ -799,10 +855,11 @@ function ClientPanel({ id, onClose }: { id: string; onClose: () => void }) {
         <h3 className="font-semibold">Contrato</h3>
         {d.contracts.map((c: any) => (
           <div key={c.id} className="space-y-2 rounded-lg bg-white/5 p-3 text-sm">
-            <p>{c.status === "assinado" ? `✅ Assinado por ${c.signer_name} em ${new Date(c.signed_at).toLocaleString("pt-BR")}` : c.status === "enviado" ? "✍️ Aguardando assinatura" : "Cancelado"}</p>
+            <p>{c.status === "assinado" ? `✅ Assinado por ${c.signer_name} em ${new Date(c.signed_at).toLocaleString("pt-BR")}` : c.status === "enviado" ? "✍️ Aguardando assinatura" : c.status === "rascunho" ? "📝 Rascunho (aguardando aprovação do modelo)" : "Cancelado"}</p>
             <p className="text-xs text-muted-foreground">Implantação {c.terms?.setup || "-"} · Mensal {c.terms?.monthly || "-"} · {c.terms?.payment || ""}</p>
             <div className="flex flex-wrap gap-2">
               {c.signUrl ? <button className={btnG} onClick={() => copy(c.signUrl)}><ClipboardCopy className="size-4" /> Link de assinatura</button> : null}
+              {c.status === "rascunho" ? <button className={btnP} disabled={rel.isPending} onClick={() => rel.mutate(c.id)}>Liberar contrato</button> : null}
               <button className={btnP} disabled={p.isPending} onClick={() => p.mutate({ id: c.bot_id, contractId: c.id })}><FileDown className="size-4" /> PDF completo</button>
             </div>
           </div>
@@ -918,6 +975,54 @@ function CompanyTab() {
       {k("email", "E-mail")}
       {k("city", "Foro (cidade/UF)")}
       <button className={btnP} disabled={m.isPending} onClick={() => m.mutate()}>Salvar</button>
+    </section>
+  );
+}
+
+function ContractModel() {
+  const get = useServerFn(contractModelGet);
+  const set = useServerFn(contractModelSet);
+  const approve = useServerFn(contractModelApprove);
+  const q = useQuery({ queryKey: ["contract-model"], queryFn: () => get() });
+  const [clauses, setClauses] = useState<string | null>(null);
+  const [lawyer, setLawyer] = useState({ name: "", oab: "" });
+  const d: any = q.data;
+  useEffect(() => {
+    if (d && clauses === null) setClauses(d.clauses ?? "");
+  }, [d, clauses]);
+  const saveM = useMutation({ mutationFn: () => set({ data: { clauses: clauses ?? "" } }), onSuccess: () => (toast.success("Modelo salvo"), q.refetch()), onError: err });
+  const apM = useMutation({ mutationFn: (revoke?: boolean) => approve({ data: { lawyer: lawyer.name || "—", oab: lawyer.oab, sha: d.sha, revoke } }), onSuccess: () => q.refetch(), onError: err });
+  if (!d) return <Loader2 className="size-5 animate-spin" />;
+  const download = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([d.template], { type: "text/plain;charset=utf-8" }));
+    a.download = "modelo-de-contrato.txt";
+    a.click();
+  };
+  return (
+    <section className={card}>
+      <h3 className="font-semibold">Modelo do contrato</h3>
+      {d.approved ? (
+        <p className="rounded-lg bg-emerald-500/15 p-2 text-sm text-emerald-300">✅ Aprovado por {d.approval.lawyer}{d.approval.oab ? ` (OAB ${d.approval.oab})` : ""} em {new Date(d.approval.at).toLocaleDateString("pt-BR")}. Os contratos novos já saem com link de assinatura.</p>
+      ) : (
+        <p className="rounded-lg bg-amber-500/15 p-2 text-sm text-amber-300">{d.stale ? "O modelo mudou depois da aprovação: precisa aprovar de novo." : "Ainda não aprovado. Enquanto isso, os contratos ficam em rascunho, sem link."} Mande o modelo para o advogado revisar.</p>
+      )}
+      <details className="rounded-lg bg-black/30 p-2">
+        <summary className="cursor-pointer text-sm">Ver o modelo completo</summary>
+        <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap text-xs">{d.template}</pre>
+      </details>
+      <button className={btnG} onClick={download}><FileDown className="size-4" /> Baixar para o advogado</button>
+      <Field label="Cláusulas adicionais (o que o advogado pedir para incluir)"><textarea className={inp} rows={5} value={clauses ?? ""} onChange={(e) => setClauses(e.target.value)} /></Field>
+      <button className={btnG} disabled={saveM.isPending || clauses === d.clauses} onClick={() => saveM.mutate()}>Salvar cláusulas</button>
+      {d.approved ? (
+        <button className={btnG} onClick={() => confirm("Tirar a aprovação? Os contratos novos voltam a ficar em rascunho.") && apM.mutate(true)}>Tirar aprovação</button>
+      ) : (
+        <div className="grid gap-2 sm:grid-cols-[1fr_140px_auto]">
+          <input className={inp} placeholder="Nome do advogado" value={lawyer.name} onChange={(e) => setLawyer({ ...lawyer, name: e.target.value })} />
+          <input className={inp} placeholder="OAB (opcional)" value={lawyer.oab} onChange={(e) => setLawyer({ ...lawyer, oab: e.target.value })} />
+          <button className={btnP} disabled={lawyer.name.trim().length < 3 || apM.isPending || clauses !== d.clauses} onClick={() => apM.mutate(false)}>Aprovado pelo advogado</button>
+        </div>
+      )}
     </section>
   );
 }

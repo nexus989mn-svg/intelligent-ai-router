@@ -77,7 +77,6 @@ import {
 import { FUNCTIONS, FUNCTION_GROUPS, sectionsFor, type SectionId } from "@/components/nexus/functions-nav";
 import { myAccess } from "@/lib/nexus/members.functions";
 import { QuickTestCard } from "@/components/nexus/QuickTestCard";
-import { useOmniAutoWake } from "@/components/nexus/use-omni-autowake";
 // Painéis pesados carregam só quando a aba é aberta (o 3D/three.js não pesa no resto).
 const MemberViews = () => import("@/components/nexus/member/MemberViews");
 const MemberDashboard = lazy(() => MemberViews().then((m) => ({ default: m.MemberDashboard })));
@@ -138,9 +137,6 @@ const BuildPanel = lazy(() =>
 );
 const DevEnginePanel = lazy(() =>
   import("@/components/nexus/DevEnginePanel").then((m) => ({ default: m.DevEnginePanel })),
-);
-const OmniRoutePanel = lazy(() =>
-  import("@/components/nexus/OmniRoutePanel").then((m) => ({ default: m.OmniRoutePanel })),
 );
 const SecurityLabPanel = lazy(() =>
   import("@/components/nexus/SecurityLabPanel").then((m) => ({ default: m.SecurityLabPanel })),
@@ -232,7 +228,6 @@ function useLiveClock() {
 }
 
 function AdminApp() {
-  useOmniAutoWake();
   const [allowed, setAllowed] = useState<boolean | null>(null);
   // V42: admin vê todas as funções; membro só as liberadas (+ Minha conta)
   const [access, setAccess] = useState<{ isAdmin: boolean; features: string[] } | null>(null);
@@ -411,7 +406,6 @@ function AdminApp() {
             {current.id === section && section === "flows_guide" && <FlowsGuidePanel />}
             {current.id === section && section === "security" && <SecurityPanel />}
             {current.id === section && section === "ai_center" && <AiCenterPanel />}
-            {current.id === section && section === "omniroute_panel" && <OmniRoutePanel />}
             {current.id === section && section === "security_lab" && <SecurityLabPanel />}
             {current.id === section && section === "dev_engine" && <DevEnginePanel />}
             {current.id === section && section === "build" && <BuildPanel />}

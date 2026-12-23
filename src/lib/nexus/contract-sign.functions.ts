@@ -21,7 +21,7 @@ export const contractView = createServerFn({ method: "GET" })
     await limited("contrato-ver");
     const d = await db();
     const { data: c } = await d.from("nexus_contracts").select("id, body, sha256, status, signer_name, signed_at, client_id").eq("sign_token", data.token).maybeSingle();
-    if (!c || c.status === "cancelado") return { found: false as const };
+    if (!c || c.status === "cancelado" || c.status === "rascunho") return { found: false as const };
     const { data: client } = await d.from("nexus_clients").select("name").eq("id", c.client_id).maybeSingle();
     return { found: true as const, body: c.body as string, sha256: c.sha256 as string, status: c.status as string, signerName: c.signer_name as string | null, signedAt: c.signed_at as string | null, client: client?.name ?? "" };
   });
@@ -37,7 +37,7 @@ export const contractSign = createServerFn({ method: "POST" })
     if (!strokesLookReal(strokes)) throw new Error("Faça a sua assinatura no quadro (um risco só não vale).");
     const d = await db();
     const { data: c } = await d.from("nexus_contracts").select("id, body, sha256, status").eq("sign_token", data.token).maybeSingle();
-    if (!c || c.status === "cancelado") throw new Error("Contrato não encontrado.");
+    if (!c || c.status === "cancelado" || c.status === "rascunho") throw new Error("Contrato não encontrado.");
     if (c.status === "assinado") throw new Error("Este contrato já foi assinado.");
     // o texto que a pessoa leu é o mesmo que está guardado (e não foi alterado desde o envio)
     if (data.sha256 !== c.sha256 || (await sha256Hex(c.body)) !== c.sha256) throw new Error("O contrato mudou desde que você abriu. Recarregue a página.");

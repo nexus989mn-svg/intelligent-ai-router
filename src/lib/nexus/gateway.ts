@@ -87,16 +87,6 @@ export interface GatewayOptions {
   strictTargets?: boolean;
 }
 
-// Despertador do OmniRoute no servidor: quando chega um pedido e o OmniRoute está ligado,
-// manda um sinal (sem esperar) no máximo a cada 4 minutos. Se ele dormia, acorda enquanto
-// a fila atende pelos outros provedores.
-let lastOmniWake = 0;
-function autoWakeOmni(providers: any[] | null | undefined) {
-  if (!providers?.some((p) => p?.slug === "omniroute" && p?.enabled)) return;
-  if (Date.now() - lastOmniWake < 4 * 60_000) return;
-  lastOmniWake = Date.now();
-  import("./ai/discovery.server").then((m) => m.wakeOmniRoute()).catch(() => {});
-}
 
 
 // ---------- V42: escopo do membro ----------
@@ -157,7 +147,6 @@ export async function runGateway(
   const { data: allProviders, error } = await loadProviders(admin, scope);
 
   if (error) return { ok: false, error: error.message, attempts: 0, tried: [] };
-  autoWakeOmni(allProviders);
   const allowedSlugs = new Set((opts.targets ?? []).map((t) => t.provider_slug));
   // membro: alvos fixos que ele não tem viram só preferência (não esvazia a fila dele)
   const strict = opts.strictTargets && !(scope && !(allProviders ?? []).some((p) => allowedSlugs.has(p.slug)));
@@ -544,7 +533,6 @@ export async function runGatewayStream(
   const scope = await gatewayScope(opts);
   const { data: all, error } = await loadProviders(admin, scope);
   if (error) return { ok: false, error: error.message, attempts: 0, tried: [] };
-  autoWakeOmni(all);
   const providers = ((all ?? []) as ScopedProvider[]).filter(
     (p) => (p.__own || isRetryable(p)) && canServeRequestedModel(p, req.model),
   );

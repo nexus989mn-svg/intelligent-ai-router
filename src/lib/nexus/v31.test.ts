@@ -152,23 +152,3 @@ describe("painel do OmniRoute", () => {
   });
 });
 
-describe("despertador automático", () => {
-  it("chama no máximo a cada 5 minutos", async () => {
-    const { shouldWake } = await import("../../components/nexus/use-omni-autowake");
-    expect(shouldWake(0, 10 * 60_000)).toBe(true);
-    expect(shouldWake(1_000_000, 1_000_000 + 60_000)).toBe(false);
-    expect(shouldWake(1_000_000, 1_000_000 + 5 * 60_000)).toBe(true);
-  });
-});
-
-describe("memória do OmniRoute", () => {
-  it("só aceita o token certo (e longo)", async () => {
-    const { backupAuthorized } = await import("../../routes/api/public/omniroute/backup");
-    const t = "abcdefghijklmnop1234";
-    expect(backupAuthorized(`Bearer ${t}`, t)).toBe(true);
-    expect(backupAuthorized(`Bearer ${t}x`, t)).toBe(false);
-    expect(backupAuthorized(null, t)).toBe(false);
-    expect(backupAuthorized("Bearer curto", "curto")).toBe(false);
-    expect(backupAuthorized("Bearer ", undefined)).toBe(false);
-  });
-});
