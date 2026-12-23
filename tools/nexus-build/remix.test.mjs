@@ -1,0 +1,21 @@
+import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs"; import os from "node:os"; import path from "node:path";
+import { collectTexts, replaceEverywhere, makeStaticProject, flattenRoot, leftovers, collectContacts } from "./remix.mjs";
+test("remix: textos, troca segura, estático vira projeto", () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), "rx-")); fs.mkdirSync(path.join(d, "site")); 
+  fs.writeFileSync(path.join(d, "site/index.html"), '<html><head><link rel="stylesheet" href="style.css"></head><body><h1>Forno di Napoli</h1><p>A verdadeira pizza.</p><a href="https://wa.me/5511999998888">Pedir</a><img src="img/a.webp" alt="Pizza saindo do forno"><script src="app.js"></script></body></html>');
+  fs.writeFileSync(path.join(d, "site/app.js"), 'const C={FornoAbertura:1,Fermentacao48h:2};const t="Massa de 48 horas";el.textContent="Forno";');
+  fs.writeFileSync(path.join(d, "site/style.css"), "h1{color:#e8590c}");
+  flattenRoot(d);
+  assert.ok(fs.existsSync(path.join(d, "index.html")));
+  const texts = collectTexts(d);
+  assert.ok(texts.includes("Forno di Napoli") && texts.includes("Massa de 48 horas") && texts.includes("Pizza saindo do forno"));
+  assert.ok(!texts.includes("FornoAbertura") && !texts.includes("Fermentacao48h"));
+  replaceEverywhere(d, [["Forno", "Doce"], ["Massa de 48 horas", "Massa folhada"]]);
+  const js = fs.readFileSync(path.join(d, "app.js"), "utf8");
+  assert.ok(js.includes("FornoAbertura") && js.includes('"Massa folhada"') && js.includes('textContent="Doce"'));
+  assert.deepEqual(collectContacts(d).wa, ["5511999998888"]);
+  assert.equal(makeStaticProject(d), "static");
+  assert.ok(fs.existsSync(path.join(d, "public/app.js")) && fs.existsSync(path.join(d, "package.json")));
+  assert.equal(leftovers(d, ["Forno di Napoli"], undefined, true).length, 0);
+  assert.equal(leftovers(d, ["Doce di Napoli"], undefined, true).length, 1);
+});

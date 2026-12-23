@@ -385,6 +385,8 @@ export const buildRefCreate = createServerFn({ method: "POST" })
         type: Type,
         files: z.array(RefFile).min(1).max(14),
         fingerprint: z.array(z.string().regex(/^[0-9a-f]{8}$/)).max(6000),
+        // V58: o ZIP inteiro fica guardado (o remix parte dele; antes só ficavam pedaços)
+        zip_path: z.string().regex(/^refs\/[0-9a-f-]{36}\.zip$/).optional(),
       })
       .parse(d),
   )
@@ -405,12 +407,37 @@ export const buildRefCreate = createServerFn({ method: "POST" })
         source: "build",
         created_by: (context as any).userId ?? null,
         finished_at: new Date().toISOString(),
-        meta: { type: data.type, study: w.study, fingerprint: data.fingerprint, emb, active: true, techniques: extractTechniques(data.files) },
+        meta: { type: data.type, study: w.study, fingerprint: data.fingerprint, emb, active: true, techniques: extractTechniques(data.files), ...(data.zip_path ? { source_zip: data.zip_path } : {}) },
       })
       .select("id")
       .single();
     if (error) throw new Error(error.message);
     return { id: row.id as string, study: w.study, model: w.model };
+  });
+
+/** V58: endereço para subir o ZIP inteiro da referência (fica guardado para o remix). */
+export const buildRefUploadUrl = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const path = `refs/${crypto.randomUUID()}.zip`;
+    const { data: up, error } = await admin.storage.from("nexus-media").createSignedUploadUrl(path);
+    if (error || !up) throw new Error(error?.message ?? "não consegui preparar o envio");
+    return { path, uploadUrl: up.signedUrl as string };
+  });
+
+/** V58: guardar o ZIP inteiro de um estudo que já existe (para os estudos antigos que só tinham pedaços). */
+export const buildRefAttachZip = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ id: z.string().uuid(), zip_path: z.string().regex(/^refs\/[0-9a-f-]{36}\.zip$/) }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const admin = await db();
+    const { data: row } = await admin.from("mq_jobs").select("meta").eq("id", data.id).eq("kind", "build_ref").maybeSingle();
+    if (!row) throw new Error("Estudo não encontrado.");
+    await admin.from("mq_jobs").update({ meta: { ...row.meta, source_zip: data.zip_path } }).eq("id", data.id);
+    return { ok: true };
   });
 
 /** V38: estudar um site que está no ar pelo link (Biblioteca → Estudos). A Nexus baixa a página, o CSS e o JS
@@ -455,6 +482,7 @@ export const buildRefList = createServerFn({ method: "GET" })
           active: j.kind === "build_ref" ? j.meta?.active !== false : true,
           study: String(j.meta?.study ?? ""),
           sourceUrl: typeof j.meta?.source_url === "string" ? (j.meta.source_url as string) : null,
+          hasCode: typeof j.meta?.source_zip === "string",
           libs: Array.isArray(j.meta?.libs) ? (j.meta.libs as string[]) : [],
           createdAt: j.created_at,
         })),

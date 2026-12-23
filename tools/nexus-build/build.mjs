@@ -8,6 +8,7 @@ import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { CLIENT_LESSONS, ensureScenes, learnGuide, makeSpec, parseJson, parseReview, parseScenes, readSceneFiles, reviewerGuide, sceneDirectorGuide, sceneGuide, setSiteRules, usesEngine, writeComponents, writeSpec } from "./engine.mjs";
+import { REMIX_SYSTEM, collectContacts, collectImages, collectTexts, flattenRoot, leftovers, makeStaticProject, mirrorSite, replaceColors, replaceEverywhere } from "./remix.mjs";
 import { LOGO_PROMPT, optimizeAssets, parseLogoAnswer, parsePhotoCaptions, rewriteRefs, thumbnails } from "./media.mjs";
 import { makeBlueprint, pieceComponent, pieceGuide, similarLearned, usesFreeEngine, writeFreeBase } from "./engine-free.mjs";
 import { customPageGuide, dropCustomPage, fillOrder, makeApp, sampleValue, usesAppEngine, writeApp, writeCustomRegistry } from "./engine-app.mjs";
@@ -261,7 +262,8 @@ async function ask(job, user, { strong = false, skills, studies, puter = false }
       const r = await api("POST", { op: "ai", messages, strong, ...(puter ? { puter: true } : {}) });
       noteModel(job, r);
       const files = parseFiles(r.content || "");
-      if (files.length) return files;
+      // V57.5: quem escreveu (para a Nexus decidir se confia no código ou monta com peças testadas)
+      if (files.length) return Object.assign(files, { model: r.model, weak: Boolean(r.weak) });
       messages.push({ role: "assistant", content: String(r.content || "").slice(0, 2000) }, {
         role: "user",
         content: "Faltou o formato. Devolva os arquivos nos blocos === FILE: caminho === … === END ===.",
@@ -1166,6 +1168,10 @@ async function customScenes(job, plan) {
   const skills = job.agent_skills ?? {};
   await stage("roteiro das cenas");
   event("step", "Roteirista: a Nexus interroga o pedido (grill-me) e escreve a história da página, cena por cena");
+  // V57.5: cenas antigas feitas por IA fraca (sem assinatura) viram a mesma cena montada com peças testadas
+  for (const c of projectScenes(job).filter((x) => x.untrusted)) {
+    useComposed(job, { name: c.name, description: c.doc || c.name, technique: "", fx: [], media: [], after: c.after ?? "", interaction: "scroll-scrub", mobile: "" }, `A cena ${c.name} tinha sido feita por uma IA fraca.`);
+  }
   const existing = projectScenes(job);
   const direction = fs.existsSync(path.join(WORK, "DIRECAO-DE-ARTE.md")) ? fs.readFileSync(path.join(WORK, "DIRECAO-DE-ARTE.md"), "utf8").slice(0, 2500) : "";
   const learned = learnedScenes(job);
@@ -1264,12 +1270,13 @@ function studyCodeFor(job, sc) {
 function composedScene(job, sc) {
   const media = (sc.media?.length ? sc.media : engineMedia().slice(0, 4)).map((src) => ({ src, alt: "" }));
   const props = {
-    fx: sc.fx?.length && !sc.fx.includes("nova") ? sc.fx : ["Particles", "CameraMove"],
+    fx: sc.fx?.length && !sc.fx.includes("nova") ? sc.fx : ["Particles"],
     opening: sc.after === "abertura",
     brand: job.brandName || job.plan?.name || "",
     title: "",
     subtitle: "",
     cta: "Falar no WhatsApp",
+    story: `${sc.description} ${sc.technique}`.slice(0, 600),
     ...(/fuma|vapor|forno|smoke|steam/i.test(`${sc.description} ${sc.technique}`) ? { particles: /vapor|steam/i.test(`${sc.description}`) ? "steam" : "smoke" } : {}),
     media,
   };
@@ -1323,6 +1330,11 @@ async function writeScene(job, sc, problems = []) {
     files.push(...again);
     code = again.find((f) => f.path === `src/kit/custom/${sc.name}.tsx`);
   }
+  // V57.5: cena escrita por modelo fraco (ex.: Llama 70B) passa no teste mas fica feia (foto cortada no centro,
+  // zoom estranho). Nesse caso a Nexus monta a cena do roteiro com as peças testadas — o padrão mínimo é o do kit.
+  if (code && files.weak && !problems.length) {
+    return useComposed(job, sc, `A cena ${sc.name} foi escrita por um modelo fraco (${files.model ?? "?"}).`);
+  }
   if (!code) {
     // nunca finge: se já existia uma versão antiga, avisa que ela ficou
     const old = fs.existsSync(file);
@@ -1335,7 +1347,7 @@ async function writeScene(job, sc, problems = []) {
   const prev = (job.components ?? []).find((c) => c.name === sc.name);
   const comp = { target: "landing", name: sc.name, code: code.content, doc: String(info.doc ?? sc.description).slice(0, 600), scene: true, example: info.example && typeof info.example === "object" ? info.example : prev?.example ?? {}, project: true, after: sc.after || prev?.after || "", plan: sc };
   job.components = [...(job.components ?? []).filter((c) => c.name !== sc.name), comp];
-  applyLive([code, { path: `src/kit/custom/${sc.name}.json`, content: JSON.stringify({ doc: comp.doc, scene: true, example: comp.example }, null, 2) }], `Cena ${sc.name}`);
+  applyLive([code, { path: `src/kit/custom/${sc.name}.json`, content: JSON.stringify({ doc: comp.doc, scene: true, example: comp.example, by: files.model ?? "?" }, null, 2) }], `Cena ${sc.name}`);
   return comp;
 }
 
@@ -2171,6 +2183,157 @@ async function quickAdjust(job) {
   return true;
 }
 
+// ---------- V58: REMIX DE REFERÊNCIA ----------
+/** Abre o código inteiro do site estudado (ZIP guardado ou baixando o site no ar) no lugar do modelo. */
+async function remixLoad(job) {
+  const r = job.remix;
+  setAgent("Remix");
+  await stage(`abrindo o código de ${r.name}`);
+  event("step", `Remix: a Nexus parte do código INTEIRO de ${r.name} (animações e montagem ficam iguais) e troca só o conteúdo para este cliente`);
+  const dir = path.join(path.dirname(WORK), "remix-src");
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  try {
+    if (r.zip) await unzipTo(await api("GET", null, `&asset=remix&id=${r.id}`), dir);
+    else if (r.url) await mirrorSite(r.url, dir, { log: (m) => event("info", `Remix: ${m}`) });
+    else throw new Error("o estudo não tem o código guardado");
+    flattenRoot(dir);
+    const kind = makeStaticProject(dir);
+    // ajuste de um projeto que já existia: o conteúdo dele vai junto para o novo visual
+    job.remixOld = readSpec();
+    fs.rmSync(WORK, { recursive: true, force: true });
+    fs.cpSync(dir, WORK, { recursive: true });
+    fs.rmSync(dir, { recursive: true, force: true });
+    job.remixed = { kind, name: r.name, url: r.url, contacts: collectContacts(WORK) };
+    event("file", `Remix: código de ${r.name} aberto (${kind === "static" ? "site estático" : "projeto Vite/React"})`, { files: walkTop(WORK) });
+    return true;
+  } catch (e) {
+    event("info", `Não consegui abrir o código de ${r.name} (${String(e.message ?? e).slice(0, 160)}). Sigo do jeito normal (roteiro e cenas).`);
+    return false;
+  }
+}
+const walkTop = (dir) => fs.readdirSync(dir).filter((n) => !n.startsWith(".")).slice(0, 20);
+
+/** Fotos do cliente ficam fora do site (em .cliente/); o remix copia cada uma por cima da imagem que faz o mesmo papel. */
+async function remixClientFiles(job) {
+  const dir = path.join(WORK, ".cliente");
+  fs.mkdirSync(dir, { recursive: true });
+  for (const name of job.assets ?? []) {
+    try {
+      fs.writeFileSync(path.join(dir, name), await api("GET", null, `&asset=file&name=${encodeURIComponent(name)}`));
+    } catch {
+      /* foto indisponível: segue */
+    }
+  }
+}
+
+const refTokens = (job) => {
+  const n = String(job.remixed?.name ?? "");
+  const base = n.replace(/\.(site|com\.br|com|app|net|io|dev)$/i, "").replace(/[-_]+/g, " ").trim();
+  const host = job.remixed?.url ? new URL(job.remixed.url).hostname.replace(/^www\./, "") : "";
+  const parts = host.split(".").filter((p) => p.length >= 4 && !/^(site|com|www|app|net|vercel|netlify|github|lovable)$/i.test(p));
+  // só o nome inteiro e o domínio (palavra solta do nome, como "forno", aparece em código e quebraria o site)
+  return [...new Set([n, base, host, ...parts].filter((x) => x && x.length >= 4))];
+};
+/** Como o nome do site original APARECE para o visitante (Capitalizado, MAIÚSCULO, domínio). Palavra só em minúscula
+ *  costuma ser código (classe, chave) e fica — trocar quebraria o site; ela não aparece na tela. */
+const refVariants = (job) => {
+  const out = new Set();
+  for (const t of refTokens(job)) {
+    if (/\./.test(t)) out.add(t);
+    const cap = t.replace(/\b\w/g, (c) => c.toUpperCase());
+    out.add(cap);
+    out.add(t.toUpperCase());
+    if (t !== t.toLowerCase()) out.add(t);
+  }
+  return [...out].filter((x) => x.length >= 4);
+};
+const clientWhats = (job) => {
+  const m = /(?:\+?55)?\s*\(?(\d{2})\)?\s*9?\s*(\d{4,5})[-\s]?(\d{4})/.exec(`${job.brief}\n${job.changes ?? ""}`);
+  const d = m ? `${m[1]}${m[2]}${m[3]}` : "";
+  return d.length >= 10 ? `55${d}` : "";
+};
+
+/** Redator do remix: lê os textos e as imagens do site original e devolve o conteúdo do cliente novo. */
+async function remixContent(job, plan) {
+  setAgent("Redator");
+  await stage("trocando o conteúdo do remix");
+  const texts = collectTexts(WORK);
+  const images = collectImages(WORK).slice(0, 80);
+  const photos = fs.existsSync(path.join(WORK, ".cliente")) ? fs.readdirSync(path.join(WORK, ".cliente")) : [];
+  const brand = job.brandName || job.plan?.name || "";
+  const ctx = [
+    `CLIENTE NOVO:\n${job.brief}`,
+    `Plano aprovado:\n${String(plan).slice(0, 3000)}`,
+    brand ? `Nome da marca: ${brand}` : "",
+    job.changes ? `O cliente pediu agora:\n${job.changes}` : "",
+    job.remixOld ? `Conteúdo que o site do cliente já tinha (aproveite os textos dele):\n${JSON.stringify(job.remixOld).slice(0, 6000)}` : "",
+    `Fotos do cliente: ${photos.length ? photos.join(", ") : "nenhuma"}`,
+    `IMAGENS do site original:\n${images.join("\n") || "(nenhuma)"}`,
+    `TEXTOS do site original (número: texto):\n${texts.map((t, i) => `${i}: ${t}`).join("\n")}`,
+  ].filter(Boolean).join("\n\n");
+  const lessons = [...CLIENT_LESSONS, ...(job.lessons ?? [])].slice(0, 12).map((l) => `- ${l}`).join("\n");
+  let out = null;
+  for (let i = 0; i < 2 && !out?.textos; i++) out = parseJson(await askText(job, `${REMIX_SYSTEM}\n\nLições:\n${lessons}`, ctx, "claude"));
+  const textos = out?.textos && typeof out.textos === "object" ? out.textos : {};
+  const pairs = Object.entries(textos)
+    .map(([k, v]) => [texts[Number(k)], typeof v === "string" ? v : ""])
+    .filter(([a]) => typeof a === "string");
+  // nome e contatos do site original saem sempre (não depende da IA)
+  if (brand) pairs.push(...refVariants(job).map((t) => [t, /^[A-Z0-9\s]+$/.test(t) && t.length > 3 ? brand.toUpperCase() : brand]));
+  const wa = clientWhats(job);
+  for (const n of job.remixed.contacts.wa ?? []) pairs.push([n, wa || ""]);
+  for (const n of job.remixed.contacts.tel ?? []) if (n.length >= 8) pairs.push([n, wa ? wa.slice(2) : ""]);
+  for (const m of job.remixed.contacts.mail ?? []) pairs.push([m, ""]);
+  for (const ig of job.remixed.contacts.insta ?? []) pairs.push([`instagram.com/${ig}`, "instagram.com/"]);
+  const nText = replaceEverywhere(WORK, pairs);
+  const nColor = replaceColors(WORK, out?.cores);
+  // imagens: a foto do cliente vai por cima da imagem que faz o mesmo papel (no mesmo formato, mesmo nome)
+  let nImg = 0;
+  const sharp = (await import("sharp")).default;
+  for (const [img, pick] of Object.entries(out?.imagens ?? {})) {
+    const target = path.join(WORK, String(img).replace(/^\/+/, ""));
+    const src = path.join(WORK, ".cliente", String(pick));
+    if (!fs.existsSync(target) || !fs.existsSync(src) || !/\.(png|jpe?g|webp|avif)$/i.test(target)) continue;
+    try {
+      const meta = await sharp(target).metadata();
+      let p = sharp(src).resize({ width: meta.width ?? 1600, height: meta.height ?? undefined, fit: "cover" });
+      const ext = path.extname(target).toLowerCase();
+      p = ext === ".png" ? p.png() : ext === ".webp" ? p.webp({ quality: 82 }) : ext === ".avif" ? p.avif() : p.jpeg({ quality: 84 });
+      fs.writeFileSync(target, await p.toBuffer());
+      nImg++;
+    } catch {
+      /* imagem que não deu para converter: fica a original */
+    }
+  }
+  fs.rmSync(path.join(WORK, ".cliente"), { recursive: true, force: true });
+  event("file", `Remix: ${nText} troca(s) de texto, ${nColor} de cor e ${nImg} foto(s) do cliente no lugar das originais`, {
+    path: "remix.json",
+    code: JSON.stringify({ textos: pairs.slice(0, 60), cores: out?.cores ?? {}, imagens: out?.imagens ?? {} }, null, 2).slice(0, 2500),
+  });
+  if (!pairs.length || !Object.keys(textos).length) event("info", "A IA não devolveu os textos novos: o remix ficou só com nome e contatos trocados. Peça de novo quando houver IA com cota.");
+}
+
+/** Conferência do remix: nada do site original pode sobrar, e a página tem que abrir sem erro. */
+async function remixGate(job, res) {
+  setAgent("Conferente");
+  if (!res.ok) return res;
+  await stage("conferindo o remix");
+  const tokens = [...refVariants(job), ...(job.remixed.contacts.wa ?? []), ...(job.remixed.contacts.mail ?? [])];
+  let left = leftovers(WORK, tokens, undefined, true);
+  const brand = job.brandName || job.plan?.name;
+  if (left.length && brand) {
+    replaceEverywhere(WORK, refVariants(job).map((t) => [t, brand]));
+    left = leftovers(WORK, tokens, undefined, true);
+  }
+  if (left.length) event("fix", `Ainda sobrou do site original: ${left.slice(0, 6).join("; ")}`, { code: left.join("\n"), path: "sobras" });
+  else event("test", "Nada do site original sobrou (nome, domínio e contatos trocados)");
+  const issues = (await visualIssues(job)).filter((x) => /estoura|Erro|Recurso quebrado|não carregou/i.test(x));
+  if (issues.length) event("info", `Conferência no navegador: ${issues.slice(0, 5).join(" · ").slice(0, 700)}`);
+  else event("test", "Abriu no navegador sem erro, sem recurso quebrado e sem estourar para o lado (celular e computador)");
+  return res;
+}
+
 async function main() {
   const job = await api("GET");
   console.log(`=== Projeto ${job.id} (${job.type}) ${job.base ? "a partir de projeto aprovado" : "a partir do modelo base"}`);
@@ -2179,17 +2342,20 @@ async function main() {
     await stage("abrindo projeto aprovado");
     await unzipTo(await api("GET", null, "&asset=base"), WORK);
   } else fs.cpSync(path.join(HERE, "templates", job.type), WORK, { recursive: true });
-  for (const name of job.assets ?? []) {
+  // V58: "no estilo do X" → parte do código inteiro de X (o conteúdo é trocado depois)
+  if (job.remix) await remixLoad(job);
+  for (const name of job.remixed ? [] : (job.assets ?? [])) {
     const bytes = await api("GET", null, `&asset=file&name=${encodeURIComponent(name)}`);
     const dest = path.join(WORK, "public", "assets", name);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, bytes);
   }
-  if (job.type !== "livre") await prepareClientMedia(job);
-  if (job.type !== "livre") ensureBrandIcons(job);
+  if (job.remixed) await remixClientFiles(job);
+  else if (job.type !== "livre") await prepareClientMedia(job);
+  if (job.type !== "livre" && !job.remixed) ensureBrandIcons(job);
   event("step", job.base ? "Abrindo o projeto anterior para ajustar" : `Começando: ${job.plan?.name ?? "projeto"}`);
   if (job.studies?.length || job.library) event("info", `Aprendendo com: ${[...(job.studies ?? []).map((st) => st.name), ...(job.library ? ["documentos da Biblioteca"] : [])].join(", ")}`);
-  if (!job.base && job.images?.length && !job.assets?.length) {
+  if (!job.remixed && !job.base && job.images?.length && !job.assets?.length) {
     event("step", `Criando ${job.images.length} mídia(s) com as ferramentas da Nexus${job.references?.length ? " (guiadas pelas suas fotos de referência)" : ""}`);
     job.generated = await generateImages(job);
     await describeGenerated(job);
@@ -2201,7 +2367,9 @@ async function main() {
   // V39: landing com o kit → a Nexus monta o site; o modelo só preenche o plano (JSON) e não escreve código
   const engine = job.type !== "sistema" && usesEngine(WORK);
   const quick = Boolean(engine && job.base && job.changes && job.mode !== "learn" && (await quickAdjust(job)));
-  if (job.type !== "livre" && !quick) await artDirection(job, plan);
+  const remix = Boolean(job.remixed);
+  if (remix) await remixContent(job, plan);
+  if (job.type !== "livre" && !quick && !remix) await artDirection(job, plan);
   const appEngine = job.type === "sistema" && usesAppEngine(WORK);
   const freeEngine = job.type === "livre" && usesFreeEngine(WORK);
   let freeStart = null;
@@ -2215,7 +2383,7 @@ async function main() {
   }
   if (engine && !quick) await engineSite(job, plan);
   if (appEngine) await engineApp(job, plan);
-  const steps = engine || appEngine || freeEngine
+  const steps = engine || appEngine || freeEngine || remix
     ? []
     : job.changes
     ? [{ title: "Ajustes pedidos", detail: job.changes }]
@@ -2243,7 +2411,7 @@ async function main() {
 
   // revisão de qualidade por outra IA (Gemini no Puter): compara com o plano e as skills e melhora
   // (no motor não tem código do modelo para revisar: a conferência ajusta o plano em engineGate)
-  if (res.ok && !engine && !appEngine && !freeEngine) {
+  if (res.ok && !engine && !appEngine && !freeEngine && !remix) {
     await stage("revisão de qualidade");
     event("step", "Revisão de direção de arte");
     const files = await ask(
@@ -2259,9 +2427,9 @@ async function main() {
   }
 
   if (engine && res.ok && projectScenes(job).length) res = await sceneGate(job, res, fixes);
-  res = quick ? res : engine ? await engineGate(job, plan, res, fixes) : appEngine ? await engineAppGate(job, plan, res, fixes) : freeEngine ? await freeGate(job, res, fixes) : await qualityGate(job, res, fixes);
+  res = remix ? await remixGate(job, res) : quick ? res : engine ? await engineGate(job, plan, res, fixes) : appEngine ? await engineAppGate(job, plan, res, fixes) : freeEngine ? await freeGate(job, res, fixes) : await qualityGate(job, res, fixes);
 
-  if (res.ok && !job.base && job.fingerprint?.length) {
+  if (res.ok && !job.base && !remix && job.fingerprint?.length) {
     const basePrints = printsOf(path.join(HERE, "templates", job.type));
     let c = copyCheck(WORK, job.fingerprint, basePrints);
     console.log(`trava contra cópia: ${c.same}/${c.total} linhas iguais às referências`);

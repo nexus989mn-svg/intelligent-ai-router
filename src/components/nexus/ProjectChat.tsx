@@ -159,15 +159,29 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
   const owner = ownerKey ? cardOwners.get(ownerKey) : undefined;
   if (owner && owner.order < order) {
     const busy = ["queued", "running"].includes(d.status);
+    // V57.5: aqui embaixo (onde você está conversando) aparece AO VIVO quem da equipe está trabalhando e o que fez
+    const recent = (d.events as any[]).slice(-4);
+    const who = [...(d.events as any[])].reverse().find((e) => e.agent)?.agent as string | undefined;
     return (
-      <button
-        type="button"
-        onClick={() => owner.el?.scrollIntoView({ behavior: "smooth", block: "start" })}
-        className="mt-2 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
-      >
-        {busy ? <Loader2 className="size-3 animate-spin" /> : null}
-        {busy ? "Corrigindo no mesmo projeto — ver no cartão do projeto ↑" : "Atualizado no cartão do projeto ↑"}
-      </button>
+      <div className="mt-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5 text-xs">
+        <div className="flex items-center gap-2">
+          {busy ? <Loader2 className="size-3.5 animate-spin text-primary" /> : <Check className="size-3.5 text-[oklch(0.8_0.16_150)]" />}
+          <b className="text-primary">{busy ? (who ? `${who} trabalhando` : "Na fila") : "Pronto"}</b>
+          <button type="button" onClick={() => owner.el?.scrollIntoView({ behavior: "smooth", block: "start" })} className="ml-auto text-[11px] text-muted-foreground hover:text-foreground">
+            ver prévia no cartão ↑
+          </button>
+        </div>
+        {recent.length ? (
+          <ol className="mt-1.5 grid gap-0.5 text-[11px] text-muted-foreground">
+            {recent.map((e, i) => (
+              <li key={i} className={i === recent.length - 1 ? "text-foreground" : ""}>
+                {e.agent ? <span className="text-primary/80">{e.agent}: </span> : null}
+                {String(e.text).slice(0, 160)}
+              </li>
+            ))}
+          </ol>
+        ) : null}
+      </div>
     );
   }
   const events = showAll ? d.events : d.events.slice(-12);

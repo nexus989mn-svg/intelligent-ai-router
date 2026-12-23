@@ -56,6 +56,16 @@ export const Route = createFileRoute("/api/public/film/job")({
         if (r.error) return r.error;
         // Criar projeto: projeto aprovado que serve de ponto de partida, e imagens do cliente
         const asset = new URL(request.url).searchParams.get("asset");
+        // V58: remix — o código inteiro do site estudado (ZIP/GitHub guardado no estudo)
+        if (r.job.kind === "build" && asset === "remix") {
+          const refId = new URL(request.url).searchParams.get("id") ?? "";
+          const { data: ref } = await r.db.from("mq_jobs").select("kind, meta").eq("id", refId).maybeSingle();
+          const zip = ref?.kind === "build_ref" ? (ref.meta?.source_zip as string | undefined) : undefined;
+          if (!zip) return json({ error: "estudo sem o código inteiro" }, 404);
+          const dl = await r.db.storage.from(BUCKET).download(zip);
+          if (dl.error || !dl.data) return json({ error: "ZIP do estudo indisponível" }, 502);
+          return new Response(dl.data, { headers: { "Content-Type": "application/zip" } });
+        }
         if (r.job.kind === "build" && (asset === "base" || asset === "file")) {
           let path: string | null = null;
           if (asset === "base") {
@@ -145,6 +155,8 @@ export const Route = createFileRoute("/api/public/film/job")({
             skills_review: await buildSkills(r.db, "review", type),
             // V55: equipe por trás (cada agente com as skills da sua função) e as técnicas de todos os estudos
             agent_skills: type === "landing" ? await agentSkills(r.db).catch(() => null) : null,
+            // V58: "no estilo do X" / "copia o site X" → a construção parte do código inteiro de X (remix)
+            remix: type === "landing" ? (await import("@/lib/nexus/build.server")).remixRefFor(all as any, `${r.job.meta?.brief ?? r.job.prompt ?? ""}\n${r.job.meta?.changes ?? ""}`) : null,
             technique_notes: type === "landing" ? techniqueNotes(all) : "",
             // V55: o programador de cena pode estudar o CÓDIGO de qualquer referência (estilo/montagem, não informação)
             study_code: type === "landing" ? all.filter((st) => (st.techniques ?? "").length > 200).slice(0, 12).map((st) => ({ name: st.name, code: st.techniques.slice(0, 6000) })) : [],

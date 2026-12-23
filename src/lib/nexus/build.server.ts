@@ -295,8 +295,26 @@ export function techniqueNotes(all: Study[], max = 8, each = 550) {
     .join("\n");
 }
 
+/**
+ * V58: o pedido citou um site estudado ("no estilo do risko.vexion.site", "copia o site da cacau-show")?
+ * Então a construção parte do código inteiro dele (remix): só o conteúdo muda.
+ */
+export function remixRefFor(all: { id: string; name: string; source: string; source_url?: string | null; source_zip?: string | null }[], text: string) {
+  const low = text.toLowerCase();
+  if (!low.trim()) return null;
+  const norm = (x: string) => x.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+  for (const s of all) {
+    if (s.source !== "referencia" || (!s.source_url && !s.source_zip)) continue;
+    const keys = [s.name, s.source_url ? norm(s.source_url) : "", s.name.replace(/\.(site|com|app|com\.br|net)$/i, "")]
+      .map((k) => k.toLowerCase().trim())
+      .filter((k) => k.length >= 4);
+    if (keys.some((k) => low.includes(k))) return { id: s.id, name: s.name, url: s.source_url ?? null, zip: Boolean(s.source_zip) };
+  }
+  return null;
+}
+
 // ---------- estudos de técnica (referências e projetos aprovados) ----------
-export type Study = { id: string; name: string; type: BuildType; study: string; techniques: string; fingerprint: string[]; emb: number[] | null; source: "referencia" | "aprovado" };
+export type Study = { id: string; name: string; type: BuildType; study: string; techniques: string; fingerprint: string[]; emb: number[] | null; source: "referencia" | "aprovado"; source_url?: string | null; source_zip?: string | null };
 
 export async function allStudies(db: any, type: BuildType): Promise<Study[]> {
   const { data } = await db
@@ -317,6 +335,8 @@ export async function allStudies(db: any, type: BuildType): Promise<Study[]> {
       fingerprint: Array.isArray(j.meta.fingerprint) ? j.meta.fingerprint : [],
       emb: Array.isArray(j.meta.emb) ? j.meta.emb : null,
       source: j.kind === "build_ref" ? "referencia" : "aprovado",
+      source_url: typeof j.meta.source_url === "string" ? j.meta.source_url : null,
+      source_zip: typeof j.meta.source_zip === "string" ? j.meta.source_zip : null,
     }));
 }
 

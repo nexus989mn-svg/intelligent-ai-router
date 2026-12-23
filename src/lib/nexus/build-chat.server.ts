@@ -134,6 +134,13 @@ async function studyGithubLinks(db: any, text: string, type: BuildType, userId: 
       const { fingerprint, extractTechniques } = await import("./build-ref");
       const { writeStudy, briefEmbedding } = await import("./build.server");
       const w = await writeStudy(db, z.name, files);
+      // V58: o ZIP inteiro fica guardado (o remix parte dele)
+      const zipPath = `refs/${crypto.randomUUID()}.zip`;
+      const stored = await db.storage
+        .from("nexus-media")
+        .upload(zipPath, b64ToBytes(z.zipBase64), { contentType: "application/zip" })
+        .then((x: any) => !x.error)
+        .catch(() => false);
       await db.from("mq_jobs").insert({
         kind: "build_ref",
         prompt: z.name,
@@ -142,7 +149,7 @@ async function studyGithubLinks(db: any, text: string, type: BuildType, userId: 
         source: "chat",
         created_by: userId,
         finished_at: new Date().toISOString(),
-        meta: { type, study: w.study, fingerprint: fingerprint(files), emb: await briefEmbedding(`${z.name}\n${w.study.slice(0, 1500)}`), active: true, techniques: extractTechniques(files) },
+        meta: { type, study: w.study, fingerprint: fingerprint(files), emb: await briefEmbedding(`${z.name}\n${w.study.slice(0, 1500)}`), active: true, techniques: extractTechniques(files), ...(stored ? { source_zip: zipPath } : {}) },
       });
       done.push(z.name);
     } catch {

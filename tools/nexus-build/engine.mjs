@@ -647,7 +647,10 @@ export function readSceneFiles(dir) {
     try {
       const info = JSON.parse(fs.readFileSync(path.join(base, f), "utf8"));
       if (!info?.scene) continue;
-      out.push({ target: "landing", name: m[1], code: fs.readFileSync(path.join(base, `${m[1]}.tsx`), "utf8"), doc: String(info.doc ?? "").slice(0, 600), scene: true, example: info.example ?? {}, project: true });
+      const code = fs.readFileSync(path.join(base, `${m[1]}.tsx`), "utf8");
+      // V57.5: cena antiga sem assinatura de quem escreveu (e que não é montada com peças testadas) = não confiável
+      const trusted = Boolean(info.by) || /ComposedScene/.test(code);
+      out.push({ target: "landing", name: m[1], code, doc: String(info.doc ?? "").slice(0, 600), scene: true, example: info.example ?? {}, project: true, ...(trusted ? {} : { untrusted: true }) });
     } catch {
       /* json quebrado: ignora */
     }

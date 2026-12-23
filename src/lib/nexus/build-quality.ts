@@ -40,7 +40,7 @@ export function isWeakModel(model: string) { return !STRONG.test(model); }
 // V57.1 — nada de IA fixa: a Nexus escolhe sozinha, no catálogo de HOJE, os modelos grátis mais fortes.
 // Saiu um modelo maior? Ele entra na frente automaticamente. Saiu do ar (404)? Sai da fila sozinho.
 // =====================================================================================================
-const SKIP = /image|tts|whisper|transcribe|translate|embed|guard|safeguard|live|audio|vision-only|rerank|moderation|ocr|voxtral|tiny/i;
+const SKIP = /-vision-|aya-vision|image|tts|whisper|transcribe|translate|embed|guard|safeguard|live|audio|vision-only|rerank|moderation|ocr|voxtral|tiny/i;
 /** Força estimada pelo nome (tamanho, família, versão). null = não serve para escrever código/texto. */
 export function modelStrength(provider: string, id: string): number | null {
   const s = id.toLowerCase();
@@ -120,6 +120,7 @@ export async function autoTargets(db: any, max = 8): Promise<Target[]> {
   const dead = new Set<string>();
   const busy = new Set<string>();
   const ok = new Set<string>();
+  const streak = new Map<string, number>();
   const provOk = new Map<string, number>();
   const provFail = new Map<string, number>();
   for (const l of (logs ?? []) as any[]) {
@@ -130,6 +131,10 @@ export async function autoTargets(db: any, max = 8): Promise<Target[]> {
       continue;
     }
     if (ok.has(key)) continue; // respondeu depois da falha: está vivo
+    // V57.5: 3 falhas seguidas (recusa 403, pedido grande demais 400, resposta quebrada, tempo esgotado) = fora da fila
+    // (só falhas das últimas 24 h: no dia seguinte ele ganha outra chance)
+    if (Date.now() - new Date(l.ts).getTime() < 24 * 3600_000) streak.set(key, (streak.get(key) ?? 0) + 1);
+    if ((streak.get(key) ?? 0) >= 3) dead.add(key);
     if ([404, 410].includes(Number(l.http_status))) dead.add(key);
     else if ([429, 503, 529].includes(Number(l.http_status)) && Date.now() - new Date(l.ts).getTime() < 30 * 60_000) busy.add(key);
   }

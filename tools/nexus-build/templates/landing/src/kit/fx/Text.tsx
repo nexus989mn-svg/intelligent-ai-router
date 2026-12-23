@@ -27,7 +27,8 @@ export function SplitText({
       if (mode === "scroll")
         gsap.fromTo(bits, { opacity: 0.18 }, { opacity: 1, stagger: 0.1, ease: "none", scrollTrigger: { trigger: root, start: "top 80%", end: "bottom 45%", scrub: 0.5 } });
       else
-        gsap.fromTo(bits, { yPercent: 110, opacity: 0 }, { yPercent: 0, opacity: 1, duration: 0.9, ease: "expo.out", stagger: by === "char" ? 0.02 : 0.06, scrollTrigger: { trigger: root, start: "top 85%", once: true } });
+        // sem máscara (overflow) — o teste do navegador via a palavra escondida como "texto cortado"
+        gsap.fromTo(bits, { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.8, ease: "expo.out", stagger: by === "char" ? 0.02 : 0.06, scrollTrigger: { trigger: root, start: "top 85%", once: true } });
     },
     [text, by, mode],
   );
@@ -38,7 +39,7 @@ export function SplitText({
       /^\s+$/.test(p) ? (
         " "
       ) : (
-        <span key={i} aria-hidden="true" style={{ display: "inline-block", overflow: mode === "enter" ? "hidden" : undefined, verticalAlign: "top" }}>
+        <span key={i} aria-hidden="true" style={{ display: "inline-block", verticalAlign: "top" }}>
           <span className="fx-split__bit" style={{ display: "inline-block" }}>
             {p}
           </span>

@@ -30,6 +30,8 @@ import {
   buildPlan,
   buildRefCreate,
   buildRefFromUrl,
+  buildRefUploadUrl,
+  buildRefAttachZip,
   buildRefList,
   buildRefUpdate,
   buildStart,
@@ -447,6 +449,29 @@ export function References() {
   const update = useServerFn(buildRefUpdate);
   const fetchGh = useServerFn(secFetchGithub);
   const fromUrl = useServerFn(buildRefFromUrl);
+  const upUrl = useServerFn(buildRefUploadUrl);
+  const attachFn = useServerFn(buildRefAttachZip);
+  const uploadRefZip = async (bytes: Uint8Array) => {
+    try {
+      const u = await upUrl();
+      const r = await fetch(u.uploadUrl, { method: "PUT", headers: { "Content-Type": "application/zip" }, body: bytes as BlobPart });
+      return r.ok ? u.path : null;
+    } catch {
+      return null;
+    }
+  };
+  const attach = useMutation({
+    mutationFn: async ({ id, file }: { id: string; file: File }) => {
+      const path = await uploadRefZip(new Uint8Array(await file.arrayBuffer()));
+      if (!path) throw new Error("Não consegui guardar o ZIP.");
+      return attachFn({ data: { id, zip_path: path } });
+    },
+    onSuccess: () => {
+      toast.success("Código inteiro guardado: agora dá para pedir \"no estilo\" dele.");
+      qc.invalidateQueries({ queryKey: ["build-refs"] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
   const [site, setSite] = useState("");
   const list = useQuery({ queryKey: ["build-refs"], queryFn: () => listFn() });
   const fileRef = useRef<HTMLInputElement>(null);
@@ -473,7 +498,9 @@ export function References() {
       const { files } = await unzipToFiles(bytes);
       const pick = pickStudyFiles(files);
       if (!pick.length) throw new Error("Não achei arquivos de código para estudar.");
-      return create({ data: { name: label.slice(0, 120), type, files: pick, fingerprint: fingerprint(files) } });
+      // V58: guarda o ZIP inteiro (o remix "no estilo do X" parte do código completo, não de pedaços)
+      const zip_path = await uploadRefZip(bytes);
+      return create({ data: { name: label.slice(0, 120), type, files: pick, fingerprint: fingerprint(files), ...(zip_path ? { zip_path } : {}) } });
     },
     onSuccess: () => {
       toast.success("Estudado. Os próximos projetos desse tipo aprendem com ele.");
@@ -553,6 +580,7 @@ export function References() {
                   {!r.active ? " · desativada" : ""}
                   {r.sourceUrl ? ` · site: ${r.sourceUrl.replace(/^https?:\/\//, "")}` : ""}
                   {r.libs?.length ? ` · usa ${r.libs.join(", ")}` : ""}
+                  {r.source === "referencia" ? ((r as any).hasCode ? " · código inteiro guardado (dá para pedir no estilo dele)" : r.sourceUrl ? " · remix pelo link" : " · só o estudo (suba o ZIP para poder copiar o estilo)") : ""}
                 </span>
                 <div className="ml-auto flex gap-2">
                   <button onClick={() => setOpen(open === r.id ? null : r.id)} className="text-primary">
@@ -567,6 +595,20 @@ export function References() {
                     >
                       {learn.isPending && learn.variables === r.id ? <Loader2 className="size-3 animate-spin" /> : <Sparkles className="size-3" />} Virar componente
                     </button>
+                  )}
+                  {r.source === "referencia" && !(r as any).hasCode && !r.sourceUrl && (
+                    <label className="cursor-pointer font-semibold text-primary" title="Guarda o código inteiro para a Nexus poder copiar o estilo (trocando só as informações)">
+                      {attach.isPending && attach.variables?.id === r.id ? "Guardando…" : "Subir ZIP"}
+                      <input
+                        type="file"
+                        accept=".zip,application/zip"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) attach.mutate({ id: r.id, file });
+                        }}
+                      />
+                    </label>
                   )}
                   {r.source === "referencia" && (
                     <>

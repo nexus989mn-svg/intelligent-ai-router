@@ -6,7 +6,7 @@ export type ParticleKind = "smoke" | "steam" | "flour" | "dust" | "embers" | "sp
 type P = { x: number; y: number; vx: number; vy: number; r: number; a: number; life: number; max: number; rot: number };
 
 const LOOK: Record<ParticleKind, { size: [number, number]; speed: number; dir: "up" | "down"; blur: boolean; alpha: number; color: string }> = {
-  smoke: { size: [40, 110], speed: 0.35, dir: "up", blur: true, alpha: 0.12, color: "200,200,200" },
+  smoke: { size: [60, 160], speed: 0.4, dir: "up", blur: true, alpha: 0.22, color: "215,210,205" },
   steam: { size: [20, 60], speed: 0.6, dir: "up", blur: true, alpha: 0.16, color: "255,255,255" },
   flour: { size: [1, 3], speed: 0.25, dir: "down", blur: false, alpha: 0.55, color: "250,245,235" },
   dust: { size: [1, 2.5], speed: 0.15, dir: "up", blur: false, alpha: 0.4, color: "255,240,210" },
