@@ -101,7 +101,8 @@ export const LOGO_PROMPT = (n) =>
     "Diga quais são LOGOTIPOS (marca gráfica, nome estilizado, símbolo sobre fundo liso) e quais são FOTOS (produto, ambiente, pessoas).",
     "Para cada logo, escreva EXATAMENTE o nome da marca como aparece escrito nela (respeite acentos e maiúsculas; não invente; se não der para ler, deixe vazio).",
     "Para cada foto, descreva em até 18 palavras o que ela MOSTRA de verdade (objeto principal, enquadramento, fundo, cor dominante, se é vertical ou horizontal).",
-    'Responda só JSON: {"logos":[{"n":1,"name":"Nome Lido"}],"photos":[{"n":2,"says":"bolo de chocolate com morangos, vertical, fundo escuro"}]}',
+    'Marque "stage": true quando a foto tem um ESPAÇO VAZIO de propósito (ex.: prato/tábua/círculo vazio no centro, cercado de ingredientes) onde algo poderia aparecer.',
+    'Responda só JSON: {"logos":[{"n":1,"name":"Nome Lido"}],"photos":[{"n":2,"says":"bolo de chocolate com morangos, vertical, fundo escuro","stage":false}]}',
   ].join("\n");
 
 /** O que cada foto mostra (índice 0..n-1 → texto curto). */
@@ -111,7 +112,8 @@ export function parsePhotoCaptions(text, n) {
   if (!m) return out;
   try {
     for (const p of Array.isArray(JSON.parse(m[0]).photos) ? JSON.parse(m[0]).photos : [])
-      if (Number.isInteger(p?.n) && p.n >= 1 && p.n <= n && typeof p.says === "string" && p.says.trim()) out[p.n - 1] = p.says.replace(/\s+/g, " ").trim().slice(0, 160);
+      if (Number.isInteger(p?.n) && p.n >= 1 && p.n <= n && typeof p.says === "string" && p.says.trim())
+        out[p.n - 1] = `${p.says.replace(/\s+/g, " ").trim().slice(0, 160)}${p.stage === true ? " [ESPAÇO VAZIO DE PROPÓSITO: palco]" : ""}`;
   } catch {
     /* sem descrições */
   }
@@ -147,18 +149,6 @@ function mediaSlots(spec) {
     if (s.type === "hero-layers") (push(s, "background"), push(s, "foreground"));
     if (s.type === "hero-split" || s.type === "split-media") push(s, "media");
     for (const k of ["steps", "items"]) if (Array.isArray(s[k])) s[k].forEach((it, i) => push(it, "media", s[k], i));
-    // cenas sob medida: fotos dentro das props ({src} em qualquer nível) entram na conta, mas não são removidas
-    if (s.type === "custom" && s.props) {
-      const walk = (o) => {
-        if (Array.isArray(o)) o.forEach(walk);
-        else if (o && typeof o === "object")
-          for (const [k, v] of Object.entries(o)) {
-            if (v && typeof v === "object" && !Array.isArray(v) && typeof v.src === "string" && RASTER.test(v.src)) slots.push({ section: s, owner: o, key: k });
-            else walk(v);
-          }
-      };
-      walk(s.props);
-    }
   }
   return slots;
 }
@@ -196,6 +186,22 @@ export function dedupeSpecMedia(spec, media, logo) {
   const used = new Set();
   let changes = 0;
   const drop = [];
+  // 1º as cenas sob medida: fotos citadas como texto nas props ("assets/x.webp" ou ["assets/x.webp", …]).
+  // A logo nunca vira foto de cena; repetida entre elas troca por uma sem uso.
+  const nextFree = () => pool.find((n) => !used.has(n));
+  const walkStrings = (o) => {
+    if (Array.isArray(o)) return o.map(walkStrings);
+    if (o && typeof o === "object") return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, walkStrings(v)]));
+    if (typeof o !== "string" || !RASTER.test(o) || !/assets\//.test(o)) return o;
+    const cur = base(o);
+    if (cur && !used.has(cur) && cur !== logoBase) return (used.add(cur), o);
+    const free = nextFree();
+    if (!free) return o;
+    used.add(free);
+    changes++;
+    return o.slice(0, o.length - cur.length) + free;
+  };
+  for (const s of spec.sections) if (s.type === "custom" && s.props) s.props = walkStrings(s.props);
   for (const slot of mediaSlots(spec)) {
     const cur = base(slot.owner[slot.key].src);
     const isLogo = logoBase && cur === logoBase;

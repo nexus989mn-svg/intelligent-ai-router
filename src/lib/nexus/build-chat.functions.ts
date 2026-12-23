@@ -84,7 +84,7 @@ export const projectStatus = createServerFn({ method: "GET" })
       error: (j.error as string | null) ?? null,
       stage: (m.stage as string | null) ?? null,
       events: (Array.isArray(m.events) ? m.events : []) as { at: string; kind: string; text: string; files?: string[]; code?: string; path?: string }[],
-      preview: m.preview_ok && m.preview_key ? `/api/public/preview/${j.id}/${m.preview_key}/` : null,
+      preview: await (await import("./build.functions")).stablePreview(await db(), j),
       previewVersion: Number(m.preview_version) || 0,
       zipUrl: (j.output_url as string | null) ?? null,
       shots: (m.shots ?? {}) as Record<string, string>,

@@ -38,3 +38,16 @@ describe("V36", () => {
     expect(wantsToSkipInterview("Q1 sim, conceito 2")).toBe(false);
   });
 });
+
+import { demoteRecentFailures } from "./gateway";
+describe("V49: fila sem travar", () => {
+  it("quem estourou o tempo há pouco vai para o fim; quem voltou a responder fica", () => {
+    const now = Date.parse("2026-12-23T03:00:00Z");
+    const list = [
+      { slug: "mistral", last_error: "timeout: 30s", last_error_at: "2026-12-23T02:55:00Z", last_used_at: "2026-12-22T10:00:00Z" },
+      { slug: "gemini", last_error: "unavailable: 503", last_error_at: "2026-12-23T02:50:00Z", last_used_at: "2026-12-23T02:58:00Z" },
+      { slug: "kilo", last_error: "timeout", last_error_at: "2026-12-23T01:00:00Z", last_used_at: null },
+    ];
+    expect(demoteRecentFailures(list, now).map((p) => p.slug)).toEqual(["gemini", "kilo", "mistral"]);
+  });
+});

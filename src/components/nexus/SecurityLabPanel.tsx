@@ -30,6 +30,7 @@ import {
   secGetAudit,
   secListAudits,
   secQueueStrix,
+  secLinkStart,
   secSaveAudit,
 } from "@/lib/nexus/security-lab.functions";
 import {
@@ -64,7 +65,7 @@ export function SecurityLabPanel() {
   const listFn = useServerFn(secListAudits);
   const list = useQuery({ queryKey: ["sec-audits"], queryFn: () => listFn() });
   const [openId, setOpenId] = useState<string | null>(null);
-  const [tab, setTab] = useState<"auditar" | "pentest" | "historico">("auditar");
+  const [tab, setTab] = useState<"auditar" | "link" | "pentest" | "historico">("auditar");
   const rows = (list.data?.rows ?? []) as any[];
   const audits = rows.filter((r) => r.kind === "leve");
   const last = audits[0];
@@ -107,6 +108,7 @@ export function SecurityLabPanel() {
         {(
           [
             ["auditar", "Auditar projeto"],
+            ["link", "Atacar pelo link"],
             ["pentest", "Pentest (Strix)"],
             ["historico", "Histórico"],
           ] as const
@@ -126,6 +128,15 @@ export function SecurityLabPanel() {
           onDone={(id) => {
             qc.invalidateQueries({ queryKey: ["sec-audits"] });
             if (id) setOpenId(id);
+          }}
+        />
+      )}
+      {tab === "link" && (
+        <LinkAttackForm
+          rows={rows.filter((r) => r.source === "link")}
+          onOpen={(id) => {
+            qc.invalidateQueries({ queryKey: ["sec-audits"] });
+            setOpenId(id);
           }}
         />
       )}
@@ -790,6 +801,66 @@ function AuditReport({ id, onClose }: { id: string; onClose: () => void }) {
         conferência): verifique antes de mudar. Achados da IA que a segunda IA derrubou já saíram.
       </p>
     </Panel>
+  );
+}
+
+/** V48: só o link — a máquina do GitHub testa o site publicado e a IA (Strix) tenta invadir de verdade. */
+function LinkAttackForm({ rows, onOpen }: { rows: any[]; onOpen: (id: string) => void }) {
+  const start = useServerFn(secLinkStart);
+  const [url, setUrl] = useState("");
+  const [client, setClient] = useState("");
+  const [ai, setAi] = useState(true);
+  const [ok, setOk] = useState(false);
+  const m = useMutation({
+    mutationFn: () => start({ data: { url: url.trim(), aiAttack: ai, authorized: true, client: client.trim() } }),
+    onSuccess: (r) => {
+      toast.success(ai ? "Ataque iniciado. A IA pode levar até 40 min; o relatório abre sozinho quando terminar." : "Teste iniciado.");
+      setUrl("");
+      setOk(false);
+      onOpen(r.auditId);
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
+  return (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Panel title="Atacar pelo link" icon={Bug}>
+        <p className="mb-3 text-xs text-muted-foreground">
+          Sem enviar código: cole o endereço publicado. A máquina do GitHub procura arquivos e rotas expostos e, com a IA
+          ligada, o Strix tenta explorar o site de verdade (injeção, acesso sem login, vazamento de dados…). Não grava nada no site.
+        </p>
+        <div className="space-y-2">
+          <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://seu-site.com" inputMode="url" className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs outline-none focus:border-primary/50" />
+          <input value={client} onChange={(e) => setClient(e.target.value)} placeholder="Cliente (opcional, sai no PDF)" className="w-full rounded-lg border border-white/10 bg-black/30 px-3 py-2 text-xs outline-none" />
+          <label className="flex items-start gap-2 text-[11px]">
+            <input type="checkbox" checked={ai} onChange={(e) => setAi(e.target.checked)} className="mt-0.5" />
+            <span><b>IA atacando</b> (Strix, usa as IAs da Nexus). Demora até 40 min. Desligado: só o teste rápido de exposição.</span>
+          </label>
+          <label className="flex items-start gap-2 text-[11px]">
+            <input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} className="mt-0.5" />
+            <span>O site é <b>meu</b> ou tenho autorização por escrito do dono para atacá-lo.</span>
+          </label>
+          <button onClick={() => m.mutate()} disabled={!ok || !/^https?:\/\/\S+\.\S+/.test(url.trim()) || m.isPending} className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-40">
+            {m.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />} Atacar
+          </button>
+        </div>
+      </Panel>
+      <Panel title="Ataques pelo link" icon={History}>
+        {rows.length === 0 ? (
+          <p className="text-xs text-muted-foreground">Nenhum ainda.</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {rows.map((r) => (
+              <li key={r.id}>
+                <button onClick={() => onOpen(r.id)} className="w-full rounded-lg border border-white/10 px-3 py-2 text-left text-xs hover:border-primary/40">
+                  <span className="font-medium">{r.target}</span>
+                  <span className="ml-2 text-muted-foreground">{r.status === "rodando" ? "rodando…" : new Date(r.finished_at ?? r.created_at).toLocaleString("pt-BR")}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+    </div>
   );
 }
 

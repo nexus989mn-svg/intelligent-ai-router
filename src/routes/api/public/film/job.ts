@@ -172,6 +172,7 @@ export const Route = createFileRoute("/api/public/film/job")({
             url: r.job.meta?.url ?? null,
             exposed: Boolean(r.job.meta?.exposed),
             ai_attack: Boolean(r.job.meta?.ai_attack),
+            link_only: Boolean(r.job.meta?.link_only),
             routes: r.job.meta?.routes ?? [],
             scanner: Boolean(r.job.meta?.scanner),
           });
@@ -526,6 +527,11 @@ export const Route = createFileRoute("/api/public/film/job")({
               meta: { ...meta, stage: delivery.stage, zip_path: zipPath, build_ok: buildOk },
             })
             .eq("id", r.job.id);
+          // V49: ajuste pronto passa a aparecer no endereço fixo da prévia do projeto
+          if (delivery.status === "succeeded" && meta.root_id && meta.preview_ok) {
+            const { data: root } = await r.db.from("mq_jobs").select("meta").eq("id", meta.root_id).maybeSingle();
+            if (root) await r.db.from("mq_jobs").update({ meta: { ...root.meta, current_id: r.job.id } }).eq("id", meta.root_id);
+          }
           // V35: pedidos feitos no chat durante a construção viram o próximo ajuste
           try {
             const { startQueuedAdjust } = await import("@/lib/nexus/build-chat.server");

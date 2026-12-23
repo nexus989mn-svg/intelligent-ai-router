@@ -1805,7 +1805,12 @@ function photoNotesText(job) {
   return [
     "O QUE CADA FOTO MOSTRA DE VERDADE (a animação tem que combinar com isto):",
     ...notes.map((x) => `- assets/${x.name}: ${x.says}`),
-    "REGRA: só anime o que existe na foto (zoom lento, paralaxe, revelar com máscara, foco, troca suave entre fotos). Nunca invente objeto que a foto não tem nem desenhe por cima dela algo que não combina; escolha para cada cena a foto cujo conteúdo conta aquela parte da história.",
+    "REGRAS DE IMAGEM E ANIMAÇÃO:",
+    "- Só anime o que existe na foto (zoom lento, paralaxe suave, revelar com máscara, foco, troca suave entre fotos). Nunca invente objeto que a foto não tem nem desenhe por cima algo que não combina; escolha para cada cena a foto cujo conteúdo conta aquela parte da história.",
+    "- Foto marcada como [palco] (espaço vazio de propósito): use como cenário — um produto de outra foto (recortado com máscara redonda/suave) SURGE nesse espaço (de partículas de farinha/açúcar, de foco, de luz), em 3D leve com CSS. Ela não vai solta numa grade de fotos.",
+    "- Respeite a proporção da foto: moldura com aspect-ratio da própria foto (vertical fica vertical), object-fit: cover com pouco corte e object-position no assunto; nada esticado, nada torto, tudo alinhado na grade.",
+    "- Nada de foto 'dançando' (girar, balançar, pular sem parar). Movimento é lento, ligado à rolagem e com fim; no celular, a foto ocupa a largura toda e a animação fica mais simples.",
+    "- Cada foto aparece UMA vez no site.",
   ].join("\n");
 }
 

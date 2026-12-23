@@ -387,11 +387,37 @@ def scanner_routes(found):
     return out[:80]
 
 
+def link_only(info, out):
+    url = info.get("url")
+    if not url:
+        raise RuntimeError("sem endereço para testar")
+    WORK.mkdir(parents=True, exist_ok=True)
+    stage("testando o site")
+    try:
+        out["probe"] = probe(url, info.get("routes") or [])
+    except Exception as e:
+        tools["site"] = f"falhou: {str(e)[:120]}"
+    if info.get("ai_attack"):
+        stage("IA atacando")
+        try:
+            out["strix"] = strix(url)
+        except Exception as e:
+            tools["strix"] = f"falhou: {str(e)[:120]}"
+    out["findings"] = findings
+    shutil.rmtree(WORK, ignore_errors=True)
+    call(API, "PUT", json.dumps(out).encode(), {"Content-Type": "application/json"}, timeout=120)
+    print("ok:", json.dumps(tools, ensure_ascii=False))
+
+
 def main():
     info = json.loads(call(API))
+    out = {"findings": [], "tools": tools}
+    if info.get("link_only"):
+        # V48: só o link — nada de código; testa o site publicado e (se pedido) a IA ataca
+        link_only(info, out)
+        return
     stage("abrindo o projeto")
     root = unpack()
-    out = {"findings": [], "tools": tools}
     for name, fn in (("gitleaks", gitleaks), ("semgrep", semgrep), ("osv-scanner", osv), ("trivy", trivy)):
         stage(name)
         try:

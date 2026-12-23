@@ -63,3 +63,21 @@ test("foto pesada vira WebP leve e o código do projeto é atualizado", async ()
   const th = await thumbnails([path.join(dir, "public", "assets", "bolo.webp")]);
   assert.ok(th[0].b64.length < 400_000);
 });
+
+test("cenas sob medida: foto citada como texto não repete nem usa a logo; galeria do kit perde o repetido", () => {
+  const spec = {
+    sections: [
+      { type: "custom", id: "v", component: "Vitrine", props: { images: ["assets/a.webp", "assets/logo.webp", "assets/a.webp"], hero: { src: "assets/b.webp" } } },
+      { type: "horizontal-gallery", id: "g", items: ["a", "b", "c", "d"].map((x) => ({ title: x, media: m(`assets/${x}.webp`) })) },
+    ],
+  };
+  dedupeSpecMedia(spec, ["a.webp", "b.webp", "c.webp", "d.webp", "e.webp", "f.webp", "logo.webp"], "logo.webp");
+  const scene = spec.sections[0].props;
+  const inScene = [...scene.images, scene.hero.src];
+  assert.equal(new Set(inScene).size, inScene.length, inScene.join());
+  assert.ok(!inScene.some((x) => x.includes("logo")));
+  const gal = spec.sections[1].items.map((i) => i.media.src);
+  assert.equal(new Set(gal).size, gal.length, gal.join());
+  assert.ok(!gal.some((x) => inScene.includes(x)), `${gal.join()} | ${inScene.join()}`);
+  assert.ok(gal.length >= 2);
+});

@@ -38,6 +38,17 @@ function isRetryable(p: { status: ProviderStatus; last_error_at?: string | null 
   return Date.now() - at > NO_CREDIT_RETRY_MS;
 }
 
+/** Falhou nos últimos 15 min e não respondeu desde então → vai para o fim (continua como reserva). */
+export function demoteRecentFailures<T extends { last_error_at?: string | null; last_used_at?: string | null; last_error?: string | null }>(list: T[], now = Date.now()): T[] {
+  const bad = (p: T) => {
+    const at = p.last_error_at ? new Date(p.last_error_at).getTime() : 0;
+    if (!at || now - at > 15 * 60_000) return false;
+    const ok = p.last_used_at ? new Date(p.last_used_at).getTime() : 0;
+    return at > ok && /^(timeout|rate_limit|no_credit|unavailable|server_error|unknown)/i.test(String(p.last_error ?? ""));
+  };
+  return [...list.filter((p) => !bad(p)), ...list.filter(bad)];
+}
+
 function isAutoModel(model?: string | null) {
   return !model || VIRTUAL_AUTO_MODELS.has(model);
 }
@@ -200,6 +211,10 @@ export async function runGateway(
   } catch {
     /* aditivo: nunca quebra o gateway */
   }
+
+  // V49: quem falhou há pouco (tempo esgotado, limite, sem crédito) e ainda não voltou a responder vai para o fim
+  // desta fila — antes, Mistral/Kilo travavam 30 s cada antes do Gemini responder.
+  ordered = demoteRecentFailures(ordered as any[]) as typeof ordered;
 
   if (hasToolContext(req) && !isAutoModel(requestedModel)) {
     ordered = [

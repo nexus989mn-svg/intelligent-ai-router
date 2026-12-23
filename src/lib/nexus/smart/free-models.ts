@@ -61,8 +61,8 @@ export const FREE_MODELS: FreeModel[] = [
   },
   {
     provider: "openrouter",
-    model: "qwen/qwen-2.5-coder-32b-instruct:free",
-    label: "Qwen2.5 Coder 32B (free)",
+    model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+    label: "Nemotron 3 Ultra (free)",
     code: 0.9,
     reasoning: 0.7,
     speed: 0.7,
@@ -108,8 +108,8 @@ export const FREE_MODELS: FreeModel[] = [
   },
   {
     provider: "groq",
-    model: "qwen/qwen3-32b",
-    label: "Qwen3 32B (Groq)",
+    model: "qwen/qwen3.8-27b",
+    label: "Qwen3.8 27B (Groq)",
     code: 0.85,
     reasoning: 0.82,
     speed: 0.9,

@@ -183,6 +183,17 @@ export async function buildStartCore(data: z.infer<typeof buildStartInput>, user
   }
 }
 
+/** V49: endereço fixo da prévia do projeto (o do primeiro trabalho); ajustes aparecem nele quando ficam prontos. */
+export async function stablePreview(db: any, j: { id: string; meta?: any }) {
+  const m = j.meta ?? {};
+  if (!m.preview_ok || !m.preview_key) return null;
+  if (!m.root_id) return `/api/public/preview/${j.id}/${m.preview_key}/`;
+  const { data: root } = await db.from("mq_jobs").select("id, meta").eq("id", m.root_id).maybeSingle();
+  const rk = root?.meta?.preview_key;
+  // só usa o endereço fixo se ele já mostra esta versão (senão, enquanto constrói, mostra a própria)
+  return rk && root.meta?.current_id === j.id ? `/api/public/preview/${root.id}/${rk}/` : `/api/public/preview/${j.id}/${m.preview_key}/`;
+}
+
 async function buildStartInner(data: z.infer<typeof buildStartInput>, userId: string | null = null) {
   const admin = await db();
   // V42: projeto de membro usa a máquina do GitHub DELE (createGhJob confere); o do admin, a do servidor
@@ -193,6 +204,7 @@ async function buildStartInner(data: z.infer<typeof buildStartInput>, userId: st
   const { studiesFor, briefEmbedding } = await import("./build.server");
   let studyIds: string[] = [];
   let baseId: string | null = null;
+  let rootId: string | null = null;
   let modelId: string | null = null;
   let assets = data.assets;
   if (data.adjustOf) {
@@ -202,6 +214,7 @@ async function buildStartInner(data: z.infer<typeof buildStartInput>, userId: st
     if (!isAdminJob && prev.created_by !== userId) throw new Error("Projeto anterior não encontrado.");
     if (!data.changes.trim()) throw new Error("Escreva o que ajustar.");
     baseId = prev.id;
+    rootId = (prev.meta?.root_id as string | undefined) ?? prev.id;
     if (!assets.length) assets = prev.meta?.assets ?? [];
   }
   // V22: projeto novo nunca parte do código de outro; usa os estudos de técnica.
@@ -226,6 +239,8 @@ async function buildStartInner(data: z.infer<typeof buildStartInput>, userId: st
       assets,
       visual: data.visual || null,
       base_job_id: baseId,
+      // V49: o projeto tem UM endereço de prévia (o do primeiro); cada ajuste aparece nele quando fica pronto
+      root_id: rootId,
       model_job_id: modelId,
       adjust_of: data.adjustOf,
       changes: data.adjustOf ? data.changes : null,
@@ -267,7 +282,7 @@ export const buildList = createServerFn({ method: "GET" })
       for (const m of (ms ?? []) as any[]) if (m.user_id) owners.set(m.user_id, m.email);
     }
     return {
-      rows: ((data ?? []) as any[]).map((j) => ({
+      rows: await Promise.all(((data ?? []) as any[]).map(async (j) => ({
         owner: acc.isAdmin && j.created_by && owners.has(j.created_by) ? owners.get(j.created_by)! : null,
         id: j.id,
         name: j.prompt,
@@ -285,12 +300,12 @@ export const buildList = createServerFn({ method: "GET" })
         adjustOf: j.meta?.adjust_of ?? null,
         lessons: (j.meta?.lessons ?? []) as string[],
         copy: (j.meta?.copy ?? null) as { same: number; total: number; ratio: number } | null,
-        preview: j.meta?.preview_ok && j.meta?.preview_key ? `/api/public/preview/${j.id}/${j.meta.preview_key}/` : null,
+        preview: await stablePreview(admin, j),
         previewVersion: Number(j.meta?.preview_version) || 0,
         auditId: j.meta?.audit_id ?? null,
         audit: j.meta?.audit_summary ?? null,
         createdAt: j.created_at,
-      })),
+      }))),
     };
   });
 

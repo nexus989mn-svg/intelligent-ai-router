@@ -450,6 +450,54 @@ export const secDeepStart = createServerFn({ method: "POST" })
     return { jobId: job.id };
   });
 
+/**
+ * V48: ataque só pelo link (sem enviar o código). A máquina do GitHub testa o site publicado
+ * (arquivos expostos, rotas, cabeçalhos) e, se pedido, a IA atacante (Strix) tenta explorar de verdade.
+ */
+export const secLinkStart = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) =>
+    z
+      .object({
+        url: z.string().url().max(300),
+        aiAttack: z.boolean().default(true),
+        authorized: z.literal(true),
+        client: z.string().max(160).default(""),
+      })
+      .parse(d),
+  )
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { safeCallbackUrl, createGhJob } = await import("./gh-jobs.server");
+    if (!/^https?:\/\//.test(data.url) || !safeCallbackUrl(data.url)) throw new Error("Endereço do site inválido (precisa ser público, com http/https).");
+    const admin = await db();
+    const { data: row, error } = await admin
+      .from("nexus_security_audits")
+      .insert({
+        kind: "leve",
+        source: "link",
+        target: data.url,
+        status: "rodando",
+        findings: [],
+        summary: { client: data.client || null, link: true, url: data.url },
+        created_by: (context as any).userId ?? null,
+      })
+      .select("id")
+      .single();
+    if (error) throw new Error(missingTable(error) ? TABLE_MSG : error.message);
+    const job = await createGhJob(admin, {
+      kind: "sec_deep",
+      prompt: `Ataque pelo link: ${data.url}`,
+      model: data.aiAttack ? "sonda+strix" : "sonda",
+      source: "security",
+      workflow: "nexus-security.yml",
+      createdBy: (context as any).userId ?? null,
+      meta: { audit_id: row.id, zip_path: null, url: data.url, exposed: true, ai_attack: data.aiAttack, routes: [], link_only: true },
+    });
+    await admin.from("nexus_security_audits").update({ summary: { client: data.client || null, link: true, url: data.url, deep: { job_id: job.id, status: "rodando", url: data.url } } }).eq("id", row.id);
+    return { auditId: row.id as string, jobId: job.id };
+  });
+
 /** Andamento da varredura profunda. */
 export const secDeepStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
