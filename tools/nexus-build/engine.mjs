@@ -582,6 +582,14 @@ export function parseScenes(raw, media = [], taken = []) {
  * A "skill" de direção e programação de cenas que a IA forte segue para escrever QUALQUER animação.
  * Não é um modelo pronto: são as regras de ofício (como um estúdio faz) + o contrato do kit.
  */
+const EXAMPLE_SCENE = (() => {
+  try {
+    return fs.readFileSync(new URL("./templates/landing/src/kit/fx/exemplo-cena.txt", import.meta.url), "utf8");
+  } catch {
+    return "";
+  }
+})();
+
 export function sceneGuide({ scene, brief, theme, media = [], skills = "" }) {
   return [
     `Você é um engenheiro criativo sênior (nível Awwwards). Programe do zero a cena "${scene.name}" para o site deste cliente.`,
@@ -598,6 +606,7 @@ export function sceneGuide({ scene, brief, theme, media = [], skills = "" }) {
     "",
     scene.fx?.length ? `Técnicas escolhidas pelo roteiro: ${scene.fx.join(", ")}.` : "",
     fxCatalogText(),
+    EXAMPLE_SCENE ? `\nEXEMPLO de cena que compila e passou no navegador (só para ver COMO se combinam as técnicas, os imports e o link do WhatsApp; a SUA cena conta a história deste cliente, com outra composição):\n\`\`\`tsx\n${EXAMPLE_SCENE}\n\`\`\`` : "",
     "",
     "CONTRATO DO KIT (obrigatório):",
     `- Arquivo src/kit/custom/${scene.name}.tsx com \`export default function ${scene.name}(props: Props)\`. Todo texto e foto vem das props (para a Nexus preencher com o conteúdo do cliente).`,

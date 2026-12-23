@@ -305,6 +305,7 @@ export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<Ad
         extraHeaders: { "HTTP-Referer": "https://nexus-ia.lovable.app", "X-Title": "Nexus IA" },
       });
     case "groq":
+    case "deepseek": // V57.4: OpenAI-compatível (api.deepseek.com/v1)
     case "cerebras":
     case "mistral":
     case "deepinfra":

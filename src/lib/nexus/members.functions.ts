@@ -27,6 +27,7 @@ export const KEY_GUIDES: Record<string, { free: boolean; url: string; steps: str
   groq: { free: true, url: "https://console.groq.com/keys", steps: ["Entre em console.groq.com e crie a conta.", "API Keys → Create API Key e copie.", "Plano gratuito com limite por minuto, muito rápido."] },
   gemini: { free: true, url: "https://aistudio.google.com/app/apikey", steps: ["Entre no Google AI Studio com sua conta Google.", "Get API key → Create API key e copie.", "Tem cota gratuita diária."] },
   mistral: { free: true, url: "https://console.mistral.ai/api-keys", steps: ["Entre em console.mistral.ai e crie a conta.", "Escolha o plano Experiment (gratuito).", "API Keys → Create new key e copie."] },
+  deepseek: { free: true, url: "https://platform.deepseek.com", steps: ["Entre em platform.deepseek.com e crie a conta com o email.", "API Keys → Create new API key e copie.", "O cadastro dá crédito grátis (5M tokens por 30 dias); sem saldo ele só para, não cobra."] },
   cerebras: { free: true, url: "https://cloud.cerebras.ai", steps: ["Entre em cloud.cerebras.ai e crie a conta.", "API Keys → Generate e copie.", "Plano gratuito com limite diário."] },
   cohere: { free: true, url: "https://dashboard.cohere.com/api-keys", steps: ["Entre em dashboard.cohere.com e crie a conta.", "API Keys → copie a chave de teste (Trial)."] },
   github: { free: true, url: "https://github.com/settings/personal-access-tokens/new", steps: ["No GitHub, crie uma chave (fine-grained token).", "Em Account permissions, marque Models: Read-only.", "Gere e copie."] },

@@ -46,6 +46,8 @@ const FREE_PROVIDERS = new Set([
   "github",
   "cloudflare",
   "mistral",
+  // V57.4: DeepSeek funciona com o crédito do cadastro (5M tokens/30 dias). Sem saldo, ele só recusa (não cobra).
+  "deepseek",
 ]);
 
 function isFreeModel(slug: string, modelId: string, pricing?: any): boolean {
@@ -334,6 +336,9 @@ export async function validateProvider(
   await admin.from("providers").update({ status: "testing" }).eq("id", p.id);
 
   // 1) Discover
+  // V57.2: o Puter é conectado pela CONTA (token guardado na Nexus), não por segredo do Lovable. Sem carregar o token
+  // antes, a validação dizia "Missing secret PUTER_ACCOUNT" e DESLIGAVA o Puter sozinha.
+  if (p.slug === "puter") await (await import("./puter-team.server")).ensurePuterToken(admin).catch(() => null);
   const disc = await discoverModels(p);
   result.api_valid = disc.ok;
   if (!disc.ok) {
@@ -343,7 +348,8 @@ export async function validateProvider(
       .from("providers")
       .update({
         status: "error",
-        enabled: false,
+        // conta conectada (Puter) não é desligada por falha de leitura: fica com o erro na tela e tenta de novo depois
+        ...(p.slug === "puter" ? {} : { enabled: false }),
         last_error: `discovery: ${result.message}`.slice(0, 500),
         last_error_at: new Date().toISOString(),
         notes: `0 modelos`,

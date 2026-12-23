@@ -240,30 +240,30 @@ export const Route = createFileRoute("/api/public/film/job")({
           if (r.job.kind === "build" && role) {
             // Puter é do admin: membro não usa (a não ser que o admin ponha o Puter nas IAs da casa)
             const { puterTargets } = await import("@/lib/nexus/puter-team.server");
-            const puter = own.isAdmin ? await puterTargets(r.db, role).catch(() => []) : [];
-            targets = [...puter, ...STRONG_FALLBACK];
+            // V57.3: o crédito do Puter é pouco → só o PROGRAMADOR DE CENA usa (o resto vai nos grátis)
+            const puter = own.isAdmin && (b as any).puter === true ? await puterTargets(r.db, role).catch(() => []) : [];
+            // V57.1: sem IA fixa — os grátis mais fortes do catálogo de HOJE (modelo novo maior entra sozinho na frente)
+            const { autoTargets } = await import("@/lib/nexus/build-quality");
+            const auto = await autoTargets(r.db).catch(() => []);
+            targets = [...puter, ...(auto.length ? auto : STRONG_FALLBACK)];
           }
-          // V51: sem o Claude do Puter, a parte criativa (direção de arte, cenas, plano) tenta primeiro o Gemini 2.5 Pro;
-          // se a cota grátis dele acabou, segue a fila de sempre (Flash e os outros) sem perder a etapa
+          // V57.1: o gateway tenta um modelo por provedor em cada chamada → rodadas, do mais forte para o mais fraco
           let res: any = null;
-          if (r.job.kind === "build" && role === "design" && !targets.some((t) => /puter/.test(t.provider_slug))) {
-            const pro = await runGateway(
+          const { targetRounds } = await import("@/lib/nexus/build-quality");
+          const rounds = r.job.kind === "build" && role && targets.length ? targetRounds(targets).slice(0, 3) : [targets];
+          for (const round of rounds) {
+            res = await runGateway(
               r.db,
-              { messages: b.messages, max_tokens: 16000, temperature: 0.4 },
-              { specialty: "code" as any, targets: [{ provider_slug: "gemini", model_id: "gemini-2.5-pro" }], strictTargets: true, access: own.access },
-            ).catch(() => null);
-            if (pro?.ok && String(pro.text ?? "").trim()) res = pro;
+              { messages: b.messages, max_tokens: 16000, temperature: r.job.kind === "build" ? 0.3 : 0.4 },
+              {
+                specialty: "code" as any,
+                targets: round,
+                strictTargets: r.job.kind === "build" && Boolean(role),
+                access: own.access,
+              },
+            );
+            if (res.ok && String(res.text ?? "").trim()) break;
           }
-          res ??= await runGateway(
-            r.db,
-            { messages: b.messages, max_tokens: 16000, temperature: r.job.kind === "build" ? 0.3 : 0.4 },
-            {
-              specialty: "code" as any,
-              targets,
-              strictTargets: r.job.kind === "build" && Boolean(role),
-              access: own.access,
-            },
-          );
           return res.ok
             ? json({ content: res.text, model: `${res.provider_slug} · ${res.model}`, weak: isWeakModel(String(res.model ?? "")) })
             : json({ error: res.error ?? "IA indisponível" }, 502);
@@ -317,6 +317,7 @@ export const Route = createFileRoute("/api/public/film/job")({
             at: new Date().toISOString(),
             kind: String(e.kind ?? "info").slice(0, 12),
             text: String(e.text ?? "").slice(0, 300),
+            ...(typeof e.agent === "string" && e.agent ? { agent: e.agent.slice(0, 30) } : {}),
             ...(Array.isArray(e.files) ? { files: e.files.slice(0, 20).map((f: unknown) => String(f).slice(0, 160)) } : {}),
             ...(typeof e.code === "string" ? { code: e.code.slice(0, 2500), path: String(e.path ?? "").slice(0, 160) } : {}),
           };

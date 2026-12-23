@@ -204,8 +204,16 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
             {events.map((e, i) => {
               const Icon = ICON[e.kind] ?? Hammer;
               const idx = showAll ? i : d.events.length - events.length + i;
+              const prev = idx > 0 ? (d.events[idx - 1] as any)?.agent : undefined;
+              const agent = (e as any).agent as string | undefined;
               return (
                 <li key={idx}>
+                  {/* V57.1: quem da equipe está trabalhando */}
+                  {agent && agent !== prev ? (
+                    <div className="mb-1 mt-2 flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-primary">
+                      <span className="size-1.5 rounded-full bg-primary" /> {agent}
+                    </div>
+                  ) : null}
                   <div className="flex items-start gap-2">
                     <Icon className={`mt-0.5 size-3.5 shrink-0 ${e.kind === "fix" || e.kind === "info" ? "text-[var(--color-warning)]" : e.kind === "test" || e.kind === "done" ? "text-[oklch(0.8_0.16_150)]" : "text-primary"}`} />
                     <span className="min-w-0 flex-1">

@@ -36,7 +36,12 @@ async function api(method, body, query = "", extra = {}) {
 }
 const stage = (s, extra = {}) => api("POST", { stage: s.slice(0, 40), ...extra }).catch((e) => console.error(e.message));
 /** linha do tempo ao vivo no chat da Nexus */
-const event = (kind, text, extra = {}) => api("POST", { op: "event", kind, text, ...extra }).catch((e) => console.error(e.message));
+// V57.1: cada linha da linha do tempo diz QUAL agente da equipe está trabalhando (aparece na tela)
+let AGENT = "";
+export const setAgent = (name) => {
+  AGENT = name;
+};
+const event = (kind, text, extra = {}) => api("POST", { op: "event", kind, text, ...(AGENT ? { agent: AGENT } : {}), ...extra }).catch((e) => console.error(e.message));
 
 function sh(cmd, args, opts = {}) {
   return new Promise((ok) =>
@@ -246,14 +251,14 @@ async function askText(job, system, user, strong = "claude") {
     return "";
   }
 }
-async function ask(job, user, { strong = false, skills, studies } = {}) {
+async function ask(job, user, { strong = false, skills, studies, puter = false } = {}) {
   const messages = [
     { role: "system", content: rules(job, { skills, studies }) },
     { role: "user", content: user },
   ];
   for (let i = 0; i < 3; i++) {
     try {
-      const r = await api("POST", { op: "ai", messages, strong });
+      const r = await api("POST", { op: "ai", messages, strong, ...(puter ? { puter: true } : {}) });
       noteModel(job, r);
       const files = parseFiles(r.content || "");
       if (files.length) return files;
@@ -338,6 +343,16 @@ export function filesInLog(log, known) {
 }
 
 export async function fixLoop(job, label, options = {}) {
+  // compilar/testar é do Corretor; depois a linha do tempo volta para quem estava trabalhando
+  const prevAgent = AGENT;
+  setAgent("Corretor");
+  try {
+    return await fixLoopInner(job, label, options);
+  } finally {
+    setAgent(prevAgent);
+  }
+}
+async function fixLoopInner(job, label, options = {}) {
   const fixes = [];
   const dir = options.dir ?? WORK;
   const runCheck = options.check ?? check;
@@ -914,6 +929,7 @@ export async function visualIssues(job) {
 
 /** Direção de arte antes de escrever código (conceito, cena de rolagem, tipografia, paleta, ritmo). */
 async function artDirection(job, plan) {
+  setAgent("Diretor de arte");
   const file = path.join(WORK, "DIRECAO-DE-ARTE.md");
   const previous = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
   await stage("direção de arte");
@@ -1095,6 +1111,7 @@ async function rememberComponents(job) {
   if (job.type === "landing" && job.scenesPassed)
     for (const c of projectScenes(job)) {
       if (learnedScenes(job).some((l) => l.name === c.name) && c.plan?.reuse) continue; // reusada: já está lá
+      if (c.plan?.composed) continue; // montada com peças que já estão no kit
       const file = path.join(WORK, "src", "kit", "custom", `${c.name}.tsx`);
       if (fs.existsSync(file)) out.push({ target: "landing", name: c.name, code: fs.readFileSync(file, "utf8"), doc: c.doc, scene: true, example: c.example ?? {}, source: job.plan?.name ?? null });
     }
@@ -1144,6 +1161,7 @@ const learnedScenes = (job) => (job.components ?? []).filter((c) => c.target ===
 
 /** Roteirista escreve a história; o revisor confere; o programador monta cada cena (técnica testada ou nova). */
 async function customScenes(job, plan) {
+  setAgent("Roteirista");
   const media = engineMedia();
   const skills = job.agent_skills ?? {};
   await stage("roteiro das cenas");
@@ -1175,6 +1193,7 @@ async function customScenes(job, plan) {
   }
   // revisor (modelo barato, texto curto): confere ANTES de virar código
   if (scenes.length) {
+    setAgent("Revisor");
     await stage("revisando o roteiro");
     const review = parseReview(
       parseJson(
@@ -1196,9 +1215,11 @@ async function customScenes(job, plan) {
       }
     } else event("test", "Revisor aprovou o roteiro");
   }
+  setAgent("Roteirista");
   job.avoid = (Array.isArray(raw?.avoid) ? raw.avoid : []).map((x) => String(x).slice(0, 30)).slice(0, 8);
   if (!scenes.length) {
     if (!existing.length) event("info", "O roteiro não propôs cena nova; o site segue com as cenas do kit.");
+    else event("info", `O roteiro manteve as cenas que o site já tinha (${existing.map((c) => c.name).join(", ")}).`);
     return;
   }
   event("file", `Roteiro aprovado: ${scenes.map((s) => `${s.name}${s.reuse ? ` (reusa ${s.reuse})` : s.fx?.length ? ` [${s.fx.join("+")}]` : ""}`).join(", ")}`, { path: "roteiro.json", code: JSON.stringify(scenes, null, 2).slice(0, 2500) });
@@ -1235,8 +1256,43 @@ function studyCodeFor(job, sc) {
     .map(({ st }) => ({ name: st.name, study: "Referência estudada: aprenda a montagem e o estilo do código; pode reaproveitar e melhorar. As informações (nome, textos, fotos, contatos) NÃO vêm dela.", techniques: st.code }));
 }
 
+/**
+ * V57.3: rede de segurança. Quando o programador não consegue (não entregou ou reprovou no navegador em todas
+ * as tentativas), a Nexus MONTA a cena do roteiro só com peças testadas (ComposedScene). O roteiro vira cinema
+ * mesmo assim — nunca foto parada.
+ */
+function composedScene(job, sc) {
+  const media = (sc.media?.length ? sc.media : engineMedia().slice(0, 4)).map((src) => ({ src, alt: "" }));
+  const props = {
+    fx: sc.fx?.length && !sc.fx.includes("nova") ? sc.fx : ["Particles", "CameraMove"],
+    opening: sc.after === "abertura",
+    brand: job.brandName || job.plan?.name || "",
+    title: "",
+    subtitle: "",
+    cta: "Falar no WhatsApp",
+    ...(/fuma|vapor|forno|smoke|steam/i.test(`${sc.description} ${sc.technique}`) ? { particles: /vapor|steam/i.test(`${sc.description}`) ? "steam" : "smoke" } : {}),
+    media,
+  };
+  const code = `import { ComposedScene, type ComposedProps } from "../fx";\n\n/** ${sc.name}: montada pela Nexus com peças testadas (o roteiro: ${sc.description.replace(/\*\//g, "").slice(0, 200)}) */\nexport default function ${sc.name}(props: ComposedProps) {\n  return <ComposedScene {...props} />;\n}\n`;
+  return {
+    files: [
+      { path: `src/kit/custom/${sc.name}.tsx`, content: code },
+      { path: `src/kit/custom/${sc.name}.json`, content: JSON.stringify({ doc: `Cena do roteiro montada com peças testadas: ${sc.description.slice(0, 300)}`, scene: true, example: props }, null, 2) },
+    ],
+    comp: { target: "landing", name: sc.name, code, doc: `Cena montada com peças testadas: ${sc.description.slice(0, 300)}`, scene: true, example: props, project: true, after: sc.after || "", plan: { ...sc, composed: true } },
+  };
+}
+function useComposed(job, sc, why) {
+  const { files, comp } = composedScene(job, sc);
+  job.components = [...(job.components ?? []).filter((c) => c.name !== sc.name), comp];
+  applyLive(files, `Cena ${sc.name} (peças testadas)`);
+  event("info", `${why} A Nexus montou a cena ${sc.name} do roteiro com as técnicas testadas (${comp.example.fx.join(" + ")}), para o site não ficar sem cinema.`);
+  return comp;
+}
+
 /** A IA forte escreve (ou reescreve com os problemas achados) UMA cena. */
 async function writeScene(job, sc, problems = []) {
+  setAgent("Programador de cena");
   await stage(`programando a cena ${sc.name}`);
   const file = path.join(WORK, "src", "kit", "custom", `${sc.name}.tsx`);
   const current = problems.length && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
@@ -1252,11 +1308,25 @@ async function writeScene(job, sc, problems = []) {
     // o programador recebe só as skills dele e o código de referência que combina com ESTA cena
     ...(cena ? { skills: "" } : {}),
     ...(job.study_code ? { studies: studyCodeFor(job, sc) } : {}),
+    puter: true,
   });
-  const code = files.find((f) => f.path === `src/kit/custom/${sc.name}.tsx`);
+  let code = files.find((f) => f.path === `src/kit/custom/${sc.name}.tsx`);
   if (!code) {
-    event("info", `A IA não entregou o código da cena ${sc.name}.`);
-    return null;
+    // V57: tenta de novo com a outra frente de IA antes de desistir
+    event("fix", `A IA não entregou o código da cena ${sc.name}; pedindo de novo`);
+    const again = await ask(job, `${sceneGuide({ scene: sc, brief: job.brief, theme, media: engineMedia(), skills: cena ?? "" })}${notes ? `\n\n${notes}` : ""}${extra}\n\nIMPORTANTE: devolva os DOIS arquivos completos nos blocos === FILE: … === END ===.`, {
+      strong: "codex",
+      ...(cena ? { skills: "" } : {}),
+      ...(job.study_code ? { studies: studyCodeFor(job, sc) } : {}),
+    puter: true,
+    });
+    files.push(...again);
+    code = again.find((f) => f.path === `src/kit/custom/${sc.name}.tsx`);
+  }
+  if (!code) {
+    // nunca finge: se já existia uma versão antiga, avisa que ela ficou
+    const old = fs.existsSync(file);
+    return useComposed(job, sc, `O programador não entregou o código da cena ${sc.name}${old ? " (a versão antiga foi substituída)" : ""}.`);
   }
   let info = {};
   try {
@@ -1441,6 +1511,7 @@ export async function sceneIssues(job) {
 
 /** Cada cena precisa passar no navegador. Não passou: a IA conserta (até 3x). Ainda falhando: a cena sai do site. */
 async function sceneGate(job, res, fixes) {
+  setAgent("Conferente");
   for (let round = 1; round <= SCENE_TRIES; round++) {
     await stage(`testando as cenas no navegador (${round})`);
     const issues = await sceneIssues(job);
@@ -1451,6 +1522,24 @@ async function sceneGate(job, res, fixes) {
       return res;
     }
     event("fix", `Teste das cenas (rodada ${round}): ${bad.length} cena(s) com problema`, { code: bad.map((n) => `${n}:\n- ${issues[n].join("\n- ")}`).join("\n\n").slice(0, 3000), path: "cenas" });
+    if (round === SCENE_TRIES && !job.composedTried) {
+      // V57.3: antes de tirar a cena, a Nexus monta a mesma cena com peças testadas e testa de novo
+      job.composedTried = true;
+      for (const name of bad) {
+        const comp = projectScenes(job).find((c) => c.name === name);
+        if (comp?.plan && !comp.plan.composed) useComposed(job, comp.plan, `A cena ${name} reprovou no navegador ${SCENE_TRIES} vezes.`);
+      }
+      writeSceneRegistry(job);
+      res = await fixLoop(job, "cena montada com peças testadas");
+      fixes.push(...res.fixes);
+      if (!res.ok) return res;
+      const left = await sceneIssues(job);
+      if (!Object.keys(left).length) {
+        event("test", `Cenas aprovadas no navegador: ${projectScenes(job).map((c) => c.name).join(", ")}`);
+        job.scenesPassed = true;
+        return res;
+      }
+    }
     if (round === SCENE_TRIES) {
       // não entrega cena quebrada: tira do site e avisa
       const spec = readSpec();
@@ -1477,6 +1566,7 @@ async function sceneGate(job, res, fixes) {
 
 /** O modelo preenche o plano do site; a Nexus confere, completa e monta com o kit. */
 async function engineSite(job, plan) {
+  setAgent("Redator");
   await stage("montando o plano do site");
   event("step", "A Nexus monta o site com o kit de componentes testados; a IA só preenche o plano (JSON)");
   const ctx = engineContext(job, plan);
@@ -1498,6 +1588,7 @@ async function engineSite(job, plan) {
 
 /** Conferência (código + navegador). Se algo falhar, a Nexus ajusta o PLANO, não o código. */
 async function engineGate(job, plan, res, fixes) {
+  setAgent("Conferente");
   for (let round = 1; round <= 2 && res.ok; round++) {
     await stage(`conferência de qualidade (${round})`);
     const issues = [...qualityIssues(WORK, job.type), ...(await visualIssues(job))];
@@ -2060,6 +2151,7 @@ export function applyQuickEdits(spec, edits) {
   return n;
 }
 async function quickAdjust(job) {
+  setAgent("Ajuste rápido");
   const spec = readSpec();
   if (!spec) return false;
   await stage("vendo se é ajuste rápido");
@@ -2179,6 +2271,7 @@ async function main() {
     copyInfo = { same: c.same, total: c.total, ratio: Math.round(c.ratio * 1000) / 10 };
   }
 
+  setAgent("Segurança");
   await stage("auditoria de segurança");
   event("step", "Auditoria de segurança");
   let auditResult = await audit();

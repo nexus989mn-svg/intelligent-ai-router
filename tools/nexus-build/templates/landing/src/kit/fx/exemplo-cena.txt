@@ -1,0 +1,36 @@
+import { useRef } from "react";
+import { useScene, gsap } from "../motion";
+import { Particles, CameraMove, SplitText } from "../fx";
+import { whatsappLink } from "../../lib/site";
+
+type Props = { brand: string; title: string; subtitle?: string; cta?: string; photo: { src: string; alt: string } };
+
+export default function ExemploAbertura({ brand, title, subtitle, cta = "Pedir pelo WhatsApp", photo }: Props) {
+  const ref = useRef<HTMLDivElement>(null);
+  useScene(ref, (root, mm) => {
+    mm.add("(min-width: 768px)", () => {
+      gsap.to(root.querySelector(".exemplo-abertura__veil"), { opacity: 0, ease: "none", scrollTrigger: { trigger: root, start: "top top", end: "+=60%", scrub: 0.6 } });
+    });
+  });
+  return (
+    <div ref={ref} className="exemplo-abertura">
+      <style>{`
+        .exemplo-abertura { position: relative; }
+        .exemplo-abertura__veil { position: absolute; inset: 0; background: radial-gradient(circle at 50% 70%, transparent 0, var(--bg) 70%); pointer-events: none; }
+        .exemplo-abertura__copy { position: relative; z-index: 2; height: 100%; display: grid; place-content: center; text-align: center; gap: 1rem; padding: 6rem 1.25rem 3rem; color: #fff; text-shadow: 0 2px 24px rgba(0,0,0,.6); }
+        .exemplo-abertura__copy h1 { font-family: var(--font-display); font-size: clamp(2.6rem, 8vw, 6rem); line-height: 1; margin: 0; }
+        .exemplo-abertura__cta { justify-self: center; background: var(--accent); color: var(--accent-text); padding: .9rem 1.4rem; border-radius: 999px; text-decoration: none; font-weight: 600; }
+      `}</style>
+      <CameraMove media={photo} from={{ scale: 1.25 }} to={{ scale: 1 }} height="100vh" eager>
+        <Particles kind="smoke" density={50} />
+        <div className="exemplo-abertura__veil" aria-hidden="true" />
+        <div className="exemplo-abertura__copy">
+          <SplitText as="h1" text={brand} by="char" />
+          <p style={{ fontSize: "1.2rem", margin: 0 }}>{title}</p>
+          {subtitle ? <p style={{ opacity: 0.85, margin: 0 }}>{subtitle}</p> : null}
+          <a className="exemplo-abertura__cta" href={whatsappLink(`Olá! Vim pelo site da ${brand}.`)}>{cta}</a>
+        </div>
+      </CameraMove>
+    </div>
+  );
+}
