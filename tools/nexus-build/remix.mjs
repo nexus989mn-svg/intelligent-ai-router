@@ -41,6 +41,43 @@ export function flattenRoot(dir) {
  * Site estático (index.html + css + js, sem package.json) vira um projeto Vite que só copia os arquivos:
  * tudo vai para public/ (o Vite copia sem mexer) e o index.html fica na raiz. Assim a prévia e o ZIP funcionam igual.
  */
+export const STATIC_BUILD = `import fs from "node:fs";
+import path from "node:path";
+const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
+const base = arg("--base", "/");
+const out = path.resolve(arg("--outDir", "dist"));
+const root = process.cwd();
+fs.rmSync(out, { recursive: true, force: true });
+fs.mkdirSync(out, { recursive: true });
+const copy = (from, to) => {
+  for (const n of fs.readdirSync(from)) {
+    const a = path.join(from, n), b = path.join(to, n);
+    if (fs.statSync(a).isDirectory()) { fs.mkdirSync(b, { recursive: true }); copy(a, b); } else fs.copyFileSync(a, b);
+  }
+};
+if (fs.existsSync(path.join(root, "public"))) copy(path.join(root, "public"), out);
+fs.copyFileSync(path.join(root, "index.html"), path.join(out, "index.html"));
+const pre = base.replace(/\\/+$/, "");
+if (pre && pre !== ".") {
+  const files = [];
+  const walk = (d, rel = "") => { for (const n of fs.readdirSync(d)) { const a = path.join(d, n); const r = rel + "/" + n; if (fs.statSync(a).isDirectory()) { files.push(r + "/"); walk(a, r); } else files.push(r); } };
+  walk(out);
+  const have = new Set(files);
+  const re = /(["'\`(=,\\s])\\/(?!\\/)([^"'\`)\\s?#]*)/g;
+  for (const f of files) {
+    if (!/\\.(html?|css|m?js|json|svg|webmanifest)$/i.test(f)) continue;
+    const p = path.join(out, f);
+    const t = fs.readFileSync(p, "utf8");
+    const n = t.replace(re, (all, q, rest) => {
+      let r = rest; try { r = decodeURIComponent(rest); } catch {}
+      return have.has("/" + r) || have.has("/" + r.replace(/\\/?$/, "/")) ? q + pre + "/" + rest : all;
+    });
+    if (n !== t) fs.writeFileSync(p, n);
+  }
+}
+console.log("site estático copiado para", out);
+`;
+
 export function makeStaticProject(dir) {
   if (fs.existsSync(path.join(dir, "package.json"))) return "vite";
   if (!fs.existsSync(path.join(dir, "index.html"))) throw new Error("O código do site estudado não tem index.html nem package.json.");
@@ -50,11 +87,13 @@ export function makeStaticProject(dir) {
     if (n === "index.html" || n === "public") continue;
     fs.renameSync(path.join(dir, n), path.join(pub, n));
   }
+  // V58.1: site estático NÃO passa pelo Vite (import map, "marker.js" etc. quebravam o Rollup).
+  // Ele vai como está; só os caminhos "/arquivo" ganham o endereço da prévia.
+  fs.writeFileSync(path.join(dir, "static-build.mjs"), STATIC_BUILD);
   fs.writeFileSync(
     path.join(dir, "package.json"),
-    JSON.stringify({ name: "site", private: true, type: "module", scripts: { build: "vite build", preview: "vite preview" }, devDependencies: { vite: "^5.4.11" } }, null, 2),
+    JSON.stringify({ name: "site", private: true, type: "module", scripts: { build: "node static-build.mjs" } }, null, 2),
   );
-  // scripts clássicos (sem type=module) ficam como estão: o Vite não mexe, os arquivos vêm de public/
   return "static";
 }
 

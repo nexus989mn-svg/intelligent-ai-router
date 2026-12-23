@@ -511,7 +511,9 @@ async function publishPreview(job, label) {
       installed = inst.ok;
       if (!inst.ok) return false;
     }
-    const b = await sh("npx", ["vite", "build", "--base", job.preview_base, "--outDir", "dist-preview", "--emptyOutDir"]);
+    const b = fs.existsSync(path.join(WORK, "static-build.mjs"))
+      ? await sh("node", ["static-build.mjs", "--base", job.preview_base, "--outDir", "dist-preview"])
+      : await sh("npx", ["vite", "build", "--base", job.preview_base, "--outDir", "dist-preview", "--emptyOutDir"]);
     if (!b.ok) return false;
     const dir = path.join(WORK, "dist-preview");
     previewHtml(dir);

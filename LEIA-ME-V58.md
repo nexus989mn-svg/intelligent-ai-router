@@ -1,4 +1,4 @@
-# Nexus IA — V58: remix de referência (copiar o site e trocar as informações)
+# Nexus IA — V58.1: remix de referência (copiar o site e trocar as informações)
 
 O que mudou:
 - A Nexus agora guarda o ZIP INTEIRO de cada referência (antes só guardava trechos).
@@ -19,3 +19,8 @@ Como usar:
 
 Teste feito aqui: referência pizzaria → confeitaria. 55 textos achados, todos trocados,
 cor e fotos trocadas, zero sobra da original, abriu no celular e no computador sem erro.
+
+V58.1 (correção do teste da papelaria):
+- Site de referência feito em HTML puro (como o risko, com import map e "marker.js") não passa mais pelo Vite.
+  Ele é copiado como está e só os caminhos dos arquivos ganham o endereço da prévia. Era isso que dava
+  "Rollup failed to resolve import marker.js".
