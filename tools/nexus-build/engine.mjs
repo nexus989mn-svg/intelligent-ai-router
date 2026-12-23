@@ -1,7 +1,7 @@
 // Motor de sites da Nexus (V39). O modelo de IA NÃO escreve código: ele só devolve o plano do site em JSON
 // (seções do catálogo, textos, cores, fotos). A Nexus confere tudo (validateSpec), corrige o que der,
 // manda refazer o que estiver errado e monta o site com os componentes testados do kit (templates/landing/src/kit).
-import { dedupeSpecMedia, fixMissingMedia, forceBrandName } from "./media.mjs";
+import { dedupeSpecMedia, fixMissingMedia, forceBrandName, stripInventedFacts } from "./media.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -332,7 +332,7 @@ export function parseJson(text) {
 }
 
 // V47: regras que valem para todo site.json gravado (nome lido da logo, logo do cliente, fotos sem repetir)
-const SITE_RULES = { brandName: "", logo: "" };
+const SITE_RULES = { brandName: "", logo: "", facts: "" };
 export function setSiteRules(r) {
   Object.assign(SITE_RULES, r);
 }
@@ -340,6 +340,7 @@ export function setSiteRules(r) {
 /** Grava o plano no projeto: site.json, título/descrição e as fontes no index.html. */
 export function writeSpec(dir, spec) {
   if (SITE_RULES.brandName) forceBrandName(spec, SITE_RULES.brandName);
+  if (SITE_RULES.facts) stripInventedFacts(spec, SITE_RULES.facts);
   const assetsDir = path.join(dir, "public", "assets");
   const media = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : [];
   fixMissingMedia(spec, media);

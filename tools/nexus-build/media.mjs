@@ -243,3 +243,49 @@ export function forceBrandName(spec, name) {
   if (!String(spec.seo?.title ?? "").includes(name)) spec.seo = { ...spec.seo, title: `${name}${spec.brand.tagline ? ` | ${spec.brand.tagline}` : ""}`.slice(0, 70) };
   return spec;
 }
+
+/**
+ * V52: tira horário e endereço que o cliente não deu (o plano proíbe inventar,
+ * mas o modelo às vezes escreve "Terça a Domingo das 18h às 23h" do nada).
+ */
+const TIME = /\b\d{1,2}\s?(?:h(?:\d{2})?|:\d{2})\b/gi;
+const STREET = /\b(rua|r\.|av\.?|avenida|alameda|travessa|estrada|rodovia|praça)\b|\b\d{2,5}\b/i;
+function norm(s) {
+  return String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+export function stripInventedFacts(spec, facts) {
+  if (!spec || !facts) return [];
+  const f = norm(facts);
+  const removed = [];
+  const timesOk = (v) => {
+    const t = norm(v).match(TIME) ?? [];
+    return t.every((x) => f.replace(/\s/g, "").includes(x.replace(/\s/g, "")));
+  };
+  const addrOk = (v) => {
+    const a = norm(v);
+    if (!STREET.test(a)) return true; // só cidade/bairro: ok
+    const nums = a.match(/\b\d{2,5}\b/g) ?? [];
+    const words = a.match(/\b(rua|av|avenida|alameda|travessa|estrada|rodovia|praca)\s+[a-z]+/g) ?? [];
+    return nums.every((n) => f.includes(n)) && words.every((w) => f.includes(w));
+  };
+  const city = spec.brand?.city || "";
+  const fixHours = (o, k) => {
+    if (o?.[k] && !timesOk(o[k])) {
+      removed.push(`horário "${o[k]}"`);
+      o[k] = "";
+    }
+  };
+  const fixAddr = (o, k) => {
+    if (o?.[k] && !addrOk(o[k])) {
+      removed.push(`endereço "${o[k]}"`);
+      o[k] = city;
+    }
+  };
+  fixHours(spec.contact, "hours");
+  fixAddr(spec.contact, "address");
+  for (const s of spec.sections ?? []) {
+    fixHours(s, "hours");
+    if (s.type === "location") fixAddr(s, "address");
+  }
+  return removed;
+}

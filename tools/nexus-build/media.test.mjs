@@ -81,3 +81,18 @@ test("cenas sob medida: foto citada como texto não repete nem usa a logo; galer
   assert.ok(!gal.some((x) => inScene.includes(x)), `${gal.join()} | ${inScene.join()}`);
   assert.ok(gal.length >= 2);
 });
+
+test("stripInventedFacts tira horário/endereço que o cliente não deu", async () => {
+  const { stripInventedFacts } = await import("./media.mjs");
+  const spec = { brand: { city: "Santo André, SP" }, contact: { hours: "Terça a Domingo das 18h às 23h", address: "Rua das Flores, 120" }, sections: [{ type: "location", address: "Santo André, SP", hours: "18h às 23h" }] };
+  const r = stripInventedFacts(spec, "pizzaria em Santo André, WhatsApp 5511936200449");
+  assert.equal(spec.contact.hours, "");
+  assert.equal(spec.contact.address, "Santo André, SP");
+  assert.equal(spec.sections[0].address, "Santo André, SP");
+  assert.equal(spec.sections[0].hours, "");
+  assert.equal(r.length, 3);
+  const ok = { brand: {}, contact: { hours: "Seg a Sex 18h às 23h", address: "Rua Coronel Oliveira, 45" }, sections: [] };
+  stripInventedFacts(ok, "abrimos seg a sex das 18h às 23h, ficamos na Rua Coronel Oliveira 45");
+  assert.equal(ok.contact.hours, "Seg a Sex 18h às 23h");
+  assert.equal(ok.contact.address, "Rua Coronel Oliveira, 45");
+});

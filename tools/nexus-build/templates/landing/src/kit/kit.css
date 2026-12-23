@@ -112,10 +112,10 @@
 }
 /* V51: setas e bolinhas no modo arrastar (antes o card ficava cortado sem jeito de passar com o mouse) */
 .kit-hgal__nav { display: none; align-items: center; justify-content: center; gap: 1rem; padding: 0 var(--pad); }
-.kit-hgal__nav button { width: 44px; height: 44px; border-radius: 999px; border: 1px solid color-mix(in oklab, var(--fg) 25%, transparent); background: var(--surface); color: var(--fg); font-size: 1.6rem; line-height: 1; cursor: pointer; }
+.kit-hgal__nav button { width: 44px; height: 44px; border-radius: 999px; border: 1px solid color-mix(in oklab, var(--text) 25%, transparent); background: var(--surface); color: var(--text); font-size: 1.6rem; line-height: 1; cursor: pointer; }
 .kit-hgal__nav button:disabled { opacity: 0.3; cursor: default; }
 .kit-hgal__dots { display: flex; gap: 6px; }
-.kit-hgal__dots i { width: 7px; height: 7px; border-radius: 999px; background: color-mix(in oklab, var(--fg) 25%, transparent); transition: width 0.25s; }
+.kit-hgal__dots i { width: 7px; height: 7px; border-radius: 999px; background: color-mix(in oklab, var(--text) 55%, transparent); transition: width 0.25s; }
 .kit-hgal__dots i.is-on { width: 22px; background: var(--accent); }
 .kit-hgal__viewport { cursor: grab; }
 .kit-hgal__viewport:active { cursor: grabbing; }

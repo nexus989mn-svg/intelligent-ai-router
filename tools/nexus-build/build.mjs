@@ -1931,7 +1931,7 @@ async function prepareClientMedia(job) {
     const n = rewriteRefs(WORK, map);
     event("info", `${Object.keys(map).length} foto(s) convertida(s) para WebP leve (o site não trava ao rolar)${n ? `; ${n} arquivo(s) do projeto atualizados` : ""}.`);
   }
-  setSiteRules({ brandName: job.brandName ?? "", logo: job.logo ?? "" });
+  setSiteRules({ brandName: job.brandName ?? "", logo: job.logo ?? "", facts: [job.brief, job.changes].filter(Boolean).join("\n") });
 }
 
 async function main() {
