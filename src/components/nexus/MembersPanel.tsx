@@ -23,7 +23,6 @@ export function MembersPanel() {
     return (
       <Panel title="Membros" icon={Users}>
         <p className="text-sm text-destructive">{String((list.error as any)?.message ?? list.error)}</p>
-        <p className="mt-1 text-[12px] text-muted-foreground">Se aparecer que a tabela não existe, rode o SQL da V42 no banco.</p>
       </Panel>
     );
   return (

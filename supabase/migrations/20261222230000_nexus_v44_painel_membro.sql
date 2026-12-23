@@ -6,7 +6,7 @@
 
 -- 1) Registros com dono: cada chamada de IA de membro fica marcada com o usuário (as suas ficam vazias).
 ALTER TABLE public.request_logs ADD COLUMN IF NOT EXISTS user_id UUID;
-CREATE INDEX IF NOT EXISTS request_logs_user_created_idx ON public.request_logs (user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS request_logs_user_ts_idx ON public.request_logs (user_id, ts DESC);
 
 -- 2) Fila do membro: ordem e liga/desliga dos provedores DELE (as chaves ficam em nexus_user_secrets).
 CREATE TABLE IF NOT EXISTS public.nexus_user_providers (

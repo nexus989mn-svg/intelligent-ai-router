@@ -127,7 +127,6 @@ function TestTab({ kind }: { kind: Kind }) {
   if (open) return <BotEditor id={open} onClose={() => (setOpen(null), q.refetch())} />;
   return (
     <div className="space-y-4">
-      {(q.data as any)?.error ? <p className="nx-glass p-3 text-sm text-amber-300">{(q.data as any).error}</p> : null}
       <div className={card}>
         <h2 className="font-display text-lg font-semibold">{kind === "agent" ? "Novo agente" : "Novo AI OS"}</h2>
         <p className="text-sm text-muted-foreground">Monte aqui, converse com ele, rode o teste de segurança e mostre funcionando para o cliente. Quando ele aprovar, você libera e o cliente aparece em Clientes.</p>
@@ -792,7 +791,6 @@ function ClientsTab({ kind }: { kind: Kind }) {
   const rows = (((q.data as any)?.rows ?? []) as any[]).filter((c) => c.bots.some((b: any) => b.kind === kind) || kind === "agent");
   return (
     <div className="space-y-3">
-      {(q.data as any)?.error ? <p className="nx-glass p-3 text-sm text-amber-300">{(q.data as any).error}</p> : null}
       {q.isLoading ? <Loader2 className="size-5 animate-spin" /> : null}
       {!q.isLoading && !rows.length ? <p className="nx-glass p-4 text-sm text-muted-foreground">Os clientes aparecem aqui quando você libera um agente testado para eles.</p> : null}
       <div className="grid gap-3 sm:grid-cols-2">
@@ -894,7 +892,6 @@ function ServersTab({ isAdmin }: { isAdmin: boolean }) {
   const d: any = q.data ?? {};
   return (
     <div className="space-y-4">
-      {d.error ? <p className="nx-glass p-3 text-sm text-amber-300">{d.error}</p> : null}
       <section className={card}>
         <h3 className="font-semibold">Servidores de WhatsApp</h3>
         <p className="text-xs text-muted-foreground">O servidor mantém o WhatsApp Web ligado. A conexão fica guardada cifrada na Nexus: dá para trocar de servidor sem ler o QR de novo. Se um servidor ficar 12 minutos sem dar sinal, aparece aqui como caído.</p>

@@ -73,10 +73,10 @@ async function availableProviders(d: any, t: Target) {
 async function logsOf(d: any, userId: string, sinceIso: string, limit = 2000) {
   const { data } = await d
     .from("request_logs")
-    .select("id, created_at, provider_slug, model, latency_ms, status, http_status, success, error, est_tokens")
+    .select("id, created_at:ts, provider_slug, model, latency_ms, status, http_status, success, error, est_tokens")
     .eq("user_id", userId)
-    .gte("created_at", sinceIso)
-    .order("created_at", { ascending: false })
+    .gte("ts", sinceIso)
+    .order("ts", { ascending: false })
     .limit(limit);
   return (data ?? []) as any[];
 }
@@ -167,9 +167,9 @@ export const panelLogs = createServerFn({ method: "GET" })
     const t = await target(context, data.userId);
     let q = (await db())
       .from("request_logs")
-      .select("id, created_at, provider_slug, model, latency_ms, status, http_status, success, error, est_tokens")
+      .select("id, created_at:ts, provider_slug, model, latency_ms, status, http_status, success, error, est_tokens")
       .eq("user_id", t.userId)
-      .order("created_at", { ascending: false })
+      .order("ts", { ascending: false })
       .limit(data.limit);
     if (data.onlyErrors) q = q.eq("success", false);
     const { data: rows, error } = await q;
