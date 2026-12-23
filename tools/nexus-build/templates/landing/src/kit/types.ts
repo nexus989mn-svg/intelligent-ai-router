@@ -34,7 +34,7 @@ export type Section =
   | { type: "custom"; id: string; nav?: string; component: string; props?: Record<string, unknown> };
 
 export type SiteSpec = {
-  brand: { name: string; tagline: string; city?: string };
+  brand: { name: string; tagline: string; city?: string; logo?: string };
   seo: { title: string; description: string };
   theme: Theme;
   contact: { whatsapp?: string; whatsappMessage?: string; instagram?: string; email?: string; address?: string; hours?: string };

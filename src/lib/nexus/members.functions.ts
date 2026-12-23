@@ -49,6 +49,11 @@ export const myAccess = createServerFn({ method: "GET" })
     const { getAccess, FEATURES } = await import("./access.server");
     const acc = await getAccess(context as any);
     const m = acc.member;
+    // V44: a chave de API do painel já fica pronta quando o membro entra
+    if (m?.active && !acc.isAdmin) {
+      const { ensureMemberKey } = await import("./member-api.server");
+      await ensureMemberKey(await db(), acc.userId);
+    }
     const today = new Date().toISOString().slice(0, 10);
     return {
       isAdmin: acc.isAdmin,

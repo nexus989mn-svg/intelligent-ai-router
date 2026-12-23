@@ -118,9 +118,7 @@ function ScrollStory({ s }: { s: Of<"scroll-story"> }) {
       gsap.from(step.querySelectorAll("h3, p"), { y: 40, opacity: 0, stagger: 0.1, scrollTrigger: { trigger: step, start: "top 75%" } });
     });
     gsap.fromTo(root.querySelector(".kit-story__bar > span"), { scaleY: 0 }, { scaleY: 1, ease: "none", scrollTrigger: { trigger: root.querySelector(".kit-story__steps"), start: "top center", end: "bottom center", scrub: true } });
-    mm.add("(min-width: 900px)", () => {
-      gsap.to(root.querySelectorAll(".kit-story__frame .kit-media"), { scale: 1.12, ease: "none", scrollTrigger: { trigger: root, start: "top bottom", end: "bottom top", scrub: true } });
-    });
+    void mm; // a foto ativa ganha um zoom lento pelo CSS (só ela; as escondidas não gastam quadro)
   }, [s.steps.length]);
   return (
     <section ref={ref} id={s.id} className="kit-section kit-story">
@@ -157,14 +155,14 @@ function HorizontalGallery({ s }: { s: Of<"horizontal-gallery"> }) {
     if (!track) return;
     mm.add("(min-width: 900px)", () => {
       const distance = () => Math.max(0, track.scrollWidth - window.innerWidth + 64);
-      gsap.to(track, { x: () => -distance(), ease: "none", scrollTrigger: { trigger: root.querySelector(".kit-hgal__pin"), start: "top top", end: () => `+=${distance()}`, scrub: 1, pin: true, invalidateOnRefresh: true } });
-      gsap.utils.toArray<HTMLElement>(root.querySelectorAll(".kit-hgal__card .kit-media")).forEach((img) =>
-        gsap.fromTo(img, { scale: 1.15 }, { scale: 1, ease: "none", scrollTrigger: { trigger: root.querySelector(".kit-hgal__pin"), start: "top top", end: () => `+=${distance()}`, scrub: true } }),
-      );
+      // um único movimento ligado à rolagem (scrub curto, sem escalar cada foto a cada quadro)
+      gsap.to(track, {
+        x: () => -distance(),
+        ease: "none",
+        scrollTrigger: { trigger: root.querySelector(".kit-hgal__pin"), start: "top top", end: () => `+=${Math.max(distance(), window.innerHeight * 0.5)}`, scrub: 0.6, pin: true, anticipatePin: 1, fastScrollEnd: true, invalidateOnRefresh: true },
+      });
     });
-    mm.add("(max-width: 899px)", () => {
-      gsap.from(root.querySelectorAll(".kit-hgal__card"), { x: 60, opacity: 0, stagger: 0.08, scrollTrigger: { trigger: track, start: "top 85%" } });
-    });
+    // no celular é um carrossel de arrastar com encaixe: sem animação por cima (ela brigava com o arraste)
   }, [s.items.length]);
   return (
     <section ref={ref} id={s.id} className="kit-hgal">

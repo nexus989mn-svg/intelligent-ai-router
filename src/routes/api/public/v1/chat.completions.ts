@@ -143,17 +143,11 @@ export const Route = createFileRoute("/api/public/v1/chat/completions")({
 });
 
 async function personalKeyScope(request: Request): Promise<null | { error: Response } | { access: import("@/lib/nexus/access.server").GatewayAccess | null }> {
-  if (!/^Bearer\s+nxk_/.test(request.headers.get("authorization") ?? "")) return null;
-  const { apiAuth } = await import("@/lib/nexus/api/keys.server");
-  const caller = await apiAuth(request, "chat");
-  if (caller instanceof Response) return { error: caller };
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { gatewayAccessForOwner } = await import("@/lib/nexus/access.server");
-  const own = await gatewayAccessForOwner(supabaseAdmin as any, caller.ownerId ?? null);
-  if (own.isAdmin) return { access: null };
-  if (!own.member?.active || !own.member.features.includes("api"))
-    return { error: json({ error: { message: "API não liberada para esta conta." } }, { status: 403 }) };
-  return { access: own.access };
+  const { memberKeyScope } = await import("@/lib/nexus/member-api.server");
+  const r = await memberKeyScope(request);
+  if (!r) return null;
+  if ("error" in r) return { error: json({ error: { message: r.error.message } }, { status: r.error.status }) };
+  return { access: r.access };
 }
 
 async function handlePost(request: Request, preAuthed: boolean) {

@@ -24,7 +24,27 @@ export const Route = createFileRoute("/api/public/v1/models")({
       OPTIONS: async () =>
         new Response(null, { status: 204, headers: CORS }),
       GET: async ({ request }) => {
-        if (!authOk(request)) {
+        // V44: chave do membro lista só as IAs da fila DELE (para VS Code, Continue, Cline, n8n…)
+        const { memberKeyScope } = await import("@/lib/nexus/member-api.server");
+        const keyed = await memberKeyScope(request);
+        if (keyed && "error" in keyed)
+          return new Response(JSON.stringify({ error: { message: keyed.error.message } }), { status: keyed.error.status, headers: { "Content-Type": "application/json", ...CORS } });
+        if (keyed && keyed.access) {
+          const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+          const { providersForScope } = await import("@/lib/nexus/gateway");
+          const { data: mine } = await providersForScope(supabaseAdmin as any, keyed.access);
+          const now = Math.floor(Date.now() / 1000);
+          const ids = new Set<string>(["nexus-auto"]);
+          const list = [{ id: "nexus-auto", object: "model", created: now, owned_by: "nexus" }];
+          for (const p of (mine ?? []) as any[]) {
+            const id = p.default_model || p.slug;
+            if (!id || ids.has(id)) continue;
+            ids.add(id);
+            list.push({ id, object: "model", created: now, owned_by: p.slug });
+          }
+          return new Response(JSON.stringify({ object: "list", data: list }), { headers: { "Content-Type": "application/json", ...CORS } });
+        }
+        if (!keyed && !authOk(request)) {
           return new Response(
             JSON.stringify({ error: { message: "Unauthorized" } }),
             { status: 401, headers: { "Content-Type": "application/json", ...CORS } },

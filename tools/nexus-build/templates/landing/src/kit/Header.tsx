@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { WhatsAppIcon } from "../components/BrandIcons";
 import { whatsappLink } from "../lib/site";
+import { mediaUrl } from "./Media";
 import type { SiteSpec } from "./types";
 
 /** Cabeçalho com menu: no computador, links; no celular, menu em tela cheia (abre, fecha no X, no Esc e ao tocar num link). */
@@ -34,7 +35,9 @@ export function Header({ spec }: { spec: SiteSpec }) {
 
   return (
     <header className={`kit-header${solid ? " is-solid" : ""}`}>
-      <a href="#top" className="kit-brand">{spec.brand.name}</a>
+      <a href="#top" className="kit-brand" aria-label={spec.brand.name}>
+        {spec.brand.logo ? <img className="kit-brand__logo" src={mediaUrl(spec.brand.logo)} alt={spec.brand.name} /> : spec.brand.name}
+      </a>
       <nav aria-label="Seções" className="kit-nav">
         {links.map((l) => (
           <a key={l.href} href={l.href}>{l.label}</a>

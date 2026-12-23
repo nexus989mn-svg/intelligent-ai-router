@@ -144,6 +144,8 @@ export const buildStartInput = z
               path: z.string().regex(/^builds\/assets\/[0-9a-f-]{36}\/[\w.-]{1,80}$/i),
               // "site": vai para o site como está; "ref": só referência de estilo (guia as imagens geradas)
               mode: z.enum(["site", "ref"]).default("site"),
+              // V45: esta imagem é a logo do cliente
+              logo: z.boolean().optional(),
             }),
           )
           .max(12)

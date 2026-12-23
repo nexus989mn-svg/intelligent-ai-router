@@ -37,7 +37,20 @@ export const Route = createFileRoute("/api/public/v1/messages")({
           const limited = rateLimit(request, "v1/messages");
           if (limited) return limited;
         }
-        if (!authOk(request)) return err("authentication_error", "invalid x-api-key", 401);
+        // V44: chave do membro (nxk_…) roda no painel DELE
+        const { memberKeyScope } = await import("@/lib/nexus/member-api.server");
+        const keyed = await memberKeyScope(request);
+        if (keyed && "error" in keyed) return err("authentication_error", keyed.error.message, keyed.error.status);
+        if (!keyed && !authOk(request)) return err("authentication_error", "invalid x-api-key", 401);
+        const { runWithGatewayAccess } = await import("@/lib/nexus/access.server");
+        return runWithGatewayAccess(keyed ? keyed.access : null, () => handleMessages(request));
+      },
+    },
+  },
+});
+
+async function handleMessages(request: Request): Promise<Response> {
+      {
         const body = await request.json().catch(() => null);
         if (!body || !Array.isArray(body.messages) || body.messages.length === 0) {
           return err("invalid_request_error", "messages: field required", 400);
@@ -158,7 +171,5 @@ export const Route = createFileRoute("/api/public/v1/messages")({
         return new Response(JSON.stringify(msg), {
           headers: { "Content-Type": "application/json", ...CORS },
         });
-      },
-    },
-  },
-});
+      }
+}

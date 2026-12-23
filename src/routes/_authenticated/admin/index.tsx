@@ -79,6 +79,15 @@ import { myAccess } from "@/lib/nexus/members.functions";
 import { QuickTestCard } from "@/components/nexus/QuickTestCard";
 import { useOmniAutoWake } from "@/components/nexus/use-omni-autowake";
 // Painéis pesados carregam só quando a aba é aberta (o 3D/three.js não pesa no resto).
+const MemberViews = () => import("@/components/nexus/member/MemberViews");
+const MemberDashboard = lazy(() => MemberViews().then((m) => ({ default: m.MemberDashboard })));
+const MemberMonitoring = lazy(() => MemberViews().then((m) => ({ default: m.MemberMonitoring })));
+const MemberLogs = lazy(() => MemberViews().then((m) => ({ default: m.MemberLogs })));
+const MemberProviders = lazy(() => MemberViews().then((m) => ({ default: m.MemberProviders })));
+const MemberQueue = lazy(() => MemberViews().then((m) => ({ default: m.MemberQueue })));
+const MemberApi = lazy(() => MemberViews().then((m) => ({ default: m.MemberApi })));
+const MemberSkills = lazy(() => MemberViews().then((m) => ({ default: m.MemberSkills })));
+const KeysSection = lazy(() => import("@/components/nexus/AccountPanel").then((m) => ({ default: m.KeysSection })));
 const MembersPanel = lazy(() => import("@/components/nexus/MembersPanel").then((m) => ({ default: m.MembersPanel })));
 const AccountPanel = lazy(() => import("@/components/nexus/AccountPanel").then((m) => ({ default: m.AccountPanel })));
 const ExecutorPanel = lazy(() =>
@@ -114,8 +123,8 @@ const FlowsGuidePanel = lazy(() =>
 const SecurityPanel = lazy(() =>
   import("@/components/nexus/SecurityPanel").then((m) => ({ default: m.SecurityPanel })),
 );
-const AgentsPanel = lazy(() =>
-  import("@/components/nexus/AgentsPanel").then((m) => ({ default: m.AgentsPanel })),
+const BotsHub = lazy(() =>
+  import("@/components/nexus/bots/BotsHub").then((m) => ({ default: m.BotsHub })),
 );
 const AiCenterPanel = lazy(() =>
   import("@/components/nexus/AiCenterPanel").then((m) => ({ default: m.AiCenterPanel })),
@@ -187,6 +196,18 @@ type IconCmp = ComponentType<{ className?: string; strokeWidth?: number | string
 const NX_ICON = "size-[20px] text-primary opacity-90 shrink-0";
 const NX_ICON_SM = "size-[16px] text-primary opacity-90 shrink-0";
 
+// V42.1: se a checagem nova falhar por qualquer motivo, o ADMIN nunca fica trancado do lado de fora.
+async function accessOrAdmin(fn: () => Promise<any>, userId: string) {
+  const acc = await fn().catch((e: any) => {
+    console.error("[Nexus] myAccess falhou:", e?.message ?? e);
+    return null;
+  });
+  if (acc?.hasAccess) return acc;
+  const { data: isAdmin } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" } as any);
+  if (isAdmin) return { isAdmin: true, hasAccess: true, features: ["chat", "build", "api", "biblioteca", "mesh3d", "security_lab", "media", "film", "design", "agents"], member: null };
+  return acc;
+}
+
 function Ico({ as: As, className }: { as: IconCmp; className?: string }) {
   return <As className={className ?? NX_ICON} strokeWidth={1.75} />;
 }
@@ -215,6 +236,8 @@ function AdminApp() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   // V42: admin vê todas as funções; membro só as liberadas (+ Minha conta)
   const [access, setAccess] = useState<{ isAdmin: boolean; features: string[] } | null>(null);
+  // V44: membro vê as telas do painel DELE nas mesmas abas (dados só dele)
+  const member = access ? !access.isAdmin : false;
   const accessFn = useServerFn(myAccess);
   const [userName, setUserName] = useState<string>("Admin");
   const [section, setSection] = useState<SectionId>(() => {
@@ -232,7 +255,7 @@ function AdminApp() {
         navigate({ to: "/auth" });
         return;
       }
-      const acc = await accessFn().catch(() => null);
+      const acc = await accessOrAdmin(() => accessFn(), u.user.id);
       const ok = Boolean(acc?.hasAccess);
       setAccess(acc ? { isAdmin: acc.isAdmin, features: acc.features } : null);
       setAllowed(ok);
@@ -365,18 +388,19 @@ function AdminApp() {
             }
           >
             {current.id !== section ? null : section === "members" ? <MembersPanel /> : section === "account" ? <AccountPanel /> : null}
-            {current.id === section && section === "dashboard" && <DashboardView />}
-            {current.id === section && section === "credentials" && <CredentialsSection />}
-            {current.id === section && section === "providers" && <ProvidersSection />}
-            {current.id === section && section === "queue" && <QueueSection />}
-            {current.id === section && section === "logs" && <LogsView />}
-            {current.id === section && section === "monitoring" && <MonitoringView />}
+            {current.id === section && section === "dashboard" && (member ? <MemberDashboard /> : <DashboardView />)}
+            {current.id === section && section === "credentials" && (member ? <KeysSection /> : <CredentialsSection />)}
+            {current.id === section && section === "providers" && (member ? <MemberProviders /> : <ProvidersSection />)}
+            {current.id === section && section === "queue" && (member ? <MemberQueue /> : <QueueSection />)}
+            {current.id === section && section === "logs" && (member ? <MemberLogs /> : <LogsView />)}
+            {current.id === section && section === "monitoring" && (member ? <MemberMonitoring /> : <MonitoringView />)}
             {current.id === section && section === "n8n" && <N8nSection />}
             {current.id === section && section === "executor" && <ExecutorPanel />}
             {current.id === section && section === "missions" && <MissionsSection />}
-            {current.id === section && section === "skills" && <SkillsPanel />}
+            {current.id === section && section === "skills" && (member ? <MemberSkills /> : <SkillsPanel />)}
             {current.id === section && section === "knowledge" && <KnowledgePanel />}
-            {current.id === section && section === "agents" && <AgentsPanel />}
+            {current.id === section && section === "agents" && <BotsHub kind="agent" isAdmin={!member} />}
+            {current.id === section && section === "ai_os" && <BotsHub kind="aios" isAdmin={!member} />}
             {current.id === section && section === "nexus_bolt" && <NexusBoltPanel />}
             {current.id === section && section === "smart_routing" && <SmartRoutingPanel />}
             {current.id === section && section === "media_queue" && <MediaQueuePanel />}
@@ -391,7 +415,7 @@ function AdminApp() {
             {current.id === section && section === "security_lab" && <SecurityLabPanel />}
             {current.id === section && section === "dev_engine" && <DevEnginePanel />}
             {current.id === section && section === "build" && <BuildPanel />}
-            {current.id === section && section === "api_hub" && <ApiPanel />}
+            {current.id === section && section === "api_hub" && (member ? <MemberApi /> : <ApiPanel />)}
             {current.id === section && section === "puter_team" && <PuterTeamPanel />}
             {current.id === section && section === "system" && <SystemSection />}
           </Suspense>

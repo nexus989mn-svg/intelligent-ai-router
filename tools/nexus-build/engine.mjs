@@ -95,6 +95,9 @@ export function validateSpec(raw, ctx = {}) {
 
   // marca, seo
   const brand = { name: str(raw.brand?.name, 60), tagline: str(raw.brand?.tagline, 160), city: str(raw.brand?.city, 60) };
+  // V45: a logo do cliente vai no cabeçalho (a Nexus coloca; o modelo não precisa lembrar)
+  const logo = ctx.logo ? `assets/${String(ctx.logo).replace(/^\/+|^assets\//g, "")}` : "";
+  if (logo && media.has(logo)) brand.logo = logo;
   if (!brand.name) errors.push("brand.name vazio.");
   const seo = { title: str(raw.seo?.title, 70) || brand.name, description: str(raw.seo?.description, 170) || brand.tagline };
 
@@ -349,7 +352,7 @@ export const usesEngine = (dir) => fs.existsSync(path.join(dir, "src", "kit", "S
  * Pede o plano ao modelo e confere, até 3 tentativas. deps: { askText(system, user) → string, event(kind, text, extra), log }
  * Retorna o plano conferido (completado pela Nexus se o modelo não acertou tudo).
  */
-export async function makeSpec({ brief, plan, direction, studies, library, media, facts, current, changes, issues, components = [], mustUse }, deps) {
+export async function makeSpec({ brief, plan, direction, studies, library, media, facts, current, changes, issues, components = [], mustUse, logo }, deps) {
   const system = [
     specGuide(components),
     direction ? `\nDIREÇÃO DE ARTE (siga):\n${String(direction).slice(0, 3500)}` : "",
@@ -360,10 +363,11 @@ export async function makeSpec({ brief, plan, direction, studies, library, media
     `Pedido do cliente:\n${brief}`,
     plan ? `Plano aprovado:\n${plan}` : "",
     `Mídias disponíveis (use só estas): ${media.length ? media.join(", ") : "nenhuma (deixe src vazio)"}`,
+    logo ? `A logo do cliente é assets/${logo} (já vai no cabeçalho; não use a logo como foto de seção).` : "",
     current ? `Plano atual do site (JSON):\n${JSON.stringify(current)}` : "",
     changes ? `O cliente pediu estas mudanças (aplique TODAS, mantendo o que ele não pediu para mudar):\n${changes}` : "",
     issues?.length ? `A conferência no navegador achou estes problemas (corrija pelo plano: troque seção, encurte texto, ajuste cores):\n- ${issues.join("\n- ")}` : "",
-    mustUse ? `OBRIGATÓRIO: inclua uma seção {"type":"custom","component":"${mustUse}"} logo depois da abertura, com props completas no formato do exemplo e o conteúdo deste cliente.` : "",
+    ...[mustUse].flat().filter(Boolean).map((m) => `OBRIGATÓRIO: inclua uma seção {"type":"custom","component":"${m}"} (cena criada para este cliente; ponha onde ela faz sentido na história do site), com props completas no formato do exemplo e o conteúdo deste cliente.`),
     "Devolva o JSON completo do site.",
   ].filter(Boolean).join("\n\n");
   let best = null;
@@ -371,8 +375,8 @@ export async function makeSpec({ brief, plan, direction, studies, library, media
   for (let round = 1; round <= 3; round++) {
     const text = await deps.askText(system, user);
     const raw = parseJson(text);
-    const v = raw ? validateSpec(raw, { media, facts, components }) : { spec: null, errors: ["Não veio um JSON válido."] };
-    if (v.spec && mustUse && !v.spec.sections.some((x) => x.type === "custom" && x.component === mustUse)) v.errors.push(`Faltou a seção custom com o componente ${mustUse}.`);
+    const v = raw ? validateSpec(raw, { media, facts, components, logo }) : { spec: null, errors: ["Não veio um JSON válido."] };
+    for (const m of [mustUse].flat().filter(Boolean)) if (v.spec && !v.spec.sections.some((x) => x.type === "custom" && x.component === m)) v.errors.push(`Faltou a seção custom com o componente ${m}.`);
     deps.log?.(`plano do site (tentativa ${round}): ${v.errors.length} problema(s)`);
     if (v.spec && (!best || v.errors.length < best.errors.length)) best = v;
     if (v.spec && !v.errors.length) break;
@@ -425,4 +429,131 @@ export function learnGuide({ name, study, techniques, sourceUrl }) {
     `1) === FILE: src/kit/custom/${name}.tsx === … === END ===`,
     `2) === FILE: src/kit/custom/${name}.json === {"doc":"para que serve e quando usar, em 1-2 frases","scene":true|false,"example":{...props de exemplo completas...}} === END ===`,
   ].join("\n");
+}
+
+// =====================================================================================================
+// V45 — CENAS SOB MEDIDA. A Nexus não usa animação pronta: para cada projeto ela entende o que o cliente
+// quer ver, a IA mais forte ESCREVE o código de cada cena (qualquer animação: objeto que abre, carrossel 3D,
+// transformação, partículas, texto que se monta…) e a cena só entra no site depois de passar no navegador.
+// =====================================================================================================
+
+/** Diretor de cena: lê o pedido e as fotos e decide QUAIS cenas escrever (o que o cliente pediu vem primeiro). */
+export function sceneDirectorGuide() {
+  return [
+    "Você é o diretor de cena de um estúdio de sites cinematográficos. Leia o pedido, o plano, as fotos disponíveis e o que o cliente pediu nos ajustes.",
+    "Decida as CENAS ANIMADAS sob medida que o desenvolvedor vai programar do zero para este site (não existe catálogo: invente a cena certa para este negócio).",
+    "Regras:",
+    "- TODA animação que o cliente pediu com palavras (ex.: 'uma caixa de presente que desfaz o laço e abre a tampa sozinha', 'carrossel 3D', 'o bolo montando camada por camada', 'texto que se escreve', 'cortina abrindo') vira uma cena, descrita com fidelidade ao pedido. Nunca troque por algo mais simples.",
+    "- Se o cliente não pediu nenhuma, proponha 1 ou 2 cenas assinatura ligadas ao produto/serviço (o que o visitante vê no início, o que muda, o estado final).",
+    "- No máximo 4 cenas. Cada cena diz COMO será feita com o que existe: fotos do cliente (camadas, máscaras, recortes, 3D com CSS), formas desenhadas em código (SVG/CSS 3D com as cores da marca) quando a foto não tem as partes separadas (ex.: uma foto da caixa fechada não tem a tampa solta: a caixa é desenhada em código e a foto do produto aparece dentro), canvas para partículas.",
+    "- Diga a interação: ligada à rolagem (scrub, com ou sem prender a tela), automática ao aparecer, ou por arrastar/tocar (carrossel).",
+    "- Diga como fica no celular e sem animação (prefers-reduced-motion).",
+    'Responda SÓ com JSON: {"scenes":[{"name":"NomeEmPascalCase","request":"o que o cliente pediu, nas palavras dele (ou vazio se foi proposta sua)","description":"roteiro da cena: estado inicial → o que acontece em ordem → estado final","technique":"como construir (camadas/SVG/CSS 3D/canvas, o que anima, quanto tempo/quanta rolagem)","interaction":"scroll-scrub|scroll-pin|on-enter|drag|auto","media":["assets/arquivo.ext"],"after":"id ou tipo da seção depois da qual ela entra (ex.: hero)","mobile":"como fica no celular"}]}',
+  ].join("\n");
+}
+
+const PASCAL = /^[A-Z][A-Za-z0-9]{2,40}$/;
+/** Limpa o roteiro das cenas (nomes válidos e únicos, fotos que existem). */
+export function parseScenes(raw, media = [], taken = []) {
+  const have = new Set(media);
+  const used = new Set(taken);
+  const out = [];
+  for (const sc of (Array.isArray(raw?.scenes) ? raw.scenes : []).slice(0, 4)) {
+    let name = String(sc?.name ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join("");
+    if (!/^[A-Z]/.test(name)) name = `Cena${name}`;
+    name = name.slice(0, 36);
+    if (!PASCAL.test(name)) continue;
+    let n = name;
+    for (let i = 2; used.has(n); i++) n = `${name}${i}`;
+    used.add(n);
+    const text = (v, max) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+    const description = text(sc.description, 1400);
+    if (description.length < 30) continue;
+    out.push({
+      name: n,
+      request: text(sc.request, 500),
+      description,
+      technique: text(sc.technique, 1200),
+      interaction: text(sc.interaction, 40) || "scroll-scrub",
+      media: (Array.isArray(sc.media) ? sc.media : []).map((m) => String(m).replace(/^\/+/, "")).filter((m) => have.has(m)).slice(0, 12),
+      after: text(sc.after, 40),
+      mobile: text(sc.mobile, 400),
+    });
+  }
+  return out;
+}
+
+/**
+ * A "skill" de direção e programação de cenas que a IA forte segue para escrever QUALQUER animação.
+ * Não é um modelo pronto: são as regras de ofício (como um estúdio faz) + o contrato do kit.
+ */
+export function sceneGuide({ scene, brief, theme, media = [] }) {
+  return [
+    `Você é um engenheiro criativo sênior (nível Awwwards). Programe do zero a cena "${scene.name}" para o site deste cliente.`,
+    "",
+    "PEDIDO DO CLIENTE (fidelidade total ao que ele descreveu; não simplifique):",
+    scene.request || "(cena proposta pela direção)",
+    "",
+    "ROTEIRO DA CENA:",
+    scene.description,
+    scene.technique ? `\nCOMO CONSTRUIR (sugestão da direção; melhore se souber um jeito melhor):\n${scene.technique}` : "",
+    `Interação: ${scene.interaction}. Celular: ${scene.mobile || "versão adaptada, mesma ideia"}.`,
+    `Fotos que esta cena pode usar (caminho relativo, passe via props): ${scene.media.length ? scene.media.join(", ") : media.length ? `nenhuma escolhida; disponíveis: ${media.join(", ")}` : "nenhuma (desenhe em código)"}.`,
+    theme ? `Tema do site: ${JSON.stringify(theme)}` : "",
+    "",
+    "CONTRATO DO KIT (obrigatório):",
+    `- Arquivo src/kit/custom/${scene.name}.tsx com \`export default function ${scene.name}(props: Props)\`. Todo texto e foto vem das props (para a Nexus preencher com o conteúdo do cliente).`,
+    '- Animação: import { useScene, gsap, ScrollTrigger } from "../motion"; crie tudo dentro de useScene(ref, (root, mm) => { mm.add("(min-width: 768px)", () => {...}); mm.add("(max-width: 767px)", () => {...}); }, [deps]). O useScene limpa tudo sozinho, recalcula quando fotos/fontes carregam e não roda com prefers-reduced-motion.',
+    '- Fotos: import { Media, mediaUrl } from "../Media". <Media media={{src, alt}} /> para <img>; mediaUrl(src) quando precisar da URL (background-image, canvas). src pode vir vazio: a cena continua bonita (forma/cor no lugar).',
+    "- Estilo: um <style>{`...`}</style> dentro do componente, com classes prefixadas pelo nome do componente (ex.: .gift-box__lid), usando as variáveis do tema var(--bg) var(--surface) var(--text) var(--muted) var(--accent) var(--accent-text) var(--radius) var(--font-display) var(--font-body). Nada de biblioteca nova (gsap já existe; nada de three.js).",
+    "- Acessível: textos reais no HTML, alt nas fotos, elementos decorativos com aria-hidden, controles (setas/arrastar) com botões focáveis e aria-label.",
+    "",
+    "OFÍCIO (é isto que separa cena de estúdio de animação amadora):",
+    "- Conte uma história em atos: estado inicial claro → ação principal em etapas → revelação/estado final que fica na tela. Use uma timeline do gsap com rótulos e easing de verdade (power3/expo/back para molas, sine para respiração).",
+    "- Objeto que abre/monta (caixa, embalagem, porta, envelope, garrafa…): construa as PARTES separadas (CSS 3D com transform-style: preserve-3d + perspective, ou SVG com paths para laço/fita/tampa) e anime cada parte com física crível (laço afrouxa antes de soltar, tampa levanta, gira e sai, conteúdo sobe com leve atraso, sombra acompanha). Se só houver uma foto do objeto inteiro, desenhe o objeto em código com as cores da marca e use a foto do produto como o conteúdo revelado.",
+    "- Carrossel 3D: posicione os cards num anel/leque/coverflow com rotateY/translateZ; gire com arrastar (pointer events, com inércia e encaixe no card mais próximo), setas e teclado; autoplay só quando visível e pausado no hover/toque. Uma única transformação por quadro no container, nunca recalcular layout. Não prenda a tela (pin) em carrossel de arrastar.",
+    "- Rolagem: scrub entre 0.3 e 1; quando prender a tela (pin), duração proporcional ao que acontece (60%–150% da altura da tela), anticipatePin: 1, invalidateOnRefresh: true, fastScrollEnd: true; nunca pin dentro de pin; NUNCA use scroll-behavior: smooth nem scrollTo em loop. A cena tem que avançar aos poucos conforme a rolagem — nada de pular para o fim.",
+    "- Desempenho: anime só transform, opacity, clip-path e filter leve; will-change só durante a animação; nada de animar width/height/top/left/box-shadow grande; nada de requestAnimationFrame rodando quando nada se mexe; partículas em <canvas> com limite (≤ 120) e pausadas fora da tela (IntersectionObserver).",
+    "- Celular (390px): mesma ideia, menos camadas, sem prender a tela por muito tempo, nada estoura para o lado (overflow só intencional e dentro da cena).",
+    "- Sem animação (prefers-reduced-motion) ou antes do JS: o estado FINAL aparece inteiro e legível (a cena nunca esconde conteúdo esperando animar).",
+    "- Visual: profundidade (luz, sombra suave, camadas em velocidades diferentes), tipografia display grande, a cor de destaque do tema nos detalhes. Nada genérico.",
+    "",
+    `Pedido geral do site (contexto): ${String(brief ?? "").slice(0, 1500)}`,
+    "",
+    "Devolva DOIS blocos:",
+    `1) === FILE: src/kit/custom/${scene.name}.tsx === … === END ===`,
+    `2) === FILE: src/kit/custom/${scene.name}.json === {"doc":"o que a cena faz, em 1-2 frases","scene":true,"example":{...props completas com o conteúdo REAL deste cliente e as fotos (\"assets/...\") que ela usa...}} === END ===`,
+  ].filter((l) => l !== "").join("\n");
+}
+
+/** Cenas de projetos anteriores (ajuste): as que já estão no projeto continuam valendo. */
+export function readSceneFiles(dir) {
+  const base = path.join(dir, "src", "kit", "custom");
+  if (!fs.existsSync(base)) return [];
+  const out = [];
+  for (const f of fs.readdirSync(base)) {
+    const m = /^([A-Z][A-Za-z0-9]{2,40})\.json$/.exec(f);
+    if (!m || !fs.existsSync(path.join(base, `${m[1]}.tsx`))) continue;
+    try {
+      const info = JSON.parse(fs.readFileSync(path.join(base, f), "utf8"));
+      if (!info?.scene) continue;
+      out.push({ target: "landing", name: m[1], code: fs.readFileSync(path.join(base, `${m[1]}.tsx`), "utf8"), doc: String(info.doc ?? "").slice(0, 600), scene: true, example: info.example ?? {}, project: true });
+    } catch {
+      /* json quebrado: ignora */
+    }
+  }
+  return out;
+}
+
+/** Garante que toda cena criada está no plano do site (se o modelo esqueceu, entra depois da seção indicada). */
+export function ensureScenes(spec, scenes = []) {
+  const s = structuredClone(spec);
+  for (const sc of scenes) {
+    if (s.sections.some((x) => x.type === "custom" && x.component === sc.name)) continue;
+    const at = s.sections.findIndex((x) => x.id === sc.after || x.type === sc.after || (sc.after === "hero" && /^hero-/.test(x.type)));
+    const id = sc.name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
+    const sec = { type: "custom", id, component: sc.name, props: sc.example ?? {} };
+    s.sections.splice(at >= 0 ? at + 1 : Math.min(1, s.sections.length), 0, sec);
+  }
+  return s;
 }

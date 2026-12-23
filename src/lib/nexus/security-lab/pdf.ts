@@ -71,7 +71,7 @@ function wrap(text: string, size: number, max: number, bold = false) {
   return lines;
 }
 
-class Doc {
+export class Doc {
   pages: string[] = [];
   ops: string[] = [];
   y = H - M;
@@ -94,6 +94,14 @@ class Doc {
   }
   rect(x: number, y: number, w: number, h: number, rgb: Rgb) {
     this.ops.push(`${rgb.join(" ")} rg ${x.toFixed(2)} ${y.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
+  }
+  /** Desenha traços (assinatura com o dedo): pontos 0..1 dentro de uma caixa. */
+  strokes(list: [number, number][][], x: number, y: number, w: number, h: number) {
+    for (const st of list) {
+      if (st.length < 2) continue;
+      const pts = st.map(([px, py]) => `${(x + px * w).toFixed(1)} ${(y + h - py * h).toFixed(1)}`);
+      this.ops.push(`0.1 0.1 0.35 RG 1.2 w 1 J 1 j ${pts[0]} m ${pts.slice(1).map((p) => `${p} l`).join(" ")} S`);
+    }
   }
   line(y: number) {
     this.ops.push(`0.8 0.8 0.82 RG 0.6 w ${M} ${y.toFixed(2)} m ${W - M} ${y.toFixed(2)} l S`);

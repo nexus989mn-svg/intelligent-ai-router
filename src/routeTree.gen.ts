@@ -14,8 +14,10 @@ import { Route as AuthenticatedRouteRouteImport } from './routes/_authenticated/
 import { Route as AuthRouteImport } from './routes/auth'
 import { Route as AuthenticatedAdminRouteRouteImport } from './routes/_authenticated/admin/route'
 import { Route as AuthenticatedNexusRouteImport } from './routes/_authenticated/nexus'
+import { Route as AssinarTokenRouteImport } from './routes/assinar.$token'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin/index'
 import { Route as ApiExecutorSplatRouteImport } from './routes/api/executor/$'
+import { Route as ApiPublicBotSplatRouteImport } from './routes/api/public/bot/$'
 import { Route as ApiPublicExecutorSplatRouteImport } from './routes/api/public/executor/$'
 import { Route as ApiPublicFilmJobRouteImport } from './routes/api/public/film/job'
 import { Route as ApiPublicFilmMotorRouteImport } from './routes/api/public/film/motor'
@@ -44,6 +46,8 @@ import { Route as ApiPublicV1ProjectsSplatRouteImport } from './routes/api/publi
 import { Route as ApiPublicV1SecuritySplatRouteImport } from './routes/api/public/v1/security/$'
 import { Route as ApiPublicV1SmartModelsRouteImport } from './routes/api/public/v1/smart/models'
 import { Route as ApiPublicV1VideosGenerationsRouteImport } from './routes/api/public/v1/videos.generations'
+import { Route as ApiPublicWaCloudIdRouteImport } from './routes/api/public/wa/cloud/$id'
+import { Route as ApiPublicWaWebActionRouteImport } from './routes/api/public/wa/web/$action'
 import { Route as ApiPublicV1DesignRenderIdRouteImport } from './routes/api/public/v1/design/render/$id'
 import { Route as ApiPublicV1DesignResearchSplatRouteImport } from './routes/api/public/v1/design/research/$'
 import { Route as ApiPublicV1SmartChatCompletionsRouteImport } from './routes/api/public/v1/smart/chat/completions'
@@ -73,6 +77,11 @@ const AuthenticatedNexusRoute = AuthenticatedNexusRouteImport.update({
   path: '/nexus',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AssinarTokenRoute = AssinarTokenRouteImport.update({
+  id: '/assinar/$token',
+  path: '/assinar/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -81,6 +90,11 @@ const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
 const ApiExecutorSplatRoute = ApiExecutorSplatRouteImport.update({
   id: '/api/executor/$',
   path: '/api/executor/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicBotSplatRoute = ApiPublicBotSplatRouteImport.update({
+  id: '/api/public/bot/$',
+  path: '/api/public/bot/$',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiPublicExecutorSplatRoute = ApiPublicExecutorSplatRouteImport.update({
@@ -233,6 +247,16 @@ const ApiPublicV1VideosGenerationsRoute =
     path: '/api/public/v1/videos/generations',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicWaCloudIdRoute = ApiPublicWaCloudIdRouteImport.update({
+  id: '/api/public/wa/cloud/$id',
+  path: '/api/public/wa/cloud/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiPublicWaWebActionRoute = ApiPublicWaWebActionRouteImport.update({
+  id: '/api/public/wa/web/$action',
+  path: '/api/public/wa/web/$action',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicV1DesignRenderIdRoute =
   ApiPublicV1DesignRenderIdRouteImport.update({
     id: '/api/public/v1/design/render/$id',
@@ -263,8 +287,10 @@ export interface FileRoutesByFullPath {
   '/auth': typeof AuthRoute
   '/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/nexus': typeof AuthenticatedNexusRoute
+  '/assinar/$token': typeof AssinarTokenRoute
   '/api/executor/$': typeof ApiExecutorSplatRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
+  '/api/public/bot/$': typeof ApiPublicBotSplatRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
   '/api/public/film/job': typeof ApiPublicFilmJobRoute
   '/api/public/film/motor': typeof ApiPublicFilmMotorRoute
@@ -293,6 +319,8 @@ export interface FileRoutesByFullPath {
   '/api/public/v1/security/$': typeof ApiPublicV1SecuritySplatRoute
   '/api/public/v1/smart/models': typeof ApiPublicV1SmartModelsRoute
   '/api/public/v1/videos/generations': typeof ApiPublicV1VideosGenerationsRoute
+  '/api/public/wa/cloud/$id': typeof ApiPublicWaCloudIdRoute
+  '/api/public/wa/web/$action': typeof ApiPublicWaWebActionRoute
   '/api/public/v1/design/render/$id': typeof ApiPublicV1DesignRenderIdRoute
   '/api/public/v1/design/research/$': typeof ApiPublicV1DesignResearchSplatRoute
   '/api/public/v1/smart/chat/completions': typeof ApiPublicV1SmartChatCompletionsRoute
@@ -302,8 +330,10 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/auth': typeof AuthRoute
   '/nexus': typeof AuthenticatedNexusRoute
+  '/assinar/$token': typeof AssinarTokenRoute
   '/api/executor/$': typeof ApiExecutorSplatRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
+  '/api/public/bot/$': typeof ApiPublicBotSplatRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
   '/api/public/film/job': typeof ApiPublicFilmJobRoute
   '/api/public/film/motor': typeof ApiPublicFilmMotorRoute
@@ -332,6 +362,8 @@ export interface FileRoutesByTo {
   '/api/public/v1/security/$': typeof ApiPublicV1SecuritySplatRoute
   '/api/public/v1/smart/models': typeof ApiPublicV1SmartModelsRoute
   '/api/public/v1/videos/generations': typeof ApiPublicV1VideosGenerationsRoute
+  '/api/public/wa/cloud/$id': typeof ApiPublicWaCloudIdRoute
+  '/api/public/wa/web/$action': typeof ApiPublicWaWebActionRoute
   '/api/public/v1/design/render/$id': typeof ApiPublicV1DesignRenderIdRoute
   '/api/public/v1/design/research/$': typeof ApiPublicV1DesignResearchSplatRoute
   '/api/public/v1/smart/chat/completions': typeof ApiPublicV1SmartChatCompletionsRoute
@@ -344,8 +376,10 @@ export interface FileRoutesById {
   '/auth': typeof AuthRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteRouteWithChildren
   '/_authenticated/nexus': typeof AuthenticatedNexusRoute
+  '/assinar/$token': typeof AssinarTokenRoute
   '/api/executor/$': typeof ApiExecutorSplatRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
+  '/api/public/bot/$': typeof ApiPublicBotSplatRoute
   '/api/public/executor/$': typeof ApiPublicExecutorSplatRoute
   '/api/public/film/job': typeof ApiPublicFilmJobRoute
   '/api/public/film/motor': typeof ApiPublicFilmMotorRoute
@@ -374,6 +408,8 @@ export interface FileRoutesById {
   '/api/public/v1/security/$': typeof ApiPublicV1SecuritySplatRoute
   '/api/public/v1/smart/models': typeof ApiPublicV1SmartModelsRoute
   '/api/public/v1/videos/generations': typeof ApiPublicV1VideosGenerationsRoute
+  '/api/public/wa/cloud/$id': typeof ApiPublicWaCloudIdRoute
+  '/api/public/wa/web/$action': typeof ApiPublicWaWebActionRoute
   '/api/public/v1/design/render/$id': typeof ApiPublicV1DesignRenderIdRoute
   '/api/public/v1/design/research/$': typeof ApiPublicV1DesignResearchSplatRoute
   '/api/public/v1/smart/chat/completions': typeof ApiPublicV1SmartChatCompletionsRoute
@@ -386,8 +422,10 @@ export interface FileRouteTypes {
     | '/auth'
     | '/admin'
     | '/nexus'
+    | '/assinar/$token'
     | '/api/executor/$'
     | '/admin/'
+    | '/api/public/bot/$'
     | '/api/public/executor/$'
     | '/api/public/film/job'
     | '/api/public/film/motor'
@@ -416,6 +454,8 @@ export interface FileRouteTypes {
     | '/api/public/v1/security/$'
     | '/api/public/v1/smart/models'
     | '/api/public/v1/videos/generations'
+    | '/api/public/wa/cloud/$id'
+    | '/api/public/wa/web/$action'
     | '/api/public/v1/design/render/$id'
     | '/api/public/v1/design/research/$'
     | '/api/public/v1/smart/chat/completions'
@@ -425,8 +465,10 @@ export interface FileRouteTypes {
     | '/'
     | '/auth'
     | '/nexus'
+    | '/assinar/$token'
     | '/api/executor/$'
     | '/admin'
+    | '/api/public/bot/$'
     | '/api/public/executor/$'
     | '/api/public/film/job'
     | '/api/public/film/motor'
@@ -455,6 +497,8 @@ export interface FileRouteTypes {
     | '/api/public/v1/security/$'
     | '/api/public/v1/smart/models'
     | '/api/public/v1/videos/generations'
+    | '/api/public/wa/cloud/$id'
+    | '/api/public/wa/web/$action'
     | '/api/public/v1/design/render/$id'
     | '/api/public/v1/design/research/$'
     | '/api/public/v1/smart/chat/completions'
@@ -466,8 +510,10 @@ export interface FileRouteTypes {
     | '/auth'
     | '/_authenticated/admin'
     | '/_authenticated/nexus'
+    | '/assinar/$token'
     | '/api/executor/$'
     | '/_authenticated/admin/'
+    | '/api/public/bot/$'
     | '/api/public/executor/$'
     | '/api/public/film/job'
     | '/api/public/film/motor'
@@ -496,6 +542,8 @@ export interface FileRouteTypes {
     | '/api/public/v1/security/$'
     | '/api/public/v1/smart/models'
     | '/api/public/v1/videos/generations'
+    | '/api/public/wa/cloud/$id'
+    | '/api/public/wa/web/$action'
     | '/api/public/v1/design/render/$id'
     | '/api/public/v1/design/research/$'
     | '/api/public/v1/smart/chat/completions'
@@ -506,7 +554,9 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
+  AssinarTokenRoute: typeof AssinarTokenRoute
   ApiExecutorSplatRoute: typeof ApiExecutorSplatRoute
+  ApiPublicBotSplatRoute: typeof ApiPublicBotSplatRoute
   ApiPublicExecutorSplatRoute: typeof ApiPublicExecutorSplatRoute
   ApiPublicFilmJobRoute: typeof ApiPublicFilmJobRoute
   ApiPublicFilmMotorRoute: typeof ApiPublicFilmMotorRoute
@@ -535,6 +585,8 @@ export interface RootRouteChildren {
   ApiPublicV1SecuritySplatRoute: typeof ApiPublicV1SecuritySplatRoute
   ApiPublicV1SmartModelsRoute: typeof ApiPublicV1SmartModelsRoute
   ApiPublicV1VideosGenerationsRoute: typeof ApiPublicV1VideosGenerationsRoute
+  ApiPublicWaCloudIdRoute: typeof ApiPublicWaCloudIdRoute
+  ApiPublicWaWebActionRoute: typeof ApiPublicWaWebActionRoute
   ApiPublicV1DesignRenderIdRoute: typeof ApiPublicV1DesignRenderIdRoute
   ApiPublicV1DesignResearchSplatRoute: typeof ApiPublicV1DesignResearchSplatRoute
   ApiPublicV1SmartChatCompletionsRoute: typeof ApiPublicV1SmartChatCompletionsRoute
@@ -578,6 +630,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedNexusRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/assinar/$token': {
+      id: '/assinar/$token'
+      path: '/assinar/$token'
+      fullPath: '/assinar/$token'
+      preLoaderRoute: typeof AssinarTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/admin/': {
       id: '/_authenticated/admin/'
       path: '/'
@@ -590,6 +649,13 @@ declare module '@tanstack/react-router' {
       path: '/api/executor/$'
       fullPath: '/api/executor/$'
       preLoaderRoute: typeof ApiExecutorSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/bot/$': {
+      id: '/api/public/bot/$'
+      path: '/api/public/bot/$'
+      fullPath: '/api/public/bot/$'
+      preLoaderRoute: typeof ApiPublicBotSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/public/executor/$': {
@@ -788,6 +854,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicV1VideosGenerationsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/wa/cloud/$id': {
+      id: '/api/public/wa/cloud/$id'
+      path: '/api/public/wa/cloud/$id'
+      fullPath: '/api/public/wa/cloud/$id'
+      preLoaderRoute: typeof ApiPublicWaCloudIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/public/wa/web/$action': {
+      id: '/api/public/wa/web/$action'
+      path: '/api/public/wa/web/$action'
+      fullPath: '/api/public/wa/web/$action'
+      preLoaderRoute: typeof ApiPublicWaWebActionRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/v1/design/render/$id': {
       id: '/api/public/v1/design/render/$id'
       path: '/api/public/v1/design/render/$id'
@@ -850,7 +930,9 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
+  AssinarTokenRoute: AssinarTokenRoute,
   ApiExecutorSplatRoute: ApiExecutorSplatRoute,
+  ApiPublicBotSplatRoute: ApiPublicBotSplatRoute,
   ApiPublicExecutorSplatRoute: ApiPublicExecutorSplatRoute,
   ApiPublicFilmJobRoute: ApiPublicFilmJobRoute,
   ApiPublicFilmMotorRoute: ApiPublicFilmMotorRoute,
@@ -879,6 +961,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicV1SecuritySplatRoute: ApiPublicV1SecuritySplatRoute,
   ApiPublicV1SmartModelsRoute: ApiPublicV1SmartModelsRoute,
   ApiPublicV1VideosGenerationsRoute: ApiPublicV1VideosGenerationsRoute,
+  ApiPublicWaCloudIdRoute: ApiPublicWaCloudIdRoute,
+  ApiPublicWaWebActionRoute: ApiPublicWaWebActionRoute,
   ApiPublicV1DesignRenderIdRoute: ApiPublicV1DesignRenderIdRoute,
   ApiPublicV1DesignResearchSplatRoute: ApiPublicV1DesignResearchSplatRoute,
   ApiPublicV1SmartChatCompletionsRoute: ApiPublicV1SmartChatCompletionsRoute,

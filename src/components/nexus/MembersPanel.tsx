@@ -8,8 +8,9 @@ import { Check, Eye, GraduationCap, Loader2, MessagesSquare, Sparkles, Trash2, U
 import { componentReview, houseSet, memberInvite, memberRemove, membersList, memberUpdate } from "@/lib/nexus/members.functions";
 import { chatGetConversation, chatListConversations } from "@/lib/nexus/chat.functions";
 import { Panel } from "./ui-kit";
+import { MemberPanelViewer } from "./member/MemberViews";
 
-type Feature = { id: string; label: string; hint: string; ready: boolean };
+type Feature = { id: string; label: string; group?: string; hint?: string; ready: boolean };
 
 export function MembersPanel() {
   const qc = useQueryClient();
@@ -46,22 +47,36 @@ export function MembersPanel() {
 }
 
 function FeaturePicks({ features, value, onChange }: { features: Feature[]; value: string[]; onChange: (v: string[]) => void }) {
+  const groups = Array.from(new Set(features.map((f) => f.group ?? "Outras")));
   return (
-    <div className="grid gap-1.5 sm:grid-cols-2">
-      {features.map((f) => (
-        <label key={f.id} className={`flex items-start gap-2 rounded-lg border border-white/[0.07] p-2 text-[12px] ${f.ready ? "" : "opacity-50"}`}>
-          <input
-            type="checkbox"
-            disabled={!f.ready}
-            checked={value.includes(f.id)}
-            onChange={(e) => onChange(e.target.checked ? [...value, f.id] : value.filter((x) => x !== f.id))}
-            className="mt-0.5"
-          />
-          <span>
-            <b className="font-medium">{f.label}</b>
-            <span className="block text-muted-foreground">{f.hint}</span>
-          </span>
-        </label>
+    <div className="space-y-2">
+      <p className="rounded-lg border border-white/[0.07] bg-white/[0.02] p-2 text-[11px] text-muted-foreground">
+        Sempre no painel dele (só com os dados dele): Visão geral, Monitoramento, Logs, Provedores, Credenciais, Fila, API (chave pronta),
+        Skills e Minha conta. Biblioteca e Agentes nunca aparecem para membro.
+      </p>
+      {groups.map((g) => (
+        <div key={g}>
+          <p className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{g}</p>
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            {features
+              .filter((f) => (f.group ?? "Outras") === g)
+              .map((f) => (
+                <label key={f.id} className={`flex items-start gap-2 rounded-lg border border-white/[0.07] p-2 text-[12px] ${f.ready ? "" : "opacity-50"}`}>
+                  <input
+                    type="checkbox"
+                    disabled={!f.ready}
+                    checked={value.includes(f.id)}
+                    onChange={(e) => onChange(e.target.checked ? [...value, f.id] : value.filter((x) => x !== f.id))}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <b className="font-medium">{f.label}</b>
+                    <span className="block text-muted-foreground">{f.ready ? (f.hint ?? "") : "Em breve: ainda usa as suas contas por dentro"}</span>
+                  </span>
+                </label>
+              ))}
+          </div>
+        </div>
       ))}
     </div>
   );
@@ -135,6 +150,7 @@ function MemberRow({ m, features, onChange }: { m: Member; features: Feature[]; 
   const [edit, setEdit] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [convs, setConvs] = useState(false);
+  const [panel, setPanel] = useState(false);
   const [f, setF] = useState({ features: m.features, houseAi: m.houseAi, houseLimit: m.houseLimit });
   const upd = useMutation({
     mutationFn: (patch: Record<string, unknown>) => updateFn({ data: { email: m.email, ...patch } as any }),
@@ -175,6 +191,11 @@ function MemberRow({ m, features, onChange }: { m: Member; features: Feature[]; 
           <button onClick={() => upd.mutate({ active: !m.active })} className="text-muted-foreground">{m.active ? "Desativar" : "Reativar"}</button>
         ) : null}
         {m.userId ? (
+          <button onClick={() => setPanel(!panel)} className="inline-flex items-center gap-1 font-semibold text-primary">
+            <Eye className="size-3.5" /> {panel ? "Fechar painel" : "Ver painel"}
+          </button>
+        ) : null}
+        {m.userId ? (
           <button onClick={() => setConvs(!convs)} className="inline-flex items-center gap-1 text-muted-foreground">
             <MessagesSquare className="size-3.5" /> Conversas
           </button>
@@ -204,6 +225,7 @@ function MemberRow({ m, features, onChange }: { m: Member; features: Feature[]; 
           </button>
         </div>
       ) : null}
+      {panel && m.userId ? <MemberPanelViewer userId={m.userId} name={m.name || m.email} /> : null}
       {convs && m.userId ? <MemberConversations userId={m.userId} /> : null}
     </li>
   );

@@ -1,0 +1,14 @@
+{
+  "name": "nexus-whatsapp-server",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Servidor de WhatsApp Web da Nexus: conecta os números dos agentes e repassa as mensagens para a Nexus.",
+  "scripts": { "start": "node server.mjs", "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "baileys": "7.3.0",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4"
+  }
+}

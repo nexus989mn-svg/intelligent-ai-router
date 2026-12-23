@@ -4,22 +4,12 @@
 // o roteador lê o escopo sozinho, então nenhum caminho esquecido cai nas chaves do admin.
 import { AsyncLocalStorage } from "node:async_hooks";
 
-export type FeatureId = "chat" | "build" | "api" | "biblioteca" | "mesh3d" | "security_lab" | "media" | "film" | "design" | "agents";
+import { KNOWN_FEATURES, MEMBER_FEATURES, OWN_SECTIONS, READY_FEATURES } from "./member-features";
 
-/** Funções que o admin pode liberar. `ready` = já roda isolada com a IA do membro; o resto entra nas próximas versões. */
-export const FEATURES: { id: FeatureId; label: string; hint: string; ready: boolean }[] = [
-  { id: "chat", label: "Chat com IA", hint: "Conversar, anexar arquivos, buscar na web", ready: true },
-  { id: "build", label: "Criar projeto", hint: "Site, sistema e modo livre (app, jogo, ferramenta), com o motor no GitHub dele", ready: true },
-  { id: "api", label: "IAs por API", hint: "Chave de API própria para usar as IAs dele fora da Nexus", ready: true },
-  { id: "biblioteca", label: "Biblioteca", hint: "Ver e usar a sua Biblioteca no chat (os projetos já usam por baixo dos panos)", ready: true },
-  { id: "mesh3d", label: "Modelos 3D", hint: "Em breve: precisa rodar com a chave do membro", ready: false },
-  { id: "security_lab", label: "Security Lab", hint: "Em breve: precisa rodar com a chave do membro", ready: false },
-  { id: "media", label: "Imagem, voz e vídeo", hint: "Em breve: precisa rodar com a chave do membro", ready: false },
-  { id: "film", label: "Filmes", hint: "Em breve", ready: false },
-  { id: "design", label: "Design Studio", hint: "Em breve", ready: false },
-  { id: "agents", label: "Agentes", hint: "Em breve", ready: false },
-];
-const READY = new Set(FEATURES.filter((f) => f.ready).map((f) => f.id));
+/** V44: funções = abas do menu (+ "chat"). "api" é de todo membro ativo; "biblioteca" nunca é de membro. */
+export type FeatureId = string;
+export const FEATURES = MEMBER_FEATURES;
+const ALWAYS = new Set<string>(["api", ...OWN_SECTIONS]);
 
 export type MemberRow = {
   email: string;
@@ -49,6 +39,8 @@ export type GatewayAccess = {
   userId: string;
   house: string[];
   keys: Record<string, string>;
+  /** V44: fila do membro (ordem, liga/desliga e modelo preferido por provedor). Sem linha = ordem padrão. */
+  order?: Record<string, { enabled: boolean; position: number; model: string | null }>;
 };
 
 const scope = new AsyncLocalStorage<GatewayAccess | null>();
@@ -75,9 +67,9 @@ export async function memberByUser(db: any, userId: string, email?: string | nul
 export async function getAccess(context: { supabase: any; userId: string; claims?: Record<string, any> }): Promise<Access> {
   const { data: isAdmin } = await context.supabase.rpc("has_role", { _user_id: context.userId, _role: "admin" });
   const email = (context.claims?.email as string | undefined) ?? null;
-  if (isAdmin) return { userId: context.userId, email, isAdmin: true, member: null, features: new Set(FEATURES.map((f) => f.id)) };
+  if (isAdmin) return { userId: context.userId, email, isAdmin: true, member: null, features: new Set([...KNOWN_FEATURES, ...ALWAYS, "biblioteca"]) };
   const member = await memberByUser(await service(), context.userId, email);
-  const features = new Set(member?.active ? member.features.filter((f) => READY.has(f as FeatureId)) : []);
+  const features = new Set<string>(member?.active ? [...ALWAYS, ...member.features.filter((f) => READY_FEATURES.has(f))] : []);
   return { userId: context.userId, email: member?.email ?? email, isAdmin: false, member, features };
 }
 
@@ -136,7 +128,19 @@ export async function gatewayAccessFor(db: any, userId: string, member: MemberRo
     const used = member.house_day === today() ? member.house_used : 0;
     if (used < member.house_daily_limit) house = await houseProviders(db);
   }
-  return { userId, house, keys };
+  return { userId, house, keys, order: await userQueue(db, userId) };
+}
+
+/** V44: a fila que o membro montou (vazia se a tabela ainda não existe). */
+export async function userQueue(db: any, userId: string): Promise<NonNullable<GatewayAccess["order"]>> {
+  const out: NonNullable<GatewayAccess["order"]> = {};
+  try {
+    const { data } = await db.from("nexus_user_providers").select("slug, enabled, position, model").eq("user_id", userId);
+    for (const r of (data ?? []) as any[]) out[r.slug] = { enabled: r.enabled !== false, position: Number(r.position) || 100, model: r.model ?? null };
+  } catch {
+    /* sem a V44 ainda: ordem padrão */
+  }
+  return out;
 }
 
 /** Conta uma chamada às IAs da casa (zera a cada dia). */
@@ -170,7 +174,7 @@ export async function gatewayAccessForOwner(db: any, ownerId: string | null): Pr
   if (isAdmin) return { isAdmin: true, access: null, member: null };
   const member = await memberByUser(db, ownerId);
   // sem cadastro de membro ativo: escopo vazio (nenhuma IA), nunca as chaves do admin
-  if (!member?.active) return { isAdmin: false, access: { userId: ownerId, house: [], keys: {} }, member };
+  if (!member?.active) return { isAdmin: false, access: { userId: ownerId, house: [], keys: {}, order: {} }, member };
   return { isAdmin: false, access: await gatewayAccessFor(db, ownerId, member, false), member };
 }
 

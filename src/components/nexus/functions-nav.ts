@@ -28,6 +28,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import { NEVER_FOR_MEMBERS, OWN_SECTIONS } from "@/lib/nexus/member-features";
 
 export type SectionId =
   | "dashboard"
@@ -48,6 +49,7 @@ export type SectionId =
   | "mesh3d"
   | "film_studio"
   | "agents"
+  | "ai_os"
   | "skills"
   | "knowledge"
   | "security"
@@ -97,7 +99,14 @@ export const FUNCTIONS: FunctionItem[] = [
     label: "Agentes",
     icon: Bot,
     group: "Inteligência",
-    hint: "Especialistas por nicho",
+    hint: "Atendimento, clientes e contratos",
+  },
+  {
+    id: "ai_os",
+    label: "AI OS",
+    icon: Bot,
+    group: "Inteligência",
+    hint: "Sistemas de IA para clientes",
   },
   {
     id: "skills",
@@ -236,11 +245,13 @@ FUNCTIONS.unshift(
 export const FUNCTION_GROUPS = Array.from(new Set(FUNCTIONS.map((f) => f.group)));
 
 /** Telas que cada função liberada abre para um membro (o admin vê todas, menos "Minha conta"). */
-const MEMBER_SECTIONS: Record<string, SectionId[]> = { build: ["build"], biblioteca: ["knowledge"], api: ["api_hub"] };
+// V44: membro tem sempre o painel DELE (visão geral, monitoramento, registros, provedores, credenciais,
+// fila, API, skills, minha conta) + as abas que o admin liberou. Biblioteca e Agentes nunca.
 export type AccessLite = { isAdmin: boolean; features: string[] } | null | undefined;
 export function sectionsFor(access: AccessLite): FunctionItem[] {
   if (!access) return [];
   if (access.isAdmin) return FUNCTIONS.filter((f) => f.id !== "account");
-  const ids = new Set<SectionId>(["account", ...access.features.flatMap((f) => MEMBER_SECTIONS[f] ?? [])]);
-  return FUNCTIONS.filter((f) => ids.has(f.id));
+  const never = new Set<string>(NEVER_FOR_MEMBERS);
+  const ids = new Set<string>([...OWN_SECTIONS, ...access.features.filter((f) => !never.has(f))]);
+  return FUNCTIONS.filter((f) => ids.has(f.id) && !never.has(f.id));
 }

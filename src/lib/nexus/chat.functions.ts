@@ -309,7 +309,7 @@ export const chatSend = createServerFn({ method: "POST" })
     const started = Date.now();
 
     // V42: ferramenta que o admin não liberou para este membro → aviso no chat, sem executar nada
-    const needs: Record<string, string> = { project: "build", agent: "agents", image: "media", voice: "media", video: "media" };
+    const needs: Record<string, string> = { project: "build", agent: "agents", image: "media_queue", voice: "voice_queue", video: "media_queue" };
     if (!acc.isAdmin && needs[tool] && !acc.features.has(needs[tool]!)) {
       const { data: msg } = await db
         .from("nexus_messages")
@@ -776,10 +776,12 @@ export const skillsList = createServerFn({ method: "GET" })
     const { getAccess } = await import("./access.server");
     const acc = await getAccess(context as any);
     if (!acc.isAdmin) {
-      if (!acc.features.has("chat")) return { rows: [], error: null };
+      // V44: membro usa as skills DELE (cópia das suas + as que ele criou)
+      if (!acc.member?.active) return { rows: [], error: null };
       const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-      const { data } = await (supabaseAdmin as any).from("nexus_skills").select("id, slug, name, description, category, enabled").eq("enabled", true).order("category").order("name");
-      return { rows: ((data ?? []) as any[]).map((r) => ({ ...r, instructions: "", triggers: [], applies_to: ["chat"] })), error: null };
+      const { memberSkills } = await import("./skills.server");
+      const rows = await memberSkills(supabaseAdmin, acc.userId);
+      return { rows: rows.filter((r) => r.enabled), error: null };
     }
     await ensureAdmin(context);
     const { data, error } = await (context.supabase as any)

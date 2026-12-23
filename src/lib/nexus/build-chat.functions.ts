@@ -119,7 +119,8 @@ export const projectRetry = createServerFn({ method: "POST" })
         type: j.meta.type,
         brief: j.meta.brief,
         plan: j.meta.plan,
-        assets: j.meta.assets ?? [],
+        // V45: se esta tentativa perdeu as fotos, busca as que foram enviadas na conversa
+        assets: (j.meta.assets ?? []).length ? j.meta.assets : await (await import("./build-chat.server")).conversationAssets(admin, data.conversationId),
         visual: j.meta.visual ?? "",
         ...(j.meta.adjust_of ? { adjustOf: j.meta.adjust_of, changes: j.meta.changes ?? "ajuste" } : {}),
       }),

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { learnGuide, makeSpec, usesEngine, writeComponents, writeSpec } from "./engine.mjs";
+import { ensureScenes, learnGuide, makeSpec, parseJson, parseScenes, readSceneFiles, sceneDirectorGuide, sceneGuide, usesEngine, writeComponents, writeSpec } from "./engine.mjs";
 import { makeBlueprint, pieceComponent, pieceGuide, similarLearned, usesFreeEngine, writeFreeBase } from "./engine-free.mjs";
 import { customPageGuide, dropCustomPage, fillOrder, makeApp, sampleValue, usesAppEngine, writeApp, writeCustomRegistry } from "./engine-app.mjs";
 
@@ -699,7 +699,9 @@ export function qualityIssues(dir, type) {
     if (!/aria-expanded/.test(code)) out.push("Falta o menu do celular: botão (aria-expanded) que abre a lista de seções.");
     const css = all.map((x) => x.t).join("\n") + listFiles(dir).filter((f) => /^src\/.*\.css$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), "utf8")).join("\n");
     const definedVars = new Set([...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
-    const usedVars = new Set([...css.matchAll(/var\(\s*(--[\w-]+)/g)].map((m) => m[1]));
+    // V45: variável definida no style do componente ({"--box": cor}) também conta; var(--x, reserva) tem reserva
+    for (const m of css.matchAll(/["'](--[\w-]+)["']/g)) definedVars.add(m[1]);
+    const usedVars = new Set([...css.matchAll(/var\(\s*(--[\w-]+)\s*\)/g)].map((m) => m[1]));
     const missingVars = [...usedVars].filter((name) => !definedVars.has(name));
     if (missingVars.length) out.push(`CSS incompleto: variáveis não definidas ${missingVars.join(", ")}.`);
     const scenes = (code.match(/scrollTrigger\s*:|ScrollTrigger\.create\(/g) ?? []).length;
@@ -1020,7 +1022,7 @@ function engineContext(job, plan) {
   const studies = (job.studies ?? [])
     .map((st) => `## ${st.name}\n${String(st.study).slice(0, 1600)}`)
     .join("\n\n");
-  return { brief: job.brief, plan, direction: job.direction, studies, library: job.library, media: engineMedia(), facts, components: landingComponents(job), mustUse: job.mustUse };
+  return { brief: job.brief, plan, direction: job.direction, studies, library: job.library, media: engineMedia(), facts, components: landingComponents(job), mustUse: job.mustUse, logo: job.logo ?? null };
 }
 /** Peças do kit de sites que a Nexus já aprendeu (e a que está aprendendo agora). */
 const landingComponents = (job) => (job.components ?? []).filter((c) => c.target === "landing" && c.name && c.code);
@@ -1084,12 +1086,253 @@ const readSpec = () => {
   }
 };
 
+// ---------- V45: cenas sob medida (a IA programa a animação que o cliente pediu e ela é testada no navegador) ----------
+const projectScenes = (job) => (job.components ?? []).filter((c) => c.project && c.scene);
+/** Reescreve o registro de peças usando o código que está no disco (com as correções já feitas). */
+function writeSceneRegistry(job) {
+  for (const c of projectScenes(job)) {
+    const f = path.join(WORK, "src", "kit", "custom", `${c.name}.tsx`);
+    if (fs.existsSync(f)) c.code = fs.readFileSync(f, "utf8");
+    c.plan ??= { name: c.name, request: "", description: c.doc || c.name, technique: "", interaction: "scroll-scrub", media: [], after: c.after ?? "", mobile: "" };
+  }
+  writeComponents(WORK, landingComponents(job));
+}
+const SCENE_TRIES = Number(process.env.SCENE_TRIES || 3);
+
+/** Diretor de cena decide o que programar; a IA forte escreve cada cena do zero. */
+async function customScenes(job, plan) {
+  const media = engineMedia();
+  await stage("direção de cena");
+  event("step", "Direção de cena: a Nexus lê o pedido e as fotos e decide as animações que vai programar do zero para este site");
+  const existing = projectScenes(job);
+  const direction = fs.existsSync(path.join(WORK, "DIRECAO-DE-ARTE.md")) ? fs.readFileSync(path.join(WORK, "DIRECAO-DE-ARTE.md"), "utf8").slice(0, 3500) : "";
+  const text = await askText(
+    job,
+    sceneDirectorGuide(),
+    [
+      `Pedido do cliente:\n${job.brief}`,
+      `Plano:\n${String(plan).slice(0, 5000)}`,
+      job.changes ? `O cliente pediu agora (ajuste):\n${job.changes}` : "",
+      `Fotos disponíveis: ${media.length ? media.join(", ") : "nenhuma"}`,
+      job.logo ? `Logo do cliente: ${job.logo}` : "",
+      existing.length ? `Cenas que o site já tem: ${existing.map((c) => `${c.name} (${c.doc})`).join("; ")}. Para MUDAR uma delas use o MESMO nome; só crie nova se o pedido for outra coisa; se o pedido não mexe nelas, devolva scenes vazio.` : "",
+      direction ? `Direção de arte:\n${direction}` : "",
+    ].filter(Boolean).join("\n\n"),
+  );
+  const raw = parseJson(text);
+  const keep = new Set(existing.map((c) => c.name));
+  const scenes = parseScenes(raw, media, (job.components ?? []).filter((c) => !keep.has(c.name)).map((c) => c.name));
+  if (!scenes.length) {
+    if (!existing.length) event("info", "A direção de cena não propôs cena nova; o site segue com as cenas do kit.");
+    return;
+  }
+  event("file", `Cenas que a Nexus vai programar: ${scenes.map((s) => s.name).join(", ")}`, { path: "cenas.json", code: JSON.stringify(scenes, null, 2).slice(0, 2500) });
+  for (const sc of scenes) await writeScene(job, sc);
+  job.mustUse = projectScenes(job).map((c) => c.name);
+  writeSceneRegistry(job);
+}
+
+/** A IA forte escreve (ou reescreve com os problemas achados) UMA cena. */
+async function writeScene(job, sc, problems = []) {
+  await stage(`programando a cena ${sc.name}`);
+  const file = path.join(WORK, "src", "kit", "custom", `${sc.name}.tsx`);
+  const current = problems.length && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  const theme = readSpec()?.theme ?? null;
+  const extra = problems.length
+    ? `\n\nA versão atual da cena NÃO passou no teste do navegador. Problemas medidos:\n- ${problems.join("\n- ")}\n\nCódigo atual:\n\`\`\`tsx\n${current.slice(0, 30000)}\n\`\`\`\nCorrija a CAUSA de cada problema (não esconda a cena, não tire a animação pedida) e devolva os dois arquivos completos.`
+    : "";
+  event("step", problems.length ? `Cena ${sc.name}: corrigindo o que o teste achou` : `Cena sob medida ${sc.name}: ${sc.description.slice(0, 180)}`);
+  const files = await ask(job, sceneGuide({ scene: sc, brief: job.brief, theme, media: engineMedia() }) + extra, { strong: problems.length > 1 ? "codex" : "claude" });
+  const code = files.find((f) => f.path === `src/kit/custom/${sc.name}.tsx`);
+  if (!code) {
+    event("info", `A IA não entregou o código da cena ${sc.name}.`);
+    return null;
+  }
+  let info = {};
+  try {
+    info = JSON.parse(files.find((f) => f.path === `src/kit/custom/${sc.name}.json`)?.content ?? "{}");
+  } catch {}
+  const prev = (job.components ?? []).find((c) => c.name === sc.name);
+  const comp = { target: "landing", name: sc.name, code: code.content, doc: String(info.doc ?? sc.description).slice(0, 600), scene: true, example: info.example && typeof info.example === "object" ? info.example : prev?.example ?? {}, project: true, after: sc.after || prev?.after || "", plan: sc };
+  job.components = [...(job.components ?? []).filter((c) => c.name !== sc.name), comp];
+  applyLive([code, { path: `src/kit/custom/${sc.name}.json`, content: JSON.stringify({ doc: comp.doc, scene: true, example: comp.example }, null, 2) }], `Cena ${sc.name}`);
+  return comp;
+}
+
+/** Sinal de "pulou de uma vez": quase todo o movimento da cena aconteceu num único passo da rolagem. */
+export function sceneJumps(steps) {
+  const total = steps.reduce((a, b) => a + b, 0);
+  if (steps.length < 6 || total < 6) return false;
+  // movimento concentrado em 1–2 passos de toda a rolagem da cena = pulou de uma vez
+  const active = steps.filter((x) => x > 0).length;
+  return Math.max(...steps) / total > 0.7 || active <= Math.max(2, Math.floor(steps.length / 6));
+}
+
+// Espião instalado antes da página: erros, travadas da thread principal e quadros lentos.
+const SCENE_SPY = () => {
+  window.__scene = { long: [], frames: [], errors: [] };
+  try {
+    new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__scene.long.push(e.duration); }).observe({ type: "longtask", buffered: true });
+  } catch {}
+  let last = 0;
+  const tick = (t) => { if (last && window.__scene.rec) window.__scene.frames.push(t - last); last = t; requestAnimationFrame(tick); };
+  requestAnimationFrame(tick);
+  const warn = console.warn;
+  console.warn = (...a) => { if (String(a[0]).includes("componente aprendido falhou")) window.__scene.errors.push(a.map(String).join(" ").slice(0, 400)); warn(...a); };
+};
+
+/** Abre o site como visitante e testa cada cena: aparece, avança aos poucos, não trava, não some sem animação. */
+export async function sceneIssues(job) {
+  const out = {};
+  const spec = readSpec();
+  const targets = (spec?.sections ?? []).filter((x) => x.type === "custom" && projectScenes(job).some((c) => c.name === x.component));
+  if (!targets.length) return out;
+  const port = 4900 + Math.floor(Math.random() * 500);
+  const server = spawn("npx", ["vite", "preview", "--port", String(port), "--strictPort", "--host", "127.0.0.1"], { cwd: WORK, stdio: "ignore", detached: true });
+  const add = (name, msg) => ((out[name] ??= []).includes(msg) ? null : out[name].push(msg));
+  try {
+    for (let i = 0; i < 30; i++) {
+      if (await fetch(`http://127.0.0.1:${port}/`).then((r) => r.ok, () => false)) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    const { chromium } = await import("playwright-core");
+    const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+    for (const [label, vp, reduce] of [["computador", { width: 1440, height: 900 }, false], ["celular", { width: 390, height: 844 }, false], ["sem animação", { width: 390, height: 844 }, true]]) {
+      const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1, hasTouch: vp.width < 800, isMobile: vp.width < 800, reducedMotion: reduce ? "reduce" : "no-preference" });
+      await ctx.addInitScript(SCENE_SPY);
+      const page = await ctx.newPage();
+      const errors = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" }).catch(() => {});
+      await page.waitForTimeout(1200);
+      for (const t of targets) {
+        const name = t.component;
+        const plan = projectScenes(job).find((c) => c.name === name)?.plan ?? {};
+        const box = await page.evaluate((id) => {
+          const el = document.getElementById(id);
+          if (!el) return null;
+          const outer = el.closest(".pin-spacer") ?? el;
+          const r = outer.getBoundingClientRect();
+          return { top: r.top + scrollY, height: r.height, inner: el.getBoundingClientRect().height, text: (el.innerText || "").trim().length, overflow: el.scrollWidth - el.clientWidth };
+        }, t.id).catch(() => null);
+        if (process.env.SCENE_DEBUG && (!box || box.inner < 40)) console.log("cena sem caixa", name, label, JSON.stringify(box));
+        if (!box || box.inner < 40) {
+          const why = await page.evaluate(() => window.__scene?.errors ?? []).catch(() => []);
+          add(name, `No ${label} a cena não apareceu (o componente quebrou ao montar). ${[...why, ...errors].slice(0, 3).join(" | ").slice(0, 600)}`);
+          continue;
+        }
+        if (reduce) {
+          // sem animação: o estado final tem que estar visível (nada escondido esperando animar)
+          await page.evaluate((y) => scrollTo(0, y), box.top).catch(() => {});
+          await page.waitForTimeout(300);
+          const hidden = await page.evaluate((id) => {
+            const el = document.getElementById(id);
+            return [...el.querySelectorAll("h1,h2,h3,p,img,figure,li")].filter((e) => {
+              const r = e.getBoundingClientRect();
+              if (r.width < 4 || r.height < 4) return false;
+              for (let p = e; p && p !== el.parentElement; p = p.parentElement) if (Number(getComputedStyle(p).opacity) < 0.1 || getComputedStyle(p).visibility === "hidden") return true;
+              return false;
+            }).length;
+          }, t.id).catch(() => 0);
+          if (hidden > 0) add(name, `Com "reduzir movimento" ligado, ${hidden} elemento(s) da cena ficam invisíveis: sem animação o estado final tem que aparecer inteiro.`);
+          continue;
+        }
+        // rola devagar pela cena medindo quanto ela muda a cada passo
+        const steps = [];
+        let prev = null;
+        await page.evaluate(() => { window.__scene.rec = true; window.__scene.frames = []; window.__scene.long = []; }).catch(() => {});
+        const from = Math.max(0, box.top - vp.height * 0.6);
+        const to = box.top + Math.max(box.height - vp.height * 0.4, vp.height * 0.4);
+        const N = 12;
+        for (let i = 0; i <= N; i++) {
+          await page.evaluate((y) => scrollTo(0, y), from + ((to - from) * i) / N).catch(() => {});
+          await page.waitForTimeout(160);
+          const sig = await page.evaluate((id) => {
+            const el = document.getElementById(id);
+            return [...el.querySelectorAll("*")].slice(0, 400).map((e) => { const st = getComputedStyle(e); return `${st.transform}|${Number(st.opacity).toFixed(2)}|${st.clipPath}`; });
+          }, t.id).catch(() => []);
+          if (prev) steps.push(sig.reduce((n, v, k) => n + (v !== prev[k] ? 1 : 0), 0));
+          prev = sig;
+        }
+        // e de uma vez, rápido (como quem desce com o dedo), para pegar travada
+        for (let y = from; y < to; y += 140) {
+          await page.mouse.wheel(0, 140).catch(() => {});
+          await page.waitForTimeout(16);
+        }
+        await page.waitForTimeout(400);
+        const perf = await page.evaluate(() => { window.__scene.rec = false; return { long: window.__scene.long, frames: window.__scene.frames }; }).catch(() => ({ long: [], frames: [] }));
+        const moved = steps.reduce((a, b) => a + b, 0);
+        if (process.env.SCENE_DEBUG) console.log("cena", name, label, JSON.stringify({ box, steps, long: perf.long.length }));
+        const scrollDriven = /scroll|scrub|pin/i.test(plan.interaction ?? "scroll");
+        if (scrollDriven && moved === 0) {
+          // pode ser cena que anima sozinha ao aparecer: espera um pouco e confere
+          const a = await page.evaluate((id) => [...document.getElementById(id).querySelectorAll("*")].slice(0, 400).map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join(), t.id).catch(() => "");
+          await page.waitForTimeout(900);
+          const b = await page.evaluate((id) => [...document.getElementById(id).querySelectorAll("*")].slice(0, 400).map((e) => getComputedStyle(e).transform + getComputedStyle(e).opacity).join(), t.id).catch(() => "");
+          if (a === b && label === "computador") add(name, `No ${label} a cena não se mexe ao rolar pela seção: a animação pedida não está acontecendo.`);
+        }
+        if (scrollDriven && sceneJumps(steps)) add(name, `No ${label} a cena pula de uma vez: ${Math.round((Math.max(...steps) / Math.max(1, moved)) * 100)}% do movimento acontece num único passo da rolagem. Ela tem que avançar aos poucos (scrub com início e fim certos, sem pin/scroll brigando).`);
+        const longSum = perf.long.reduce((a, b) => a + b, 0);
+        const worst = Math.max(0, ...perf.long);
+        if (worst > 250 || longSum > 900) add(name, `No ${label} a cena trava a página: bloqueios de ${Math.round(worst)}ms (total ${Math.round(longSum)}ms) enquanto rola. Anime só transform/opacity, não recalcule layout a cada quadro, limite partículas e pause o que está fora da tela.`);
+        if (box.overflow > 4 && vp.width < 800) add(name, `No ${label} a cena estoura para o lado (${box.overflow}px).`);
+      }
+      for (const e of errors.slice(0, 3)) for (const t of targets) if (e.includes(t.component)) add(t.component, `Erro no navegador (${label}): ${e.slice(0, 300)}`);
+      await ctx.close();
+    }
+    await browser.close();
+  } catch (e) {
+    console.error("teste das cenas:", e.message);
+  } finally {
+    killTree(server);
+  }
+  return out;
+}
+
+/** Cada cena precisa passar no navegador. Não passou: a IA conserta (até 3x). Ainda falhando: a cena sai do site. */
+async function sceneGate(job, res, fixes) {
+  for (let round = 1; round <= SCENE_TRIES; round++) {
+    await stage(`testando as cenas no navegador (${round})`);
+    const issues = await sceneIssues(job);
+    const bad = Object.keys(issues);
+    if (!bad.length) {
+      event("test", `Cenas sob medida aprovadas no navegador: ${projectScenes(job).map((c) => c.name).join(", ")}`);
+      return res;
+    }
+    event("fix", `Teste das cenas (rodada ${round}): ${bad.length} cena(s) com problema`, { code: bad.map((n) => `${n}:\n- ${issues[n].join("\n- ")}`).join("\n\n").slice(0, 3000), path: "cenas" });
+    if (round === SCENE_TRIES) {
+      // não entrega cena quebrada: tira do site e avisa
+      const spec = readSpec();
+      spec.sections = spec.sections.filter((x) => !(x.type === "custom" && bad.includes(x.component)));
+      writeSpec(WORK, spec);
+      job.components = (job.components ?? []).filter((c) => !bad.includes(c.name));
+      writeSceneRegistry(job);
+      event("info", `A cena ${bad.join(", ")} não passou no teste depois de ${SCENE_TRIES} tentativas e ficou fora do site (ele não vai quebrado). Peça de novo descrevendo a cena que a Nexus tenta outra vez.`);
+      const again = await fixLoop(job, "sem a cena reprovada");
+      fixes.push(...again.fixes);
+      return again;
+    }
+    for (const name of bad) {
+      const comp = projectScenes(job).find((c) => c.name === name);
+      if (comp?.plan) await writeScene(job, comp.plan, issues[name]);
+    }
+    writeSceneRegistry(job);
+    res = await fixLoop(job, "cenas corrigidas");
+    fixes.push(...res.fixes);
+    if (!res.ok) return res;
+  }
+  return res;
+}
+
 /** O modelo preenche o plano do site; a Nexus confere, completa e monta com o kit. */
 async function engineSite(job, plan) {
   await stage("montando o plano do site");
   event("step", "A Nexus monta o site com o kit de componentes testados; a IA só preenche o plano (JSON)");
   const ctx = engineContext(job, plan);
-  const { spec, errors } = await makeSpec({ ...ctx, current: job.base ? readSpec() : null, changes: job.changes }, engineDeps(job));
+  const made = await makeSpec({ ...ctx, current: job.base ? readSpec() : null, changes: job.changes }, engineDeps(job));
+  const errors = made.errors;
+  // V45: toda cena programada para este cliente entra no site (se o modelo esqueceu, a Nexus coloca)
+  const spec = ensureScenes(made.spec, projectScenes(job));
   writeSpec(WORK, spec);
   const kinds = spec.sections.map((x) => x.type).join(" → ");
   event("file", `Plano do site: ${spec.sections.length} seções (${kinds})${errors.length ? ` — a Nexus completou ${errors.length} ponto(s) que o modelo não acertou` : ""}`, {
@@ -1111,7 +1354,7 @@ async function engineGate(job, plan, res, fixes) {
     }
     event("fix", `Conferência: ${issues.length} ponto(s); a Nexus ajusta o plano do site (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 2000), path: "qualidade" });
     const { spec } = await makeSpec({ ...engineContext(job, plan), current: readSpec(), issues }, engineDeps(job));
-    writeSpec(WORK, spec);
+    writeSpec(WORK, ensureScenes(spec, projectScenes(job)));
     res = await fixLoop(job, "pós-ajuste do plano");
     fixes.push(...res.fixes);
   }
@@ -1561,8 +1804,11 @@ async function main() {
   let freeStart = null;
   if (freeEngine) freeStart = await freeBuild(job, plan);
   if (engine) {
+    // V45: cenas que o projeto anterior já tinha continuam (ajuste não apaga a animação feita)
+    if (job.base) for (const c of readSceneFiles(WORK)) if (!(job.components ?? []).some((x) => x.name === c.name)) job.components = [...(job.components ?? []), c];
     writeComponents(WORK, landingComponents(job));
     if (job.mode === "learn") await learnComponent(job);
+    else await customScenes(job, plan);
   }
   if (engine) await engineSite(job, plan);
   if (appEngine) await engineApp(job, plan);
@@ -1609,6 +1855,7 @@ async function main() {
     }
   }
 
+  if (engine && res.ok && projectScenes(job).length) res = await sceneGate(job, res, fixes);
   res = engine ? await engineGate(job, plan, res, fixes) : appEngine ? await engineAppGate(job, plan, res, fixes) : freeEngine ? await freeGate(job, res, fixes) : await qualityGate(job, res, fixes);
 
   if (res.ok && !job.base && job.fingerprint?.length) {

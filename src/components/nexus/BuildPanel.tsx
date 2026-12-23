@@ -59,8 +59,10 @@ const safeName = (n: string) =>
     .replace(/[^\w.-]+/g, "-")
     .slice(-80);
 
-async function uploadAssets(prepare: (a: any) => Promise<any>, files: File[]) {
-  if (!files.length) return [];
+async function uploadAssets(prepare: (a: any) => Promise<any>, originals: File[]) {
+  if (!originals.length) return [];
+  const { shrinkImage } = await import("@/lib/nexus/image-shrink");
+  const files = await Promise.all(originals.map((f) => shrinkImage(f)));
   const names = files.map((f) => safeName(f.name));
   const r = await prepare({ data: { names } });
   for (const [i, f] of files.entries()) {

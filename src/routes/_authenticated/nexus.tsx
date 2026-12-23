@@ -16,6 +16,19 @@ export const Route = createFileRoute("/_authenticated/nexus")({
   component: NexusPage,
 });
 
+
+// V42.1: se a checagem nova falhar por qualquer motivo, o ADMIN nunca fica trancado do lado de fora.
+async function accessOrAdmin(fn: () => Promise<any>, userId: string) {
+  const acc = await fn().catch((e: any) => {
+    console.error("[Nexus] myAccess falhou:", e?.message ?? e);
+    return null;
+  });
+  if (acc?.hasAccess) return acc;
+  const { data: isAdmin } = await supabase.rpc("has_role", { _user_id: userId, _role: "admin" } as any);
+  if (isAdmin) return { isAdmin: true, hasAccess: true, features: ["chat", "build", "api", "biblioteca", "mesh3d", "security_lab", "media", "film", "design", "agents"], member: null };
+  return acc;
+}
+
 function NexusPage() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   useEffect(() => {
@@ -23,7 +36,7 @@ function NexusPage() {
       const { data: u } = await supabase.auth.getUser();
       if (!u.user) return setAllowed(false);
       // V42: admin ou membro ativo (liberado pelo admin)
-      const acc = await myAccess().catch(() => null);
+      const acc = await accessOrAdmin(() => myAccess(), u.user.id);
       setAllowed(Boolean(acc?.hasAccess));
     })();
   }, []);

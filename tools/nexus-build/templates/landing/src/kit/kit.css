@@ -174,3 +174,9 @@
 .kit-skip { position: absolute; left: -9999px; top: 0; z-index: 80; background: var(--accent); color: var(--accent-text); padding: 0.6rem 1rem; border-radius: 0 0 10px 0; }
 .kit-skip:focus { left: 0; }
 .kit-custom { position: relative; }
+
+/* V45: só a foto ativa da história faz o zoom lento (as escondidas não animam) */
+.kit-story__frame .kit-media { transform: scale(1); transition: transform 6s ease-out; }
+.kit-story__frame.is-active .kit-media { transform: scale(1.08); }
+@media (prefers-reduced-motion: reduce) { .kit-story__frame .kit-media { transition: none; transform: none; } }
+.kit-brand__logo { height: 2.4rem; width: auto; max-width: 10rem; object-fit: contain; display: block; }

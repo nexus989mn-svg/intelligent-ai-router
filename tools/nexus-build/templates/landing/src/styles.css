@@ -11,7 +11,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+/* sem scroll-behavior: smooth global: ele briga com as cenas presas (pin) e faz a galeria pular para o fim */
 body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font-body); line-height: 1.6; }
 img { max-width: 100%; display: block; }
 a { color: inherit; }

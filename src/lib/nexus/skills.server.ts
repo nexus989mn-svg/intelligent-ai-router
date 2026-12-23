@@ -7,7 +7,43 @@ export function invalidateSkillsCache() {
   cache = null;
 }
 
+const memberCache = new Map<string, { at: number; rows: SkillRow[] }>();
+
+/** V44: skills do membro. Na primeira vez copia as suas skills ativas para ele (depois ele edita as dele). */
+export async function memberSkills(admin: any, userId: string): Promise<(SkillRow & { id?: string; origin?: string; updated_at?: string })[]> {
+  const cols = "id, slug, name, description, category, triggers, instructions, applies_to, enabled, origin, updated_at";
+  try {
+    const { data: m } = await admin.from("nexus_members").select("skills_seeded_at").eq("user_id", userId).maybeSingle();
+    if (m && !m.skills_seeded_at) {
+      const { data: mine } = await admin.from("nexus_skills").select("slug, name, description, category, triggers, instructions, applies_to").eq("enabled", true);
+      const rows = ((mine ?? []) as any[]).slice(0, 150).map((r) => ({ ...r, owner_id: userId, origin: "copia", enabled: true }));
+      if (rows.length) await admin.from("nexus_member_skills").upsert(rows, { onConflict: "owner_id,slug", ignoreDuplicates: true });
+      await admin.from("nexus_members").update({ skills_seeded_at: new Date().toISOString() }).eq("user_id", userId);
+      memberCache.delete(userId);
+    }
+    const { data, error } = await admin.from("nexus_member_skills").select(cols).eq("owner_id", userId).order("category").order("name");
+    if (error) return [];
+    return (data ?? []) as any[];
+  } catch {
+    return [];
+  }
+}
+
+export function invalidateMemberSkills(userId: string) {
+  memberCache.delete(userId);
+}
+
 export async function loadSkills(admin: any): Promise<SkillRow[]> {
+  // V44: no pedido de um membro, valem as skills DELE (nunca as suas)
+  const { currentGatewayAccess } = await import("./access.server");
+  const who = currentGatewayAccess();
+  if (who) {
+    const hit = memberCache.get(who.userId);
+    if (hit && Date.now() - hit.at < 60_000) return hit.rows;
+    const rows = (await memberSkills(admin, who.userId)) as SkillRow[];
+    memberCache.set(who.userId, { at: Date.now(), rows });
+    return rows;
+  }
   if (cache && Date.now() - cache.at < 60_000) return cache.rows;
   try {
     const { data, error } = await admin
@@ -33,6 +69,8 @@ export async function selectSkills(
 
 export async function markSkillsUsed(admin: any, slugs: string[]) {
   if (!slugs.length) return;
+  const { currentGatewayAccess } = await import("./access.server");
+  if (currentGatewayAccess()) return; // contagem é do seu painel
   try {
     for (const slug of slugs) {
       const { data } = await admin

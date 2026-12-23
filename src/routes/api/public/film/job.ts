@@ -157,6 +157,8 @@ export const Route = createFileRoute("/api/public/film/job")({
             strong: Boolean(r.job.meta?.strong),
             assets: ((r.job.meta?.assets ?? []) as { name: string; mode?: string }[]).filter((a) => a.mode !== "ref").map((a) => a.name),
             references: ((r.job.meta?.assets ?? []) as { name: string; mode?: string }[]).filter((a) => a.mode === "ref").map((a) => a.name),
+            // V45: qual foto é a logo (o motor põe no cabeçalho e as cenas podem usar)
+            logo: ((r.job.meta?.assets ?? []) as { name: string; mode?: string; logo?: boolean }[]).find((a) => a.logo && a.mode !== "ref")?.name ?? null,
             images: (r.job.meta?.plan?.images ?? []).slice(0, 6),
             visual: r.job.meta?.visual ?? null,
             lessons: await lessonsFor(r.db, r.job.meta?.type),

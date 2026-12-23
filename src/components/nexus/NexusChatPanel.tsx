@@ -106,7 +106,10 @@ const SUGGESTIONS: { tool: Tool; text: string; icon: typeof Sparkles }[] = [
 
 const TEXT_EXT = /\.(txt|md|csv|json|js|jsx|ts|tsx|py|html|css|sql|xml|yml|yaml|log)$/i;
 
-function readFile(file: File): Promise<Attachment> {
+async function readFile(original: File): Promise<Attachment> {
+  // V45: foto reduzida (até 1920px, WebP) antes de enviar: o site fica leve e as cenas não travam
+  const { shrinkImage } = await import("@/lib/nexus/image-shrink");
+  const file = await shrinkImage(original);
   return new Promise((resolve, reject) => {
     const r = new FileReader();
     if (file.type.startsWith("image/")) {
@@ -186,7 +189,7 @@ export function NexusChatPanel() {
   // V42: membro vê só as ferramentas e funções que o admin liberou
   const accessFn = useServerFn(myAccess);
   const access = useQuery({ queryKey: ["my-access"], queryFn: () => accessFn(), staleTime: 60_000 });
-  const TOOL_FEATURE: Partial<Record<Tool, string>> = { project: "build", image: "media", voice: "media", video: "media", agent: "agents" };
+  const TOOL_FEATURE: Partial<Record<Tool, string>> = { project: "build", image: "media_queue", voice: "voice_queue", video: "media_queue", agent: "agents" };
   const canTool = (t: Tool) => {
     const need = TOOL_FEATURE[t];
     if (!need) return true;

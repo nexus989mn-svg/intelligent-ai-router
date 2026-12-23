@@ -59,7 +59,7 @@ describe("V42: quem pode o quê", () => {
     const { gatewayAccessForOwner } = await import("./access.server");
     const r = await gatewayAccessForOwner({ from: (n: string) => table(n) }, "m3");
     expect(r.isAdmin).toBe(false);
-    expect(r.access).toEqual({ userId: "m3", house: [], keys: {} });
+    expect(r.access).toEqual({ userId: "m3", house: [], keys: {}, order: {} });
   });
 
   it("IAs da casa = só contas da extensão, com liberação e dentro do limite do dia", async () => {

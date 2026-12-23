@@ -33,13 +33,13 @@ export function AccountPanel() {
           </p>
         ) : null}
       </Panel>
-      <KeysSection />
+      <p className="text-[12px] text-muted-foreground">Suas chaves de IA ficam em Gateway IA → Credenciais, e a ordem delas em Fila.</p>
       {a?.features.includes("build") ? <GithubSection repo={a.member?.githubRepo ?? null} ok={Boolean(a.member?.githubOk)} /> : null}
     </div>
   );
 }
 
-function KeysSection() {
+export function KeysSection() {
   const qc = useQueryClient();
   const listFn = useServerFn(myKeys);
   const saveFn = useServerFn(mySaveKey);

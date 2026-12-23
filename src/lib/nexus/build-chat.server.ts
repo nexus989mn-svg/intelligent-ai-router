@@ -7,7 +7,7 @@
 import type { BuildPlan, BuildType } from "./build.server";
 import { TYPE_LABEL, TYPE_PARTS } from "./build.server";
 
-export type ChatAsset = { name: string; path: string; mode: "site" | "ref" };
+export type ChatAsset = { name: string; path: string; mode: "site" | "ref"; logo?: boolean };
 export type ProjectMeta = {
   tool: "project";
   phase: "plan" | "build" | "info" | "interview";
@@ -55,7 +55,8 @@ export async function saveChatImages(db: any, attachments: { kind: string; name:
   const out: ChatAsset[] = [];
   for (const [i, a] of images.entries()) {
     if (a.path && /^builds\/assets\/[0-9a-f-]{36}\/[\w.-]{1,80}$/i.test(a.path)) {
-      out.push({ name: a.path.split("/").at(-1)!, path: a.path, mode: a.mode === "ref" ? "ref" : "site" });
+      const nm = a.path.split("/").at(-1)!;
+      out.push({ name: nm, path: a.path, mode: a.mode === "ref" ? "ref" : "site", ...(/logo/i.test(`${a.name} ${nm}`) ? { logo: true } : {}) });
       continue;
     }
     const m = /^data:([^;]+);base64,(.+)$/s.exec(a.data);
@@ -72,7 +73,7 @@ export async function saveChatImages(db: any, attachments: { kind: string; name:
     const path = `${folder}/${name}`;
     const up = await db.storage.from("nexus-media").upload(path, b64ToBytes(m[2]!), { contentType: m[1], upsert: true });
     if (up.error) throw new Error(`não consegui guardar ${a.name}: ${up.error.message}`);
-    out.push({ name, path, mode: a.mode === "ref" ? "ref" : "site" });
+    out.push({ name, path, mode: a.mode === "ref" ? "ref" : "site", ...(/logo/i.test(a.name) ? { logo: true } : {}) });
   }
   return out;
 }
@@ -271,6 +272,46 @@ export async function interviewRound(db: any, type: BuildType, brief: string, tr
   return { done: /^\**PRONTO\**\.?$/i.test(text) || text.length < 40, markdown: text, model: `${r.provider_slug} · ${r.model}` };
 }
 
+/** V45: "essa é a logo" junto com UMA imagem marca a imagem como logo (o nome do arquivo do celular não diz). */
+export function markLogo(message: string, assets: ChatAsset[]): ChatAsset[] {
+  const says = /\b(logo|logotipo|logomarca|marca)\b/i.test(message);
+  if (!says || assets.some((a) => a.logo)) return assets;
+  const site = assets.filter((a) => a.mode !== "ref");
+  if (site.length !== 1) return assets;
+  return assets.map((a) => (a === site[0] ? { ...a, logo: true } : a));
+}
+
+/** V45: junta as fotos que já foram enviadas nesta conversa (planos e projetos anteriores), sem repetir. */
+export async function conversationAssets(db: any, conversationId: string): Promise<ChatAsset[]> {
+  const { data } = await db
+    .from("nexus_messages")
+    .select("meta")
+    .eq("conversation_id", conversationId)
+    .eq("role", "assistant")
+    .order("id", { ascending: false })
+    .limit(80);
+  const out: ChatAsset[] = [];
+  const seen = new Set<string>();
+  const jobIds: string[] = [];
+  for (const m of (data ?? []) as any[]) {
+    if (m.meta?.tool !== "project") continue;
+    for (const a of (m.meta.assets ?? []) as ChatAsset[]) if (a?.path && !seen.has(a.path)) (seen.add(a.path), out.push(a));
+    if (m.meta.jobId) jobIds.push(m.meta.jobId);
+  }
+  if (jobIds.length) {
+    const { data: jobs } = await db.from("mq_jobs").select("meta").in("id", jobIds.slice(0, 20));
+    for (const j of (jobs ?? []) as any[]) for (const a of (j.meta?.assets ?? []) as ChatAsset[]) if (a?.path && !seen.has(a.path)) (seen.add(a.path), out.push(a));
+  }
+  return out.slice(0, 12);
+}
+
+/** Junta listas de fotos sem repetir (a mais nova primeiro não importa: a ordem de envio é mantida). */
+export function mergeAssets(...lists: ChatAsset[][]): ChatAsset[] {
+  const seen = new Map<string, ChatAsset>();
+  for (const a of lists.flat()) if (a?.path) seen.set(a.path, { ...(seen.get(a.path) ?? {}), ...a, logo: Boolean(seen.get(a.path)?.logo || a.logo) || undefined });
+  return [...seen.values()].slice(0, 12);
+}
+
 /** Um turno do modo projeto no chat. Devolve o texto e o meta da resposta da Nexus. */
 export async function projectChatTurn(
   db: any,
@@ -284,7 +325,7 @@ export async function projectChatTurn(
     .order("id", { ascending: false })
     .limit(20);
   const prev = ((last ?? []) as any[]).find((m) => m.meta?.tool === "project" && ["plan", "build", "interview"].includes(m.meta.phase))?.meta as ProjectMeta | undefined;
-  const newAssets = await saveChatImages(db, p.attachments);
+  const newAssets = markLogo(p.message, await saveChatImages(db, p.attachments));
 
   // depois de um projeto entregue (ou em construção): ajuste em cima dele
   if (prev?.phase === "build" && prev.jobId) {
@@ -311,7 +352,7 @@ export async function projectChatTurn(
           plan: job.meta?.plan,
           adjustOf: job.id,
           changes: p.message,
-          assets: [...((job.meta?.assets ?? []) as ChatAsset[]), ...newAssets],
+          assets: mergeAssets(((job.meta?.assets ?? []) as ChatAsset[]).length ? (job.meta.assets as ChatAsset[]) : await conversationAssets(db, p.conversationId), newAssets),
           visual: job.meta?.visual ?? "",
         }),
         p.userId,
@@ -319,6 +360,35 @@ export async function projectChatTurn(
       return {
         content: `Ajustando em cima da versão entregue: "${p.message.slice(0, 140)}". Acompanhe abaixo.`,
         meta: { tool: "project", phase: "build", jobId: r.id, type: job.meta?.type, plan: job.meta?.plan, ok: true },
+      };
+    }
+  }
+
+  // V45: o último projeto FALHOU → a mensagem é um ajuste do MESMO projeto (mesmo plano, mesmas fotos,
+  // mais os pedidos anotados durante a construção). Antes virava um projeto novo, sem as fotos.
+  if (prev?.phase === "build" && prev.jobId) {
+    const { data: failed } = await db.from("mq_jobs").select("id, status, meta").eq("id", prev.jobId).maybeSingle();
+    if (failed && ["failed", "cancelled"].includes(failed.status) && failed.meta?.brief) {
+      if (isQuestion(p.message)) return { content: "", meta: { tool: "project", phase: "info" }, passthrough: true };
+      const queued = ((failed.meta.queued ?? []) as any[]).map((q) => String(q.text ?? "")).filter(Boolean);
+      const changes = [...queued, p.message].join("\n- ").slice(0, 4000);
+      const assets = mergeAssets((failed.meta.assets ?? []) as ChatAsset[], await conversationAssets(db, p.conversationId), ...((failed.meta.queued ?? []) as any[]).map((q) => (q.assets ?? []) as ChatAsset[]), newAssets);
+      const F = await import("./build.functions");
+      const r = await F.buildStartCore(
+        F.buildStartInput.parse({
+          type: failed.meta.type,
+          brief: `${failed.meta.brief}\n\nPedidos do dono depois da tentativa que falhou:\n- ${changes}`.slice(0, 6000),
+          plan: failed.meta.plan,
+          assets,
+          visual: failed.meta.visual ?? "",
+          ...(failed.meta.adjust_of ? { adjustOf: failed.meta.adjust_of, changes } : {}),
+        }),
+        p.userId,
+      );
+      const photos = assets.filter((a) => a.mode !== "ref").length;
+      return {
+        content: `A versão anterior não terminou, então refaço o MESMO projeto com o seu pedido${photos ? ` e as ${photos} foto(s) que você mandou` : ""}: "${p.message.slice(0, 140)}". Acompanhe abaixo.`,
+        meta: { tool: "project", phase: "build", jobId: r.id, type: failed.meta.type, plan: failed.meta.plan, ok: true },
       };
     }
   }

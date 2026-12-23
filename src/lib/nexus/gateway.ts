@@ -1,5 +1,6 @@
 // Gateway core: circular queue rotation across providers.
 // Server-only.
+import { currentGatewayAccess, runWithGatewayAccess } from "./access.server";
 import type { RouteTarget, SpecialtyId } from "./ai/specialties";
 import { callProvider, type ChatRequest, type ProviderRow } from "./adapters";
 import type { Database } from "@/integrations/supabase/types";
@@ -107,6 +108,9 @@ async function gatewayScope(opts: GatewayOptions) {
   const { currentGatewayAccess } = await import("./access.server");
   return currentGatewayAccess();
 }
+/** V44: os provedores que valem para um escopo (o /models do membro lista só os dele). */
+export const providersForScope = (admin: any, scope: import("./access.server").GatewayAccess | null) => loadProviders(admin, scope);
+
 async function loadProviders(admin: any, scope: import("./access.server").GatewayAccess | null) {
   let q = admin.from("providers").select("*").order("queue_position", { ascending: true });
   if (!scope) q = q.eq("enabled", true);
@@ -118,8 +122,26 @@ async function loadProviders(admin: any, scope: import("./access.server").Gatewa
     .filter((p) => (scope.keys[p.slug] && p.secret_name !== "KEYLESS") || (p.enabled && p.secret_name === "KEYLESS") || (p.enabled && p.slug.startsWith("ext-") && scope.house.includes(p.slug)))
     // falha num gratuito sem chave chamado por membro também não mexe no status/fila do seu painel
     .map((p) => ({ ...p, __own: Boolean(scope.keys[p.slug]) || p.secret_name === "KEYLESS" }));
-  return { data: rows, error: null };
+  return { data: applyMemberQueue(rows, scope), error: null };
 }
+/** V44: a fila do membro manda (ordem, desligados fora, modelo preferido). Sem fila montada: chaves dele
+ * primeiro, depois a extensão, depois os gratuitos sem chave. */
+export function applyMemberQueue(rows: ScopedProvider[], scope: import("./access.server").GatewayAccess): ScopedProvider[] {
+  const order = scope.order ?? {};
+  const base = (p: ScopedProvider) => (scope.keys[p.slug] && p.secret_name !== "KEYLESS" ? 10 : p.slug.startsWith("ext-") ? 30 : 60);
+  return rows
+    .filter((p) => order[p.slug]?.enabled !== false)
+    .map((p, i) => ({ p: order[p.slug]?.model ? { ...p, default_model: order[p.slug]!.model! } : p, k: (order[p.slug]?.position ?? 1000 + base(p)) * 1000 + i }))
+    .sort((a, b) => a.k - b.k)
+    .map((x) => x.p);
+}
+
+/** V44: todo registro de chamada de membro leva o dono (o painel dele lê só os dele). */
+function logOwner(): { user_id?: string } {
+  const s = currentGatewayAccess();
+  return s ? { user_id: s.userId } : {};
+}
+
 const NO_MEMBER_AI =
   "Sua conta ainda não tem IA ligada: cadastre uma chave em Minha conta (tem passo a passo) ou peça ao administrador para liberar as IAs da extensão.";
 
@@ -128,6 +150,9 @@ export async function runGateway(
   req: ChatRequest,
   opts: GatewayOptions = {},
 ): Promise<GatewayResult> {
+  // escopo passado à mão (máquina do GitHub) vira o escopo do pedido inteiro (registros com dono)
+  if (opts.access !== undefined && currentGatewayAccess() !== opts.access)
+    return runWithGatewayAccess(opts.access, () => runGateway(admin, req, opts));
   const scope = await gatewayScope(opts);
   const { data: allProviders, error } = await loadProviders(admin, scope);
 
@@ -155,7 +180,8 @@ export async function runGateway(
 
   // Aditivo: re-rank usando histórico do Learning Engine (não altera DB, não bloqueia).
   let ordered = modelMatched;
-  try {
+  // membro: a ordem é a fila DELE (o histórico de aprendizado é do seu painel)
+  if (!scope) try {
     const { data: hist } = await admin
       .from("nexus_learning")
       .select("tool, success, duration_ms, quality")
@@ -256,6 +282,7 @@ export async function runGateway(
           .eq("id", p.id);
       if (scope && !p.__own) await (await import("./access.server")).countHouseUse(scope.userId);
       await admin.from("request_logs").insert({
+        ...logOwner(),
         provider_id: p.id,
         provider_slug: p.slug,
         model: res.model,
@@ -266,7 +293,7 @@ export async function runGateway(
         est_tokens: res.estTokens,
       });
       try {
-        await admin.from("nexus_learning").insert({
+        if (!currentGatewayAccess()) await admin.from("nexus_learning").insert({
           tool: p.slug,
           mission_type: "gateway",
           success: true,
@@ -297,6 +324,7 @@ export async function runGateway(
       (res.errorCode === "tools_unsupported" || res.errorCode === "bad_request")
     ) {
       await admin.from("request_logs").insert({
+        ...logOwner(),
         provider_id: p.id,
         provider_slug: p.slug,
         model: upstreamReq.model ?? p.default_model,
@@ -314,6 +342,7 @@ export async function runGateway(
     // chave do membro falhou: só pula para a próxima (o provedor do admin não é rebaixado)
     if (p.__own) {
       await admin.from("request_logs").insert({
+        ...logOwner(),
         provider_id: p.id,
         provider_slug: p.slug,
         model: upstreamReq.model ?? p.default_model,
@@ -362,6 +391,7 @@ export async function runGateway(
       .eq("id", p.id);
 
     await admin.from("request_logs").insert({
+        ...logOwner(),
       provider_id: p.id,
       provider_slug: p.slug,
       model: upstreamReq.model ?? p.default_model,
@@ -373,7 +403,7 @@ export async function runGateway(
       success: false,
     });
     try {
-      await admin.from("nexus_learning").insert({
+      if (!currentGatewayAccess()) await admin.from("nexus_learning").insert({
         tool: p.slug,
         mission_type: "gateway",
         success: false,
@@ -436,6 +466,7 @@ async function recordFailure(
     .update({ queue_position: (maxRow?.queue_position ?? p.queue_position) + 1 })
     .eq("id", p.id);
   await admin.from("request_logs").insert({
+        ...logOwner(),
     provider_id: p.id,
     provider_slug: p.slug,
     model: model ?? p.default_model,
@@ -470,6 +501,7 @@ async function recordSuccess(
     })
     .eq("id", p.id);
   await admin.from("request_logs").insert({
+        ...logOwner(),
     provider_id: p.id,
     provider_slug: p.slug,
     model,
@@ -506,6 +538,8 @@ export async function runGatewayStream(
   req: ChatRequest,
   opts: GatewayOptions = {},
 ): Promise<GatewayStreamResult> {
+  if (opts.access !== undefined && currentGatewayAccess() !== opts.access)
+    return runWithGatewayAccess(opts.access, () => runGatewayStream(admin, req, opts));
   const { openProviderStream, supportsNativeStream } = await import("./adapters");
   const scope = await gatewayScope(opts);
   const { data: all, error } = await loadProviders(admin, scope);
