@@ -907,7 +907,7 @@ function ServersTab({ isAdmin }: { isAdmin: boolean }) {
           <h3 className="font-semibold">Criar no Render pela Nexus</h3>
           {!d.render ? <p className="text-sm text-amber-300">Falta a chave: no Render → Account Settings → API Keys, crie uma e cole nos segredos da Nexus (Lovable → Cloud → Secrets) com o nome RENDER_API_KEY.</p> : null}
           <div className="flex flex-wrap gap-2">
-            <button className={btnG} disabled={!d.render} onClick={() => setAsk("teste")}>Servidor de teste (grátis)</button>
+            <button className={btnG} disabled={!d.render} onClick={() => setAsk("teste")}>Servidor de teste (grátis, usa o serviço do OmniRoute)</button>
             <button className={btnP} disabled={!d.render} onClick={() => setAsk("clientes")}>Servidor de clientes (pago, 24h)</button>
           </div>
           {ask ? (
@@ -915,7 +915,7 @@ function ServersTab({ isAdmin }: { isAdmin: boolean }) {
               {ask === "clientes" ? (
                 <p>Vai criar um serviço no plano <b>Starter</b> do Render, cobrado no cartão da sua conta Render (hoje cerca de US$ 7 por mês; confira em render.com/pricing). Ele não dorme e aguenta uns 15 números.</p>
               ) : (
-                <p>Vai criar um serviço no plano <b>gratuito</b> do Render. Ele dorme depois de 15 minutos sem acesso e acorda devagar: bom para teste e demonstração, não para cliente. Para manter acordado, cadastre {"<endereço>"}/health no cron-job.org a cada 10 minutos.</p>
+                <p>Vai transformar o serviço do OmniRoute que já está no seu Render no servidor do WhatsApp (se não achar, cria um novo), no plano <b>gratuito</b>. Ele dorme depois de 15 minutos sem acesso e acorda devagar: bom para teste e demonstração, não para cliente. Para manter acordado, cadastre {"<endereço>"}/health no cron-job.org a cada 10 minutos.</p>
               )}
               <div className="flex gap-2">
                 <button className={btnP} disabled={provM.isPending} onClick={() => provM.mutate(ask)}>{provM.isPending ? <Loader2 className="size-4 animate-spin" /> : null} Confirmar e criar</button>

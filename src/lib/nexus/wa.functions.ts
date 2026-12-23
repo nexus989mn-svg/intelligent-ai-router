@@ -16,6 +16,13 @@ async function who(context: any) {
   return { userId: acc.userId as string, isAdmin: acc.isAdmin };
 }
 const Id = z.string().uuid();
+/** Chave do Render nos segredos: RENDER_API_KEY ou qualquer segredo com chave do Render (começa com rnd_). */
+function renderKey(): string {
+  if (process.env.RENDER_API_KEY) return process.env.RENDER_API_KEY;
+  for (const [k, v] of Object.entries(process.env)) if (/render/i.test(k) && typeof v === "string" && /^rnd_[A-Za-z0-9]{10,}$/.test(v.trim())) return v.trim();
+  for (const v of Object.values(process.env)) if (typeof v === "string" && /^rnd_[A-Za-z0-9]{20,}$/.test(v.trim())) return v.trim();
+  return "";
+}
 const randHex = (n: number) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, "0")).join("");
 async function origin() {
   const { getRequest } = await import("@tanstack/react-start/server");
@@ -31,11 +38,11 @@ export const waServers = createServerFn({ method: "GET" })
     const me = await who(context);
     const d = await db();
     const { data, error } = await d.from("nexus_wa_servers").select("id, name, url, tier, last_seen, last_status, created_at").eq("owner_id", me.userId).order("created_at");
-    if (error) return { rows: [], error: /nexus_wa/.test(error.message) ? "Rode o SQL da V46 no banco." : error.message, render: Boolean(process.env.RENDER_API_KEY) };
+    if (error) return { rows: [], error: /nexus_wa/.test(error.message) ? "Rode o SQL da V46 no banco." : error.message, render: Boolean(renderKey()) };
     const { data: nums } = await d.from("nexus_wa_numbers").select("server_id").eq("owner_id", me.userId).eq("provider", "web");
     // saúde: o servidor avisa a cada 5 min; mais de 12 min sem notícia = caiu
     const rows = (data ?? []).map((s: any) => ({ ...s, numbers: (nums ?? []).filter((n: any) => n.server_id === s.id).length, online: Boolean(s.last_seen && Date.now() - new Date(s.last_seen).getTime() < 12 * 60_000) }));
-    return { rows, error: null, render: Boolean(process.env.RENDER_API_KEY) };
+    return { rows, error: null, render: Boolean(renderKey()) };
   });
 
 /** Servidor já existente (você subiu à mão): gera o segredo e mostra as variáveis para colar nele. */
@@ -64,7 +71,7 @@ export const waServerProvision = createServerFn({ method: "POST" })
   .handler(async ({ context, data }) => {
     const me = await who(context);
     if (!me.isAdmin) throw new Error("Só o administrador cria servidores.");
-    const key = process.env.RENDER_API_KEY;
+    const key = renderKey();
     if (!key) throw new Error("Cole a chave de API do Render nos segredos da Nexus com o nome RENDER_API_KEY (Render → Account Settings → API Keys).");
     const plan = data.plan ?? (data.tier === "clientes" ? "starter" : "free");
     const repo = process.env.NEXUS_REPO_URL || "https://github.com/nexus989mn-svg/intelligent-ai-router";
@@ -84,7 +91,33 @@ export const waServerProvision = createServerFn({ method: "POST" })
     const name = `nexus-whatsapp-${data.tier}-${id.slice(0, 6)}`;
     const { error } = await d.from("nexus_wa_servers").insert({ id, owner_id: me.userId, name, url: `https://${name}.onrender.com`, tier: data.tier, secret_cipher: await seal(secret, bindOf(me.userId, "wa", `server:${id}`)) });
     if (error) throw new Error(error.message);
+    const envVars = [
+      { key: "NEXUS_URL", value: await origin() },
+      { key: "WA_SERVER_ID", value: id },
+      { key: "WA_SECRET", value: secret },
+      { key: "WA_MAX_NUMBERS", value: plan === "free" ? "3" : plan === "starter" ? "15" : "40" },
+    ];
     try {
+      // V48: reaproveita o serviço do OmniRoute que já existe no Render (vira o servidor do WhatsApp)
+      const list: any[] = await api("/services?limit=50").catch(() => []);
+      const old = (list ?? []).map((x: any) => x.service ?? x).find((x: any) => x?.name === "nexus-omniroute" || x?.rootDir === "tools/omniroute-render");
+      if (old?.id) {
+        await api(`/services/${old.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({
+            name: "nexus-whatsapp",
+            rootDir: "tools/whatsapp-server",
+            autoDeploy: "yes",
+            serviceDetails: { ...(plan !== "free" ? { plan } : {}), healthCheckPath: "/health", envSpecificDetails: { dockerfilePath: "./Dockerfile", dockerContext: "." } },
+          }),
+        });
+        await api(`/services/${old.id}/env-vars`, { method: "PUT", body: JSON.stringify(envVars) });
+        if (old.suspended === "suspended") await api(`/services/${old.id}/resume`, { method: "POST" }).catch(() => undefined);
+        await api(`/services/${old.id}/deploys`, { method: "POST", body: JSON.stringify({ clearCache: "clear" }) });
+        const url = old.serviceDetails?.url ?? `https://${old.slug ?? "nexus-omniroute"}.onrender.com`;
+        await d.from("nexus_wa_servers").update({ url, name: "nexus-whatsapp" }).eq("id", id);
+        return { id, name: "nexus-whatsapp (era o OmniRoute)", plan, url, dashboard: old.dashboardUrl ?? null };
+      }
       const made = await api("/services", {
         method: "POST",
         body: JSON.stringify({
@@ -96,12 +129,7 @@ export const waServerProvision = createServerFn({ method: "POST" })
           rootDir: "tools/whatsapp-server",
           autoDeploy: "yes",
           serviceDetails: { runtime: "docker", plan, region: "oregon", healthCheckPath: "/health", envSpecificDetails: { dockerfilePath: "./Dockerfile", dockerContext: "." } },
-          envVars: [
-            { key: "NEXUS_URL", value: await origin() },
-            { key: "WA_SERVER_ID", value: id },
-            { key: "WA_SECRET", value: secret },
-            { key: "WA_MAX_NUMBERS", value: plan === "free" ? "3" : plan === "starter" ? "15" : "40" },
-          ],
+          envVars,
         }),
       });
       const url = made?.service?.serviceDetails?.url ?? made?.serviceDetails?.url;
