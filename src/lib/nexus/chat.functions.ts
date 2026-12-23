@@ -277,11 +277,25 @@ export const chatSend = createServerFn({ method: "POST" })
       });
 
     const { detectAgentRequest } = await import("./agents/agents");
+    // V59.1: conversa que já tem projeto construído → o que o dono escreve é sobre o projeto
+    // (a Atendente decide se responde, pergunta ou corrige). Agente novo só com pedido explícito.
+    let hasProject = false;
+    if (!data.agentSlug && data.tool === "chat" && conversationId) {
+      const { data: built } = await db
+        .from("nexus_messages")
+        .select("id")
+        .eq("conversation_id", conversationId)
+        .eq("role", "assistant")
+        .contains("meta", { tool: "project", phase: "build" })
+        .limit(1);
+      hasProject = Boolean(built?.length);
+    }
+    const explicitAgent = /\b(cri[ae]r?|mont[ae]r?|fa[zç]a?)\s+(um|uma|o|a|meu|novo)?\s*agente\b/i.test(String(data.message));
     const agentRequest =
       !data.agentSlug &&
       (data.tool === "agent"
         ? data.message
-        : data.tool === "chat"
+        : data.tool === "chat" && (!hasProject || explicitAgent)
           ? detectAgentRequest(data.message)
           : null);
     const { detectProjectIntent, isQuestion } = await import("./build-chat.server");
@@ -306,7 +320,7 @@ export const chatSend = createServerFn({ method: "POST" })
       ? "agent"
       : data.tool !== "chat"
         ? data.tool
-        : projectSticky || detectProjectIntent(data.message)
+        : projectSticky || (hasProject && !detectToolIntent(data.message)) || detectProjectIntent(data.message)
           ? "project"
           : (detectToolIntent(data.message) ?? "chat");
     const started = Date.now();

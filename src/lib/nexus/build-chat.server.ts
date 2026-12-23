@@ -25,6 +25,8 @@ export type ProjectMeta = {
   type?: BuildType;
   /** V58.3: comentário do dono sobre o projeto que ainda espera um "sim" para virar correção */
   pendingChange?: string;
+  /** V59.1: a Nexus perguntou um detalhe do pedido; a próxima resposta curta completa o pedido */
+  askedDetail?: boolean;
   /** V51: projeto ao qual este trabalho pertence (o cartão do chat é um só por projeto) */
   rootId?: string;
   brief?: string;
@@ -211,6 +213,8 @@ export function isChangeRequest(text: string) {
   const t = text.trim().toLowerCase().replace(/^(ei|oi|ô|ow|nexus|então|entao|agora|e|mas|só|so|tá|ta|beleza|ok|vai|bora|por favor|pfv|pf)[,!\s]+/g, "");
   if (new RegExp(`^${ACTION}\\b`).test(t)) return true;
   if (new RegExp(`\\b(pode|poderia|consegue|quero que (você|vc|voce)?|preciso que (você|vc|voce)?|tem que|tenque|tem q|precisa)\\s+(você\\s+|vc\\s+)?${ACTION}\\b`).test(t)) return true;
+  // "te pedi pra trocar…" (cobrança de um pedido que não foi feito) também é pedido
+  if (new RegExp(`\\b(te |eu )?(pedi|falei|mandei)\\s+(pra|para|que|vc|você|voce)\\s+(você\\s+|vc\\s+)?${ACTION}\\b`).test(t)) return true;
   return new RegExp(`([.,!;]|\\b(mas|por[ée]m|só|so|e|então|entao|aí|ai|agora))\\s*${ACTION}\\b`).test(t);
 }
 export function isYes(text: string) {
@@ -219,7 +223,7 @@ export function isYes(text: string) {
 /** V58.3: agente "Atendente" — lê a mensagem do dono e diz o que ele quer (barato: uma palavra de resposta).
  *  pedido = quer que mude agora · pergunta = quer resposta (mesmo que seja sobre mudar) ·
  *  comentario = apontou problema sem pedir · conversa = elogio/papo. Sem IA disponível, cai nas regras. */
-export type Intent = "pedido" | "pergunta" | "comentario" | "conversa";
+export type Intent = "pedido" | "pergunta" | "comentario" | "conversa" | "falta";
 export function intentByRules(text: string): Intent {
   if (isQuestion(text)) return "pergunta";
   if (isChangeRequest(text)) return "pedido";
@@ -241,6 +245,7 @@ export async function readIntent(db: any, text: string, project: string): Promis
             "comentario = aponta um problema ou falta, sem mandar mudar (ex.: \"ficou ótimo, só faltou as imagens\").",
             "conversa = elogio, agradecimento ou papo.",
             "Responda SÓ uma palavra: pedido, pergunta, comentario ou conversa.",
+            "EXCEÇÃO: se for pedido mas faltar um detalhe sem o qual não dá para fazer (ex.: \"troca a cor\" sem dizer qual cor nem do quê), responda: falta: <a pergunta curta que você faria>.",
           ].join("\n"),
         },
         { role: "user", content: `Projeto: ${project}\nMensagem do dono: ${text.slice(0, 1200)}` },
@@ -248,7 +253,10 @@ export async function readIntent(db: any, text: string, project: string): Promis
       temperature: 0,
       max_tokens: 8,
     });
-    const w = String(r.ok ? r.text : "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const raw = String(r.ok ? r.text : "");
+    const ask = /^\s*falta\s*:\s*(.{4,200})/i.exec(raw)?.[1]?.trim();
+    if (ask) return { intent: "falta", ask } as any;
+    const w = raw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const hit = (["pedido", "pergunta", "comentario", "conversa"] as Intent[]).find((k) => w.includes(k));
     // regra clara de pedido (verbo de ação sem "?") vence dúvida da IA para não travar correção pedida
     if (hit) return rule === "pedido" && hit === "comentario" ? "pedido" : hit;
@@ -256,7 +264,7 @@ export async function readIntent(db: any, text: string, project: string): Promis
   return rule;
 }
 function isComplaint(text: string) {
-  return /\b(falt(ou|a|ando)|sem (as? |os? )?\w+|n[ãa]o (tem|apareceu|aparece|carregou|carrega|funciona|abriu|abre)|quebr\w*|erro|bug|feio|ruim|cortad\w*|torto|errad\w*|sumiu)\b/i.test(text);
+  return /\b(falt(ou|a|ando)|sem (as? |os? )?\w+|n[ãa]o (tem|apareceu|aparece|carregou|carrega|funciona|abriu|abre)|quebr\w*|erro|bug|feio|ruim|cortad\w*|torto|errad\w*|sumiu|alterou|mudou|mexeu|inventou|estragou|apagou|bagun[çc]ou|n[ãa]o pedi)\b/i.test(text);
 }
 
 /** V35: quando uma versão termina, os pedidos anotados durante a construção viram um ajuste automático. */
@@ -408,10 +416,20 @@ export async function projectChatTurn(
     const latest = ((last ?? []) as any[])[0]?.meta as ProjectMeta | undefined;
     if (latest?.pendingChange && isYes(p.message) && !isQuestion(p.message)) {
       p = { ...p, message: `${latest.pendingChange}${p.message.trim().length > 12 ? `\n${p.message}` : ""}` };
+    } else if (latest?.pendingChange && latest.askedDetail && !isQuestion(p.message) && p.message.trim().length <= 80) {
+      // V59.1: resposta curta à pergunta da Nexus ("Violeta") completa o pedido anterior
+      p = { ...p, message: `${latest.pendingChange}\nDetalhe: ${p.message.trim()}` };
     } else if (!newAssets.length) {
       const { data: pj } = await db.from("mq_jobs").select("status, meta").eq("id", prev.jobId).maybeSingle();
       const name = pj?.meta?.plan?.name ?? prev.plan?.name ?? "projeto";
-      const intent = await readIntent(db, p.message, name);
+      const read: any = await readIntent(db, p.message, name);
+      const intent: Intent = typeof read === "string" ? read : read.intent;
+      if (intent === "falta") {
+        return {
+          content: `${read.ask} Assim que você responder, eu mudo só isso no projeto, sem mexer no resto.`,
+          meta: { tool: "project", phase: "info", pendingChange: p.message.slice(0, 2000), askedDetail: true },
+        };
+      }
       if (intent !== "pedido") {
         const events = ((pj?.meta?.events ?? []) as any[]).slice(-10).map((e) => `- ${e.agent ? `${e.agent}: ` : ""}${String(e.text ?? "").slice(0, 200)}`).join("\n");
         const status = { succeeded: "entregue", failed: "falhou", running: "em construção", queued: "na fila" }[String(pj?.status)] ?? String(pj?.status ?? "");
@@ -419,7 +437,8 @@ export async function projectChatTurn(
           `Contexto: o dono está falando do projeto "${name}" (${status}) que a Nexus criou nesta conversa.`,
           pj?.meta?.brief ? `Pedido original: ${String(pj.meta.brief).slice(0, 800)}` : "",
           events ? `Últimas etapas da construção:\n${events}` : "",
-          "Responda exatamente o que ele perguntou ou disse, em português, curto e direto. NÃO diga que já está corrigindo nem que vai mudar algo sozinha.",
+          "Responda exatamente o que ele perguntou ou disse, em português, curto e direto.",
+          "REGRAS DURAS: você NÃO altera o site por esta conversa, NÃO escreve nem cola código do site, NÃO diz que já mudou, reverteu ou vai mudar algo sozinha. Quem altera é a Nexus, no cartão do projeto, quando ele pedir.",
           intent === "pergunta" || intent === "comentario"
             ? "Se a mensagem envolver uma mudança no projeto, termine perguntando se ele quer que você faça agora (ele responde \"sim\")."
             : "",
@@ -474,7 +493,8 @@ export async function projectChatTurn(
     if (failed && ["failed", "cancelled"].includes(failed.status) && failed.meta?.brief) {
       if (isQuestion(p.message)) return { content: "", meta: { tool: "project", phase: "info" }, passthrough: true };
       const queued = ((failed.meta.queued ?? []) as any[]).map((q) => String(q.text ?? "")).filter(Boolean);
-      const changes = [...queued, p.message].join("\n- ").slice(0, 4000);
+      // V59.1: o pedido da tentativa que falhou continua valendo (antes se perdia e só o último entrava)
+      const changes = [String(failed.meta.changes ?? ""), ...queued, p.message].filter(Boolean).join("\n- ").slice(0, 4000);
       const assets = promoteRefs(mergeAssets((failed.meta.assets ?? []) as ChatAsset[], await conversationAssets(db, p.conversationId), ...((failed.meta.queued ?? []) as any[]).map((q) => (q.assets ?? []) as ChatAsset[]), newAssets), `${changes}\n${failed.meta.brief ?? ""}`);
       const F = await import("./build.functions");
       const r = await F.buildStartCore(

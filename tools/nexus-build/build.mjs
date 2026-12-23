@@ -2279,48 +2279,13 @@ const clientWhats = (job) => {
 };
 
 /** Redator do remix: lê os textos e as imagens do site original e devolve o conteúdo do cliente novo. */
-async function remixContent(job, plan) {
-  setAgent("Redator");
-  await stage("trocando o conteúdo do remix");
-  const texts = collectTexts(WORK);
-  const images = collectImages(WORK).slice(0, 80);
-  const photos = fs.existsSync(path.join(WORK, ".cliente")) ? fs.readdirSync(path.join(WORK, ".cliente")) : [];
-  const brand = job.brandName || job.plan?.name || "";
-  const ctx = [
-    `CLIENTE NOVO:\n${job.brief}`,
-    `Plano aprovado:\n${String(plan).slice(0, 3000)}`,
-    brand ? `Nome da marca: ${brand}` : "",
-    job.changes ? `O cliente pediu agora:\n${job.changes}` : "",
-    job.remixOld ? `Conteúdo que o site do cliente já tinha (aproveite os textos dele):\n${JSON.stringify(job.remixOld).slice(0, 6000)}` : "",
-    `Fotos do cliente: ${photos.length ? photos.join(", ") : "nenhuma"}`,
-    `IMAGENS do site original:\n${images.join("\n") || "(nenhuma)"}`,
-    `TEXTOS do site original (número: texto):\n${texts.map((t, i) => `${i}: ${t}`).join("\n")}`,
-  ].filter(Boolean).join("\n\n");
-  const lessons = [...CLIENT_LESSONS, ...(job.lessons ?? [])].slice(0, 12).map((l) => `- ${l}`).join("\n");
-  let out = null;
-  for (let i = 0; i < 2 && !out?.textos; i++) out = parseJson(await askText(job, `${REMIX_SYSTEM}\n\nLições:\n${lessons}`, ctx, "claude"));
-  const textos = out?.textos && typeof out.textos === "object" ? out.textos : {};
-  const pairs = Object.entries(textos)
-    .map(([k, v]) => [texts[Number(k)], typeof v === "string" ? v : ""])
-    .filter(([a]) => typeof a === "string");
-  // nome e contatos do site original saem sempre (não depende da IA)
-  if (brand) pairs.push(...refVariants(job).map((t) => [t, /^[A-Z0-9\s]+$/.test(t) && t.length > 3 ? brand.toUpperCase() : brand]));
-  const wa = clientWhats(job);
-  for (const n of job.remixed.contacts.wa ?? []) pairs.push([n, wa || ""]);
-  for (const n of job.remixed.contacts.tel ?? []) if (n.length >= 8) pairs.push([n, wa ? wa.slice(2) : ""]);
-  for (const m of job.remixed.contacts.mail ?? []) pairs.push([m, ""]);
-  for (const ig of job.remixed.contacts.insta ?? []) pairs.push([`instagram.com/${ig}`, "instagram.com/"]);
-  const nText = replaceEverywhere(WORK, pairs);
-  const nColor = replaceColors(WORK, out?.cores);
-  // imagens: a foto do cliente vai por cima da imagem que faz o mesmo papel (no mesmo formato, mesmo nome)
-  let nImg = 0;
-  const sharp = (await import("sharp")).default;
+/** Fotógrafo: constrói (IA de imagem) ou busca (licença livre) cada imagem pedida, no tamanho da original. */
+async function buildImages(job, toMake) {
   // V58.5 — Fotógrafo: sem foto do cliente para aquele papel, a imagem é CONSTRUÍDA (IA de imagem da Nexus)
   // e, se não der, buscada na internet só com licença livre (Openverse: CC0, domínio público ou CC BY com crédito)
+  const sharp = (await import("sharp")).default;
   const credits = [];
   let nMade = 0;
-  const imgPlan = Object.entries(out?.imagens ?? {});
-  const toMake = imgPlan.filter(([, v]) => v && typeof v === "object" && (v.gerar || v.busca)).slice(0, 12);
   if (toMake.length) setAgent("Fotógrafo");
   for (const [img, v] of toMake) {
     const target = path.join(WORK, String(img).replace(/^\/+/, ""));
@@ -2366,7 +2331,53 @@ async function remixContent(job, plan) {
       /* formato que não converteu: fica a original */
     }
   }
-  if (credits.length) fs.writeFileSync(path.join(WORK, fs.existsSync(path.join(WORK, "public")) ? "public" : "", "creditos-imagens.txt"), `Imagens de terceiros usadas neste site (licença livre):\n${credits.join("\n")}\n`);
+  if (credits.length) {
+    const f = path.join(WORK, fs.existsSync(path.join(WORK, "public")) ? "public" : "", "creditos-imagens.txt");
+    const old = fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n").slice(1).filter(Boolean) : [];
+    fs.writeFileSync(f, `Imagens de terceiros usadas neste site (licença livre):\n${[...old, ...credits].join("\n")}\n`);
+  }
+  return nMade;
+}
+
+async function remixContent(job, plan) {
+  setAgent("Redator");
+  await stage("trocando o conteúdo do remix");
+  const texts = collectTexts(WORK);
+  const images = collectImages(WORK).slice(0, 80);
+  const photos = fs.existsSync(path.join(WORK, ".cliente")) ? fs.readdirSync(path.join(WORK, ".cliente")) : [];
+  const brand = job.brandName || job.plan?.name || "";
+  const ctx = [
+    `CLIENTE NOVO:\n${job.brief}`,
+    `Plano aprovado:\n${String(plan).slice(0, 3000)}`,
+    brand ? `Nome da marca: ${brand}` : "",
+    job.changes ? `O cliente pediu agora:\n${job.changes}` : "",
+    job.remixOld ? `Conteúdo que o site do cliente já tinha (aproveite os textos dele):\n${JSON.stringify(job.remixOld).slice(0, 6000)}` : "",
+    `Fotos do cliente: ${photos.length ? photos.join(", ") : "nenhuma"}`,
+    `IMAGENS do site original:\n${images.join("\n") || "(nenhuma)"}`,
+    `TEXTOS do site original (número: texto):\n${texts.map((t, i) => `${i}: ${t}`).join("\n")}`,
+  ].filter(Boolean).join("\n\n");
+  const lessons = [...CLIENT_LESSONS, ...(job.lessons ?? [])].slice(0, 12).map((l) => `- ${l}`).join("\n");
+  let out = null;
+  for (let i = 0; i < 2 && !out?.textos; i++) out = parseJson(await askText(job, `${REMIX_SYSTEM}\n\nLições:\n${lessons}`, ctx, "claude"));
+  const textos = out?.textos && typeof out.textos === "object" ? out.textos : {};
+  const pairs = Object.entries(textos)
+    .map(([k, v]) => [texts[Number(k)], typeof v === "string" ? v : ""])
+    .filter(([a]) => typeof a === "string");
+  // nome e contatos do site original saem sempre (não depende da IA)
+  if (brand) pairs.push(...refVariants(job).map((t) => [t, /^[A-Z0-9\s]+$/.test(t) && t.length > 3 ? brand.toUpperCase() : brand]));
+  const wa = clientWhats(job);
+  for (const n of job.remixed.contacts.wa ?? []) pairs.push([n, wa || ""]);
+  for (const n of job.remixed.contacts.tel ?? []) if (n.length >= 8) pairs.push([n, wa ? wa.slice(2) : ""]);
+  for (const m of job.remixed.contacts.mail ?? []) pairs.push([m, ""]);
+  for (const ig of job.remixed.contacts.insta ?? []) pairs.push([`instagram.com/${ig}`, "instagram.com/"]);
+  const nText = replaceEverywhere(WORK, pairs);
+  const nColor = replaceColors(WORK, out?.cores);
+  // imagens: a foto do cliente vai por cima da imagem que faz o mesmo papel (no mesmo formato, mesmo nome)
+  let nImg = 0;
+  const sharp = (await import("sharp")).default;
+  const imgPlan = Object.entries(out?.imagens ?? {});
+  const toMake = imgPlan.filter(([, v]) => v && typeof v === "object" && (v.gerar || v.busca)).slice(0, 12);
+  const nMade = await buildImages(job, toMake);
   if (toMake.length) setAgent("Redator");
   for (const [img, pick] of imgPlan.filter(([, v]) => typeof v === "string")) {
     const target = path.join(WORK, String(img).replace(/^\/+/, ""));
@@ -2389,6 +2400,62 @@ async function remixContent(job, plan) {
     code: JSON.stringify({ textos: pairs.slice(0, 60), cores: out?.cores ?? {}, imagens: out?.imagens ?? {} }, null, 2).slice(0, 2500),
   });
   if (!pairs.length || !Object.keys(textos).length) event("info", "A IA não devolveu os textos novos: o remix ficou só com nome e contatos trocados. Peça de novo quando houver IA com cota.");
+}
+
+/** V59.1 — Ajuste cirúrgico: num site pronto, a IA aponta SÓ as trocas do pedido (arquivo, trecho exato, novo
+ *  trecho). Nada de refazer cópia, cores, fontes ou objeto. Imagem nova só nos arquivos que o pedido envolve. */
+async function surgicalAdjust(job) {
+  setAgent("Ajuste cirúrgico");
+  await stage("achando no código só o que você pediu");
+  event("step", `Ajuste só do que foi pedido, em cima da versão anterior: "${String(job.changes ?? "").slice(0, 160)}"`);
+  const files = listFiles(WORK).filter((f) => /\.(html?|css|m?js|json|svg)$/i.test(f) && !/three\.module|\.min\.|node_modules|dist|package(-lock)?\.json|static-build/.test(f));
+  const words = String(job.changes ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+  const score = (t) => words.reduce((n, w) => n + (t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(w) ? 1 : 0), 0);
+  const withText = files.map((f) => ({ f, t: fs.readFileSync(path.join(WORK, f), "utf8") })).sort((a, b) => score(b.t) - score(a.t) || a.t.length - b.t.length);
+  let budget = 60_000;
+  const shown = [];
+  for (const x of withText) {
+    if (budget <= 0) break;
+    const part = x.t.slice(0, Math.min(x.t.length, budget));
+    shown.push(`=== ${x.f} (${x.t.length} caracteres)${part.length < x.t.length ? " — cortado" : ""} ===\n${part}`);
+    budget -= part.length;
+  }
+  const imgs = listFiles(WORK).filter((f) => /\.(png|jpe?g|webp|avif)$/i.test(f) && !/node_modules|dist/.test(f));
+  const SYS = [
+    "Você faz um AJUSTE CIRÚRGICO num site pronto: mude SÓ o que o dono pediu e mais NADA (nada de trocar cores, fontes, textos, layout ou animações que ele não citou).",
+    "Para cada mudança devolva o arquivo, o trecho EXATO que existe hoje (copiado do código, curto, único) e o trecho novo.",
+    "Se o pedido envolver imagens (foto vazia, trocar foto), liste os arquivos de imagem e descreva a foto nova do negócio do cliente.",
+    "Se não der para fazer algo do pedido, diga em 'fora'.",
+    'Responda SÓ JSON: {"edits":[{"file":"caminho","find":"trecho exato atual","replace":"trecho novo"}],"imagens":{"caminho/da/imagem.webp":{"gerar":"prompt em inglês de foto realista","busca":"2 a 4 palavras em inglês"}},"fora":""}',
+  ].join("\n");
+  const ctx = `PEDIDO DO DONO:\n${job.changes}\n\nNEGÓCIO:\n${String(job.brief ?? "").slice(0, 1200)}\n\nIMAGENS DO SITE:\n${imgs.slice(0, 80).join("\n")}\n\nCÓDIGO:\n${shown.join("\n\n")}`;
+  let out = null;
+  for (let i = 0; i < 2 && !out; i++) out = parseJson(await askText(job, SYS, ctx, "claude"));
+  if (!out) {
+    event("fix", "Ajuste cirúrgico: a IA não devolveu as trocas; nada foi mudado (o site ficou como estava)");
+    return 0;
+  }
+  let n = 0;
+  const missed = [];
+  for (const e of out.edits ?? []) {
+    const f = String(e.file ?? "").replace(/^\.?\//, "");
+    const p = path.join(WORK, f);
+    if (!f || !fs.existsSync(p) || typeof e.find !== "string" || typeof e.replace !== "string" || !e.find) { missed.push(f || "?"); continue; }
+    const t = fs.readFileSync(p, "utf8");
+    const at = t.indexOf(e.find);
+    if (at < 0 || t.indexOf(e.find, at + 1) >= 0) { missed.push(f); continue; }
+    fs.writeFileSync(p, t.slice(0, at) + e.replace + t.slice(at + e.find.length));
+    n++;
+  }
+  const toMake = Object.entries(out.imagens ?? {}).filter(([img, v]) => v && typeof v === "object" && fs.existsSync(path.join(WORK, String(img).replace(/^\/+/, "")))).slice(0, 12);
+  const made = toMake.length ? await buildImages(job, toMake) : 0;
+  setAgent("Ajuste cirúrgico");
+  event("file", `Ajuste cirúrgico: ${n} troca(s) no código${made ? ` e ${made} imagem(ns) nova(s)` : ""}${missed.length ? `; ${missed.length} trecho(s) não encontrado(s)` : ""} — o resto do site ficou igual`, {
+    path: "ajuste.json",
+    code: JSON.stringify({ edits: (out.edits ?? []).slice(0, 20), imagens: out.imagens ?? {}, fora: out.fora ?? "" }, null, 2).slice(0, 2500),
+  });
+  if (out.fora) event("info", `Não deu para fazer: ${String(out.fora).slice(0, 300)}`);
+  return n + made;
 }
 
 /** V58.4 — Diretor de arte do remix: paleta e fontes do CLIENTE no lugar da identidade da referência. */
@@ -2477,15 +2544,16 @@ async function remixGate(job, res) {
   setAgent("Conferente");
   if (!res.ok) return res;
   await stage("conferindo o remix");
-  const tokens = [...refVariants(job), ...(job.remixed.contacts.wa ?? []), ...(job.remixed.contacts.mail ?? [])];
-  let left = leftovers(WORK, tokens, undefined, true);
+  // ajuste cirúrgico: a troca de nomes já foi feita na primeira versão; aqui só a página abrir certo importa
+  const tokens = job.remixed.surgical ? [] : [...refVariants(job), ...(job.remixed.contacts.wa ?? []), ...(job.remixed.contacts.mail ?? [])];
+  let left = tokens.length ? leftovers(WORK, tokens, undefined, true) : [];
   const brand = job.brandName || job.plan?.name;
   if (left.length && brand) {
     replaceEverywhere(WORK, refVariants(job).map((t) => [t, brand]));
     left = leftovers(WORK, tokens, undefined, true);
   }
   if (left.length) event("fix", `Ainda sobrou do site original: ${left.slice(0, 6).join("; ")}`, { code: left.join("\n"), path: "sobras" });
-  else event("test", "Nada do site original sobrou (nome, domínio e contatos trocados)");
+  else if (tokens.length) event("test", "Nada do site original sobrou (nome, domínio e contatos trocados)");
   // V58.4: a identidade da referência não pode continuar (cores vivas de marca que sobraram)
   const before = (job.remixed.palette ?? []).filter((c) => isVivid(c.color)).slice(0, 6).map((c) => c.color);
   const now = new Set(collectPalette(WORK).map((c) => c.color));
@@ -2514,14 +2582,18 @@ async function main() {
     await unzipTo(await api("GET", null, "&asset=base"), WORK);
   } else fs.cpSync(path.join(HERE, "templates", job.type), WORK, { recursive: true });
   // V58: "no estilo do X" → parte do código inteiro de X (o conteúdo é trocado depois)
-  if (job.remix) await remixLoad(job);
+  // V59.1: ajuste num site que já foi copiado → parte da VERSÃO ANTERIOR e muda só o que foi pedido
+  // (antes: cada ajuste baixava a referência de novo e refazia textos, cores, fontes e o objeto 3D)
+  const staticBase = job.base && fs.existsSync(path.join(WORK, "static-build.mjs"));
+  if (staticBase) job.remixed = { kind: "static", name: "versão anterior", url: "", contacts: [], palette: [], surgical: true };
+  else if (job.remix) await remixLoad(job);
   for (const name of job.remixed ? [] : (job.assets ?? [])) {
     const bytes = await api("GET", null, `&asset=file&name=${encodeURIComponent(name)}`);
     const dest = path.join(WORK, "public", "assets", name);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, bytes);
   }
-  if (job.remixed) await remixClientFiles(job);
+  if (job.remixed && !job.remixed.surgical) await remixClientFiles(job);
   else if (job.type !== "livre") await prepareClientMedia(job);
   if (job.type !== "livre" && !job.remixed) ensureBrandIcons(job);
   event("step", job.base ? "Abrindo o projeto anterior para ajustar" : `Começando: ${job.plan?.name ?? "projeto"}`);
@@ -2539,7 +2611,8 @@ async function main() {
   const engine = job.type !== "sistema" && usesEngine(WORK);
   const quick = Boolean(engine && job.base && job.changes && job.mode !== "learn" && (await quickAdjust(job)));
   const remix = Boolean(job.remixed);
-  if (remix) {
+  if (remix && job.remixed.surgical) await surgicalAdjust(job);
+  else if (remix) {
     await remixContent(job, plan);
     // V58.4: a cara do cliente (cores, fontes) e o objeto dele no lugar do da referência
     await remixIdentity(job, plan);

@@ -19,3 +19,12 @@ describe("atendente (regras de reserva)", () => {
     expect(intentByRules("Gostei muito, parabéns")).toBe("conversa");
   });
 });
+
+describe("V59.1: conversa sobre o site", () => {
+  it("pedidos de mudança e respostas", () => {
+    expect(intentByRules("Troca as cores")).toBe("pedido");
+    expect(intentByRules("Te pedi pra trocar as cores da caneta do site para de inventar coisa sem eu pedir")).toBe("pedido");
+    expect(intentByRules("Eu também pedi pra não alterar nada além do que pedi e você alterou as cores")).not.toBe("conversa");
+    expect(isYes("arruma")).toBe(true);
+  });
+});
