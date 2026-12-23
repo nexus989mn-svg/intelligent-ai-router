@@ -278,7 +278,12 @@ export function leftovers(dir, tokens, files = walk(dir), exact = false) {
   for (const f of files.filter((x) => TEXT_EXT.test(x) && !/package(-lock)?\.json$/.test(x))) {
     const t = fs.readFileSync(path.join(dir, f), "utf8");
     const low = t.toLowerCase();
-    for (const k of list) if (exact ? t.includes(k) : low.includes(k.toLowerCase())) hits.push(`${k} em ${f}`);
+    for (const k of list) {
+      if (!(exact ? t.includes(k) : low.includes(k.toLowerCase()))) continue;
+      // conferência exata = mesma regra da troca (palavra inteira); pedaço de nome no código não aparece na tela
+      if (exact && !new RegExp(`(?<![\\p{L}\\p{N}_$])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_$])`, "u").test(t)) continue;
+      hits.push(`${k} em ${f}`);
+    }
   }
   return [...new Set(hits)].slice(0, 30);
 }

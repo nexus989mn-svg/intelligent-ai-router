@@ -634,7 +634,11 @@ window.addEventListener("load",function(){setTimeout(function(){var root=documen
 export function previewHtml(dir) {
   const file = path.join(dir, "index.html");
   let html = fs.readFileSync(file, "utf8");
-  if (!/<html[\s>]/i.test(html) || !/<head[\s>]/i.test(html)) throw new Error("index.html inválido");
+  // V58.1: HTML minificado pode omitir <html>/<head> (é válido em HTML5); a prévia completa em vez de recusar
+  if (!/<!doctype\s+html|<html[\s>]|<head[\s>]/i.test(html)) throw new Error("index.html inválido");
+  if (!/<head[\s>]/i.test(html)) {
+    html = /<html\b[^>]*>/i.test(html) ? html.replace(/<html\b[^>]*>/i, (m) => `${m}<head></head>`) : html.replace(/^(\s*<!doctype[^>]*>)?/i, (m) => `${m}<html><head></head>`);
+  }
   if (html.includes("nexus-preview-error")) return { html, bytes: Buffer.byteLength(html) };
   const local = (href) => {
     const rel = decodeURIComponent(href.replace(/^https?:\/\/[^/]+/, "")).split(/[?#]/)[0];
@@ -799,7 +803,7 @@ export async function visualIssues(job) {
       page.on("response", (r) => { if (r.status() >= 400 && !optional(r.url())) failedResources.add(`${r.status()} ${r.url()}`); });
       await page.goto(url, { waitUntil: "networkidle" }).catch(() => {});
       await page.waitForTimeout(1200);
-      const broken = await page.evaluate(() => [...document.images].filter((img) => img.complete && img.naturalWidth === 0).map((img) => img.currentSrc || img.src)).catch(() => []);
+      const broken = await page.evaluate(() => [...document.images].filter((img) => img.complete && img.naturalWidth === 0 && (img.getAttribute("src") || "").trim() && (img.currentSrc || img.src)).map((img) => img.currentSrc || img.src)).catch(() => []);
       for (const src of broken) failedResources.add(`Imagem não carregou: ${src}`);
       return { ctx, page, errors, failedResources };
     };

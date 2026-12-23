@@ -24,3 +24,8 @@ V58.1 (correção do teste da papelaria):
 - Site de referência feito em HTML puro (como o risko, com import map e "marker.js") não passa mais pelo Vite.
   Ele é copiado como está e só os caminhos dos arquivos ganham o endereço da prévia. Era isso que dava
   "Rollup failed to resolve import marker.js".
+
+V58.2 (segundo teste da papelaria):
+- HTML minificado sem <head> (como o do risko) não é mais recusado como "index.html inválido".
+- Imagem sem endereço (carregada depois pelo código) não conta mais como "recurso quebrado".
+- A conferência de sobras usa a mesma regra da troca (palavra inteira).
