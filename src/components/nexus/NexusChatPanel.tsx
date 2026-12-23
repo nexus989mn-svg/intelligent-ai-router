@@ -1200,7 +1200,12 @@ function MessageView({
           <ProjectPlanActions messageId={m.id} approved={Boolean(meta.approved)} onMessage={onProjectMessage} />
         ) : null}
         {meta.tool === "project" && meta.phase === "build" && meta.jobId ? (
-          <ProjectLive jobId={meta.jobId} conversationId={conversationId} onMessage={(msg) => onProjectMessage?.(msg)} />
+          <ProjectLive
+            jobId={meta.jobId}
+            conversationId={conversationId}
+            order={typeof m.id === "number" ? m.id : Number.MAX_SAFE_INTEGER}
+            onMessage={(msg) => onProjectMessage?.(msg)}
+          />
         ) : null}
         {meta.sources?.length ? (
           <div className="mt-2 flex flex-wrap gap-1.5">

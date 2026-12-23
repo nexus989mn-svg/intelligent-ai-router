@@ -110,6 +110,20 @@ export const Route = createFileRoute("/api/public/film/job")({
           for (const st of all) for (const h of st.fingerprint) if (fp.size < 20_000) fp.add(h);
           return json({
             preview_base: `/api/public/preview/${r.job.id}/${previewKey}/`,
+            // V51: composições já usadas em outros sites (o novo site tem que ser diferente, não a mesma "cara")
+            recent_layouts: r.job.meta?.base_job_id
+              ? []
+              : await (async () => {
+                  const { data } = await r.db
+                    .from("mq_jobs")
+                    .select("prompt, meta")
+                    .eq("kind", "build")
+                    .neq("id", r.job.id)
+                    .not("meta->layout", "is", null)
+                    .order("created_at", { ascending: false })
+                    .limit(6);
+                  return ((data ?? []) as any[]).map((j) => ({ name: j.prompt, ...(j.meta?.layout ?? {}) }));
+                })().catch(() => []),
             skills: await buildSkills(r.db, "build", type),
             // V38: skills por etapa (correção de erro e revisão), usadas pelo runner só nessas horas
             skills_fix: await buildSkills(r.db, "fix", type),
@@ -223,7 +237,18 @@ export const Route = createFileRoute("/api/public/film/job")({
             const puter = own.isAdmin ? await puterTargets(r.db, role).catch(() => []) : [];
             targets = [...puter, ...STRONG_FALLBACK];
           }
-          const res = await runGateway(
+          // V51: sem o Claude do Puter, a parte criativa (direção de arte, cenas, plano) tenta primeiro o Gemini 2.5 Pro;
+          // se a cota grátis dele acabou, segue a fila de sempre (Flash e os outros) sem perder a etapa
+          let res: any = null;
+          if (r.job.kind === "build" && role === "design" && !targets.some((t) => /puter/.test(t.provider_slug))) {
+            const pro = await runGateway(
+              r.db,
+              { messages: b.messages, max_tokens: 16000, temperature: 0.4 },
+              { specialty: "code" as any, targets: [{ provider_slug: "gemini", model_id: "gemini-2.5-pro" }], strictTargets: true, access: own.access },
+            ).catch(() => null);
+            if (pro?.ok && String(pro.text ?? "").trim()) res = pro;
+          }
+          res ??= await runGateway(
             r.db,
             { messages: b.messages, max_tokens: 16000, temperature: r.job.kind === "build" ? 0.3 : 0.4 },
             {
@@ -267,6 +292,17 @@ export const Route = createFileRoute("/api/public/film/job")({
           return json({ ok: true, preview_ok: previewOk, files: previewOk ? fileCount : 0 });
         }
         // linha do tempo da criação (o chat mostra ao vivo)
+        if (r.job.kind === "build" && b.op === "layout") {
+          const L = (b as any).layout ?? {};
+          const layout = {
+            types: (Array.isArray(L.types) ? L.types : []).slice(0, 14).map((x: any) => String(x).slice(0, 40)),
+            fonts: (Array.isArray(L.fonts) ? L.fonts : []).slice(0, 3).map((x: any) => String(x).slice(0, 40)),
+            palette: String(L.palette ?? "").slice(0, 80),
+          };
+          const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).maybeSingle();
+          await r.db.from("mq_jobs").update({ meta: { ...(fresh?.meta ?? r.job.meta), layout } }).eq("id", r.job.id);
+          return json({ ok: true });
+        }
         if (r.job.kind === "build" && b.op === "event") {
           const e = b as any;
           const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();

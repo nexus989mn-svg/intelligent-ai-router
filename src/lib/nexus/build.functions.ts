@@ -153,6 +153,8 @@ export const buildStartInput = z
         /** direção visual tirada das fotos de referência (estudo de estilo) */
         visual: z.string().max(3000).default(""),
         adjustOf: z.string().uuid().nullable().default(null),
+        // V51: refazer um projeto que falhou continua o MESMO projeto (mesmo cartão e mesma prévia)
+        retryOf: z.string().uuid().nullable().default(null),
         changes: z.string().max(4000).default(""),
       });
 
@@ -207,6 +209,10 @@ async function buildStartInner(data: z.infer<typeof buildStartInput>, userId: st
   let rootId: string | null = null;
   let modelId: string | null = null;
   let assets = data.assets;
+  if (data.retryOf && !data.adjustOf) {
+    const { data: failed } = await admin.from("mq_jobs").select("id, kind, meta, created_by").eq("id", data.retryOf).maybeSingle();
+    if (failed?.kind === "build" && (isAdminJob || failed.created_by === userId)) rootId = (failed.meta?.root_id as string | undefined) ?? failed.id;
+  }
   if (data.adjustOf) {
     const { data: prev } = await admin.from("mq_jobs").select("id, kind, meta, created_by").eq("id", data.adjustOf).single();
     if (prev?.kind !== "build" || !prev.meta?.zip_path) throw new Error("Projeto anterior não encontrado.");

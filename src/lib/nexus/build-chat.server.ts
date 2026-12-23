@@ -23,6 +23,8 @@ export type ProjectMeta = {
   phase: "plan" | "build" | "info" | "interview";
   ok?: boolean;
   type?: BuildType;
+  /** V51: projeto ao qual este trabalho pertence (o cartão do chat é um só por projeto) */
+  rootId?: string;
   brief?: string;
   plan?: BuildPlan;
   assets?: ChatAsset[];
@@ -222,7 +224,7 @@ export async function startQueuedAdjust(db: any, jobId: string) {
         queued[queued.length - 1]!.userId ?? null,
       );
       content = `Versão pronta. Já comecei o ajuste que você pediu durante a construção:\n${changes}`;
-      meta = { tool: "project", phase: "build", jobId: r.id, type: job.meta?.type, plan: job.meta?.plan, ok: true };
+      meta = { tool: "project", phase: "build", jobId: r.id, rootId: (job.meta?.root_id as string | undefined) ?? job.id, type: job.meta?.type, plan: job.meta?.plan, ok: true };
     } catch (e: any) {
       content = `Não consegui começar o ajuste anotado: ${String(e?.message ?? e).slice(0, 200)}`;
       meta = { tool: "project", phase: "info", ok: false };
@@ -369,7 +371,7 @@ export async function projectChatTurn(
       );
       return {
         content: `Ajustando em cima da versão entregue: "${p.message.slice(0, 140)}". Acompanhe abaixo.`,
-        meta: { tool: "project", phase: "build", jobId: r.id, type: job.meta?.type, plan: job.meta?.plan, ok: true },
+        meta: { tool: "project", phase: "build", jobId: r.id, rootId: (job.meta?.root_id as string | undefined) ?? job.id, type: job.meta?.type, plan: job.meta?.plan, ok: true },
       };
     }
   }
@@ -391,14 +393,14 @@ export async function projectChatTurn(
           plan: failed.meta.plan,
           assets,
           visual: failed.meta.visual ?? "",
-          ...(failed.meta.adjust_of ? { adjustOf: failed.meta.adjust_of, changes } : {}),
+          ...(failed.meta.adjust_of ? { adjustOf: failed.meta.adjust_of, changes } : { retryOf: failed.id }),
         }),
         p.userId,
       );
       const photos = assets.filter((a) => a.mode !== "ref").length;
       return {
         content: `A versão anterior não terminou, então refaço o MESMO projeto com o seu pedido${photos ? ` e as ${photos} foto(s) que você mandou` : ""}: "${p.message.slice(0, 140)}". Acompanhe abaixo.`,
-        meta: { tool: "project", phase: "build", jobId: r.id, type: failed.meta.type, plan: failed.meta.plan, ok: true },
+        meta: { tool: "project", phase: "build", jobId: r.id, rootId: (failed.meta.root_id as string | undefined) ?? failed.id, type: failed.meta.type, plan: failed.meta.plan, ok: true },
       };
     }
   }

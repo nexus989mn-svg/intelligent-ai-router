@@ -75,7 +75,31 @@ const ICON: Record<string, typeof Hammer> = {
   info: CircleAlert,
 };
 
-export function ProjectLive({ jobId, conversationId, onMessage }: { jobId: string; conversationId?: string | null; onMessage?: (msg: any) => void }) {
+// V51: UM cartão por projeto. Ajustes e refações atualizam o cartão onde o projeto começou;
+// as mensagens seguintes só avisam e levam até ele (nada de uma prévia embaixo da outra).
+const cardOwners = new Map<string, { order: number; el?: HTMLElement | null }>();
+const ownerListeners = new Set<() => void>();
+function claimCard(root: string, order: number) {
+  const cur = cardOwners.get(root);
+  if (!cur || order < cur.order) {
+    cardOwners.set(root, { order });
+    ownerListeners.forEach((f) => f());
+  }
+}
+function useOwnerTick() {
+  const [, set] = useState(0);
+  useEffect(() => {
+    const f = () => set((n) => n + 1);
+    ownerListeners.add(f);
+    return () => {
+      ownerListeners.delete(f);
+    };
+  }, []);
+}
+
+export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { jobId: string; conversationId?: string | null; onMessage?: (msg: any) => void; order?: number }) {
+  useOwnerTick();
+  const cardRef = useRef<HTMLDivElement>(null);
   const fn = useServerFn(projectStatus);
   const retryFn = useServerFn(projectRetry);
   const retry = useMutation({
@@ -122,11 +146,34 @@ export function ProjectLive({ jobId, conversationId, onMessage }: { jobId: strin
     },
     onError: (e: any) => toast.error(e?.message ?? "Falhou"),
   });
+  const root = (d as any)?.rootId as string | undefined;
+  const ownerKey = root ? `${conversationId ?? ""}:${root}` : "";
+  useEffect(() => {
+    if (ownerKey) claimCard(ownerKey, order);
+  }, [ownerKey, order]);
+  useEffect(() => {
+    const o = ownerKey ? cardOwners.get(ownerKey) : undefined;
+    if (o && o.order === order) o.el = cardRef.current;
+  });
   if (!d) return <Loader2 className="mt-2 size-4 animate-spin text-muted-foreground" />;
+  const owner = ownerKey ? cardOwners.get(ownerKey) : undefined;
+  if (owner && owner.order < order) {
+    const busy = ["queued", "running"].includes(d.status);
+    return (
+      <button
+        type="button"
+        onClick={() => owner.el?.scrollIntoView({ behavior: "smooth", block: "start" })}
+        className="mt-2 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
+      >
+        {busy ? <Loader2 className="size-3 animate-spin" /> : null}
+        {busy ? "Corrigindo no mesmo projeto — ver no cartão do projeto ↑" : "Atualizado no cartão do projeto ↑"}
+      </button>
+    );
+  }
   const events = showAll ? d.events : d.events.slice(-12);
   const secs = Math.round(((d.finishedAt ? new Date(d.finishedAt).getTime() : Date.now()) - new Date(d.startedAt).getTime()) / 1000);
   return (
-    <div className="mt-3 overflow-hidden rounded-2xl border border-white/10 bg-black/25">
+    <div ref={cardRef} className="mt-3 overflow-hidden rounded-2xl border border-white/10 bg-black/25">
       <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.07] px-3 py-2 text-xs">
         {running ? <Loader2 className="size-3.5 animate-spin text-primary" /> : d.status === "failed" ? <CircleAlert className="size-3.5 text-destructive" /> : <Check className="size-3.5 text-[oklch(0.8_0.16_150)]" />}
         <b className="truncate">{d.name}</b>
@@ -203,8 +250,6 @@ export function ProjectLive({ jobId, conversationId, onMessage }: { jobId: strin
               key={d.previewVersion}
               src={`${d.preview}?v=${d.previewVersion}`}
               title={`Prévia de ${d.name}`}
-              loading="eager"
-              referrerPolicy="no-referrer"
               sandbox="allow-scripts allow-forms allow-popups allow-modals"
               className="block border-0"
               style={device === "desktop" ? { width: "100%", height: 520 } : { width: 390, maxWidth: "100%", height: 700 }}

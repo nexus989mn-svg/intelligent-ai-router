@@ -51,3 +51,18 @@ describe("V49: fila sem travar", () => {
     expect(demoteRecentFailures(list, now).map((p) => p.slug)).toEqual(["gemini", "kilo", "mistral"]);
   });
 });
+
+import { studiesFor } from "./build.server";
+describe("V51: estudo só quando tem a ver", () => {
+  it("pizzaria não aprende com estudo de barbearia; citar o nome traz o estudo", async () => {
+    const rows = [
+      { id: "1", kind: "build_ref", prompt: "Diferenciadus-site-painel", meta: { study: "Barbearia de quebrada: agendamento de corte, barba, navalha, cadeira de barbeiro." } },
+      { id: "2", kind: "build", prompt: "forno-italiano", meta: { type: "landing", approved: true, plan: { name: "forno-italiano" }, study: "Pizzaria napolitana com forno a lenha, massa de fermentação longa, cardápio de pizzas." } },
+    ];
+    const db = { from: () => ({ select: () => ({ in: () => ({ order: () => ({ limit: async () => ({ data: rows }) }) }) }) }) };
+    const r = await studiesFor(db as any, "landing", "Cria um site cinematográfico para uma pizzaria napolitana com forno a lenha e massa de fermentação de 48 horas", null).catch((e) => ({ error: String(e) }));
+    expect((r as any).top?.map((s: any) => s.name) ?? r).toEqual(["forno-italiano"]);
+    const r2: any = await studiesFor(db as any, "landing", "Site no estilo do Diferenciadus-site-painel para pizzaria", null);
+    expect(r2.top.map((s: any) => s.name)).toContain("Diferenciadus-site-painel");
+  });
+});

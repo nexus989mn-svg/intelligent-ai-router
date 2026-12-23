@@ -61,13 +61,20 @@ export const projectStatus = createServerFn({ method: "GET" })
     // V42: só o dono do projeto (ou o admin) acompanha
     const { requireFeature } = await import("./access.server");
     const acc = await requireFeature(context as any, "build");
-    const { data: j } = await (await db())
+    const cols = "id, prompt, status, error, output_url, meta, created_at, finished_at, created_by";
+    const { data: first } = await (await db()).from("mq_jobs").select(cols).eq("id", data.id).eq("kind", "build").maybeSingle();
+    if (!first || (!acc.isAdmin && first.created_by !== acc.userId)) return null;
+    // V51: o cartão do projeto é UM só — mostra sempre a versão mais nova (ajustes e refações aparecem nele)
+    const rootId = (first.meta?.root_id as string | undefined) ?? first.id;
+    const { data: newest } = await (await db())
       .from("mq_jobs")
-      .select("id, prompt, status, error, output_url, meta, created_at, finished_at, created_by")
-      .eq("id", data.id)
+      .select(cols)
       .eq("kind", "build")
+      .or(`id.eq.${rootId},meta->>root_id.eq.${rootId}`)
+      .order("created_at", { ascending: false })
+      .limit(1)
       .maybeSingle();
-    if (!j || (!acc.isAdmin && j.created_by !== acc.userId)) return null;
+    const j = newest && (acc.isAdmin || newest.created_by === acc.userId) ? newest : first;
     const m = j.meta ?? {};
     // V35: pedido anotado durante a construção já virou o próximo ajuste → a tela mostra a mensagem nova
     let nextMessage: any = null;
@@ -79,6 +86,11 @@ export const projectStatus = createServerFn({ method: "GET" })
       queuedCount: Array.isArray(m.queued) ? m.queued.length : 0,
       nextMessage,
       id: j.id as string,
+      rootId,
+      versions: await (async () => {
+        const { count } = await (await db()).from("mq_jobs").select("id", { count: "exact", head: true }).eq("kind", "build").or(`id.eq.${rootId},meta->>root_id.eq.${rootId}`);
+        return count ?? 1;
+      })(),
       name: j.prompt as string,
       status: j.status as string,
       error: (j.error as string | null) ?? null,

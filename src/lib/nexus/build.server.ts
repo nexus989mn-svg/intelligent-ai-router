@@ -259,9 +259,23 @@ export async function studiesFor(db: any, type: BuildType, brief: string, emb: n
     .sort((a, b) => b.score - a.score);
   const fp = new Set<string>();
   for (const s of all) for (const h of s.fingerprint) if (fp.size < 20_000) fp.add(h);
-  // V35: estudos que você mandou (referências) entram SEMPRE (até 2); os aprovados mais parecidos completam até 4
-  const refs = ranked.filter((x) => x.s.source === "referencia").slice(0, 2);
-  const approved = ranked.filter((x) => x.s.source === "aprovado").slice(0, 4 - refs.length);
+  // V51: estudo só entra se tiver a ver com ESTE pedido (antes o da barbearia entrava em pizzaria e confeitaria,
+  // e todos os sites saíam com a mesma cara). Citou o nome do estudo no pedido → entra sempre.
+  const low = brief.toLowerCase();
+  const named = (x: { s: any }) => String(x.s.name ?? "").length >= 4 && low.includes(String(x.s.name).toLowerCase().replace(/\.(site|com|app)$/, ""));
+  // assunto em comum (sem as palavras que todo pedido tem: site, cinematográfico, landing…)
+  const GENERIC = /^(site|sites|cinematografico|cinematográfico|landing|page|pagina|página|moderno|premium|animacao|animação|animações|scroll|whatsapp|cria|criar|faz|fazer|para|com|uma|um|que|alto|padrao|padrão|nivel|nível|design|visual|responsivo)$/;
+  const topic = (t: string) => new Set([...words(t)].filter((w) => w.length >= 4 && !GENERIC.test(w)));
+  const mine = topic(brief);
+  const shared = (x: { s: any }) => {
+    const theirs = topic(`${x.s.name} ${String(x.s.study ?? "").slice(0, 1500)}`);
+    let n = 0;
+    for (const w of mine) if (theirs.has(w)) n++;
+    return n;
+  };
+  const near = (x: { s: any; score: number }) => named(x) || shared(x) >= 2;
+  const refs = ranked.filter((x) => x.s.source === "referencia" && near(x)).slice(0, 2);
+  const approved = ranked.filter((x) => x.s.source === "aprovado" && near(x)).slice(0, 4 - refs.length);
   return { top: [...refs, ...approved].map((x) => x.s), fingerprint: [...fp], total: all.length };
 }
 

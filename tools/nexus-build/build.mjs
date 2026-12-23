@@ -1024,7 +1024,17 @@ function engineContext(job, plan) {
     .map((st) => `## ${st.name}\n${String(st.study).slice(0, 1600)}`)
     .join("\n\n");
   const notes = photoNotesText(job);
-  return { brief: notes ? `${job.brief}\n\n${notes}\nUse em cada seção a foto cujo conteúdo combina com o texto dela.` : job.brief, plan, direction: job.direction, studies, library: job.library, media: engineMedia(), facts, components: landingComponents(job), mustUse: job.mustUse, logo: job.logo ?? null };
+  const recent = (job.recent_layouts ?? []).filter((l) => Array.isArray(l?.types) && l.types.length);
+  const variety = recent.length
+    ? [
+        "",
+        "SITES QUE A NEXUS JÁ FEZ (este tem que ter OUTRA CARA — não repita a mesma sequência de seções, o mesmo tipo de topo, as mesmas fontes nem a mesma paleta):",
+        ...recent.slice(0, 6).map((l) => `- ${l.name}: ${l.types.join(" → ")} | fontes ${(l.fonts ?? []).join(" + ")} | ${l.palette ?? ""}`),
+        "Escolha outra abertura (se os outros abriram com hero-layers, use hero-split ou uma cena sob medida), outra ordem e outros tipos de seção do catálogo, e um par de fontes diferente que combine com ESTE negócio.",
+      ].join("\n")
+    : "";
+  const ctxBrief = (b) => (variety ? `${b}${variety}` : b);
+  return { brief: ctxBrief(notes ? `${job.brief}\n\n${notes}\nUse em cada seção a foto cujo conteúdo combina com o texto dela.` : job.brief), plan, direction: job.direction, studies, library: job.library, media: engineMedia(), facts, components: landingComponents(job), mustUse: job.mustUse, logo: job.logo ?? null };
 }
 /** Peças do kit de sites que a Nexus já aprendeu (e a que está aprendendo agora). */
 const landingComponents = (job) => (job.components ?? []).filter((c) => c.target === "landing" && c.name && c.code);
@@ -1282,7 +1292,17 @@ export async function sceneIssues(job) {
             for (const t of el.querySelectorAll("*")) {
               const st = getComputedStyle(t);
               if (!/hidden|clip/.test(st.overflow + st.overflowX + st.overflowY) || !(t.innerText || "").trim() || t.children.length > 3) continue;
-              if (t.scrollWidth > t.clientWidth + 2 || t.scrollHeight > t.clientHeight + 4) out.push((t.innerText || "").trim().slice(0, 30));
+              // mede o TEXTO (não brilhos/ícones absolutos): só conta se as letras passam da caixa
+              const box = t.getBoundingClientRect();
+              let cutHere = false;
+              const walker = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
+              for (let n = walker.nextNode(); n && !cutHere; n = walker.nextNode()) {
+                if (!n.textContent.trim()) continue;
+                const rg = document.createRange();
+                rg.selectNodeContents(n);
+                for (const tr of rg.getClientRects()) if (tr.width && (tr.right > box.right + 3 || tr.left < box.left - 3 || tr.bottom > box.bottom + 4 || tr.top < box.top - 4)) cutHere = true;
+              }
+              if (cutHere) out.push((t.innerText || "").trim().slice(0, 30));
             }
             return out.slice(0, 3);
           }, t.id).catch(() => []);
@@ -1369,6 +1389,8 @@ async function engineSite(job, plan) {
   // V45: toda cena programada para este cliente entra no site (se o modelo esqueceu, a Nexus coloca)
   const spec = ensureScenes(made.spec, projectScenes(job));
   writeSpec(WORK, spec);
+  // V51: guarda a "cara" deste site para o próximo não sair igual
+  api("POST", { op: "layout", layout: { types: spec.sections.map((x) => (x.type === "custom" ? `custom:${x.component}` : x.type)), fonts: [spec.theme?.fontDisplay, spec.theme?.fontBody].filter(Boolean), palette: `${spec.theme?.mode ?? ""} ${spec.theme?.bg ?? ""} ${spec.theme?.accent ?? ""}` } }).catch(() => undefined);
   const kinds = spec.sections.map((x) => x.type).join(" → ");
   event("file", `Plano do site: ${spec.sections.length} seções (${kinds})${errors.length ? ` — a Nexus completou ${errors.length} ponto(s) que o modelo não acertou` : ""}`, {
     files: ["src/content/site.json"],
@@ -1826,6 +1848,21 @@ function photoNotesText(job) {
   ].join("\n");
 }
 
+/** V50: imagens criadas pela Nexus também ganham descrição (para cada seção usar a foto que combina com o texto). */
+async function describeGenerated(job) {
+  const files = (job.generated ?? []).filter((n) => /\.(png|jpe?g|webp)$/i.test(n)).map((n) => path.join(WORK, "public", "assets", n)).filter((f) => fs.existsSync(f));
+  if (!files.length) return;
+  try {
+    const thumbs = await thumbnails(files.slice(0, 8));
+    if (!thumbs.length) return;
+    const r = await api("POST", { op: "vision", prompt: LOGO_PROMPT(thumbs.length), images: thumbs.map((t) => ({ mime: t.mime, b64: t.b64 })) });
+    const says = parsePhotoCaptions(r?.content, thumbs.length);
+    job.photoNotes = [...(job.photoNotes ?? []), ...Object.entries(says).map(([i, t]) => ({ name: path.basename(thumbs[i].file), says: t }))];
+  } catch {
+    /* sem descrição: segue com os nomes */
+  }
+}
+
 /** V47: ajuste de site do motor recebe o kit atual (correções de travamento/fotos chegam no projeto antigo). */
 function refreshKit() {
   if (!usesEngine(WORK)) return 0;
@@ -1918,6 +1955,7 @@ async function main() {
   if (!job.base && job.images?.length && !job.assets?.length) {
     event("step", `Criando ${job.images.length} mídia(s) com as ferramentas da Nexus${job.references?.length ? " (guiadas pelas suas fotos de referência)" : ""}`);
     job.generated = await generateImages(job);
+    await describeGenerated(job);
   } else if (!job.base && job.images?.length && job.assets?.length) {
     event("info", "Vou usar as fotos enviadas no site e pulei a geração de imagens para evitar substituí-las.");
   }

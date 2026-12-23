@@ -149,10 +149,27 @@ function ScrollStory({ s }: { s: Of<"scroll-story"> }) {
 // ---------- Galeria horizontal (pin + rolagem lateral no computador; carrossel com encaixe no celular) ----------
 function HorizontalGallery({ s }: { s: Of<"horizontal-gallery"> }) {
   const ref = useRef<HTMLElement>(null);
+  const viewport = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(0);
+  // V51: poucos cards cabem na tela — vira fileira parada (sem prender a rolagem à toa)
+  const few = s.items.length <= 3;
+  const step = (dir: number) => {
+    const v = viewport.current;
+    const card = v?.querySelector<HTMLElement>(".kit-hgal__card");
+    if (!v || !card) return;
+    v.scrollBy({ left: dir * (card.offsetWidth + 16), behavior: "smooth" });
+  };
+  const onScroll = () => {
+    const v = viewport.current;
+    const card = v?.querySelector<HTMLElement>(".kit-hgal__card");
+    if (v && card) setActive(Math.min(s.items.length - 1, Math.round(v.scrollLeft / (card.offsetWidth + 16))));
+  };
+  // arrastar com o mouse também (no celular o dedo já arrasta)
+  const drag = useRef<{ x: number; left: number } | null>(null);
   useScene(ref, (root, mm) => {
     revealUp(root);
     const track = root.querySelector<HTMLElement>(".kit-hgal__track");
-    if (!track) return;
+    if (!track || few) return;
     mm.add("(min-width: 900px)", () => {
       const distance = () => Math.max(0, track.scrollWidth - window.innerWidth + 64);
       // um único movimento ligado à rolagem (scrub curto, sem escalar cada foto a cada quadro)
@@ -165,10 +182,24 @@ function HorizontalGallery({ s }: { s: Of<"horizontal-gallery"> }) {
     // no celular é um carrossel de arrastar com encaixe: sem animação por cima (ela brigava com o arraste)
   }, [s.items.length]);
   return (
-    <section ref={ref} id={s.id} className="kit-hgal">
+    <section ref={ref} id={s.id} className={`kit-hgal${few ? " kit-hgal--few" : ""}`}>
       <div className="kit-hgal__pin">
         <div className="kit-section kit-hgal__head"><Head eyebrow={s.eyebrow} title={s.title} intro={s.intro} /></div>
-        <div className="kit-hgal__viewport">
+        <div
+          className="kit-hgal__viewport"
+          ref={viewport}
+          onScroll={onScroll}
+          onPointerDown={(e) => {
+            if (e.pointerType !== "mouse" || !viewport.current) return;
+            drag.current = { x: e.clientX, left: viewport.current.scrollLeft };
+          }}
+          onPointerMove={(e) => {
+            if (!drag.current || !viewport.current) return;
+            viewport.current.scrollLeft = drag.current.left - (e.clientX - drag.current.x);
+          }}
+          onPointerUp={() => (drag.current = null)}
+          onPointerLeave={() => (drag.current = null)}
+        >
           <div className="kit-hgal__track">
             {s.items.map((it, i) => (
               <article key={i} className="kit-hgal__card">
@@ -182,6 +213,15 @@ function HorizontalGallery({ s }: { s: Of<"horizontal-gallery"> }) {
             ))}
           </div>
         </div>
+        {s.items.length > 1 && (
+          <div className="kit-hgal__nav" aria-label="Navegar no carrossel">
+            <button type="button" onClick={() => step(-1)} disabled={active === 0} aria-label="Anterior">‹</button>
+            <span className="kit-hgal__dots">
+              {s.items.map((_, i) => <i key={i} className={i === active ? "is-on" : ""} />)}
+            </span>
+            <button type="button" onClick={() => step(1)} disabled={active >= s.items.length - 1} aria-label="Próximo">›</button>
+          </div>
+        )}
       </div>
     </section>
   );

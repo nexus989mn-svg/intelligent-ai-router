@@ -214,7 +214,7 @@ export function dedupeSpecMedia(spec, media, logo) {
       slot.owner[slot.key] = { ...slot.owner[slot.key], src: `${prefix(slot.owner[slot.key].src || "assets/x")}${free}` };
       used.add(free);
       changes++;
-    } else if (slot.list && slot.list.length > 2 && slot.section.type !== "custom") drop.push(slot);
+    } else if (slot.list && slot.list.length > 2 && /gallery/.test(slot.section.type)) drop.push(slot); // só galeria perde item; história e passos nunca perdem texto
   }
   for (const slot of drop.reverse()) {
     const i = slot.list.indexOf(slot.owner);
