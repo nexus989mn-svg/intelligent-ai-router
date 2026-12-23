@@ -1,0 +1,41 @@
+/* Técnicas testadas da Nexus (fx). Variáveis do tema: --bg --surface --text --muted --accent --accent-text --radius --font-display */
+.fx-fill { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.fx-contain { object-fit: contain; }
+.fx-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.fx-xf__stage { position: relative; height: 100vh; overflow: hidden; }
+.fx-xf__pic { position: absolute; inset: 0; margin: 0; }
+.fx-xf__cap { position: absolute; left: clamp(1rem, 5vw, 4rem); bottom: clamp(1.5rem, 8vh, 5rem); max-width: 34rem; display: grid; gap: .4rem; color: #fff; text-shadow: 0 2px 18px rgba(0,0,0,.6); opacity: 0; transition: opacity .4s; }
+.fx-xf__cap strong { font-family: var(--font-display); font-size: clamp(1.6rem, 4vw, 3rem); line-height: 1.05; }
+.fx-xf__cap.is-on { opacity: 1; }
+.fx-xf__pic::after { content: ""; position: absolute; inset: 0; background: linear-gradient(0deg, rgba(0,0,0,.55), transparent 55%); pointer-events: none; }
+@media (max-width: 767px), (prefers-reduced-motion: reduce) {
+  .fx-xf__stage { height: auto; display: grid; gap: 1rem; padding: 1rem 0; }
+  .fx-xf__pic { position: relative; aspect-ratio: 4 / 5; border-radius: var(--radius); overflow: hidden; }
+  .fx-xf__cap { opacity: 1; }
+}
+
+.fx-stack { min-height: 100vh; display: grid; place-items: center; gap: 1.5rem; padding: 4rem 1rem; }
+.fx-stack__title { text-align: center; max-width: 40rem; }
+.fx-stack__frame { position: relative; width: min(72vh, 86vw); aspect-ratio: 1; }
+.fx-stack__layer { position: absolute; inset: 0; display: grid; place-items: center; }
+.fx-stack__labels { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .5rem 1.25rem; color: var(--muted); font-size: .95rem; }
+.fx-stack__label::before { content: "●"; color: var(--accent); margin-right: .45rem; font-size: .7em; }
+
+.fx-ring { position: relative; outline: none; padding: 1rem 0 2rem; }
+.fx-ring:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: var(--radius); }
+.fx-ring__stage { position: relative; display: grid; place-items: center; touch-action: pan-y; cursor: grab; user-select: none; overflow: hidden; }
+.fx-ring__stage:active { cursor: grabbing; }
+.fx-ring__ring { position: relative; width: 1px; height: 1px; transform-style: preserve-3d; transition: transform .7s cubic-bezier(.2,.8,.2,1); }
+.fx-ring__card { position: absolute; left: 0; top: 0; translate: -50% -50%; aspect-ratio: 3 / 4; margin: 0; border-radius: var(--radius); overflow: hidden; background: var(--surface); backface-visibility: hidden; box-shadow: 0 20px 50px rgba(0,0,0,.35); opacity: .55; transition: opacity .5s; }
+.fx-ring__card.is-on { opacity: 1; }
+.fx-ring__card figcaption { position: absolute; inset: auto 0 0 0; padding: 1rem; display: grid; gap: .2rem; color: #fff; background: linear-gradient(0deg, rgba(0,0,0,.7), transparent); }
+.fx-ring__card figcaption span { font-size: .85rem; opacity: .85; }
+.fx-ring__nav { display: flex; align-items: center; justify-content: center; gap: 1rem; }
+.fx-ring__nav > button { width: 44px; height: 44px; border-radius: 999px; border: 1px solid color-mix(in oklab, var(--text) 30%, transparent); background: var(--surface); color: var(--text); font-size: 1.5rem; cursor: pointer; }
+.fx-ring__dots { display: flex; gap: 6px; }
+.fx-ring__dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 999px; background: color-mix(in oklab, var(--text) 50%, transparent); cursor: pointer; transition: width .25s; }
+.fx-ring__dots button.is-on { width: 22px; background: var(--accent); }
+.fx-ring--flat { display: flex; gap: 1rem; overflow-x: auto; scroll-snap-type: x mandatory; padding: 1rem; }
+.fx-ring--flat .fx-ring__card { position: relative; translate: none; flex: 0 0 min(260px, 75vw); opacity: 1; scroll-snap-align: center; }
+.fx-ring img { -webkit-user-drag: none; user-select: none; pointer-events: none; }

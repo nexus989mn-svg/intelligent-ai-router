@@ -532,14 +532,32 @@ function DeepStatus({ audit, onDone }: { audit: any; onDone: () => void }) {
     if (q.data && ["succeeded", "failed"].includes(q.data.status)) onDone();
   }, [q.data?.status]);
   if (!d) return null;
-  if (running)
+  if (running) {
+    const log = q.data?.log ?? [];
+    const mins = q.data?.startedAt ? Math.max(0, Math.round((Date.now() - new Date(q.data.startedAt).getTime()) / 60000)) : null;
     return (
-      <p className="mt-2 flex items-center gap-2 text-[11px] text-primary">
-        <Loader2 className="size-3.5 animate-spin" />
-        Varredura profunda no GitHub: {q.data?.stage ?? "na fila"}
-        {q.data?.status === "failed" ? ` · falhou: ${q.data.error}` : ""}
-      </p>
+      <div className="mt-2 rounded-lg border border-primary/20 bg-primary/[0.04] p-2 text-[11px]">
+        <p className="flex items-center gap-2 text-primary">
+          <Loader2 className="size-3.5 animate-spin" />
+          Varredura profunda no GitHub: {q.data?.stage ?? "na fila"}
+          {mins !== null ? ` · ${mins} min` : ""}
+          {q.data?.status === "failed" ? ` · falhou: ${q.data.error}` : ""}
+        </p>
+        {/* V55: o que a máquina está fazendo agora (atualiza sozinho) */}
+        {log.length ? (
+          <ol className="mt-1.5 grid max-h-48 gap-0.5 overflow-y-auto font-mono text-[10.5px] text-muted-foreground">
+            {log.map((l, i) => (
+              <li key={i} className={i === log.length - 1 ? "text-foreground" : ""}>
+                {new Date(l.at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })} · {l.text}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="mt-1 text-muted-foreground">Esperando a máquina do GitHub mandar o primeiro sinal…</p>
+        )}
+      </div>
     );
+  }
   return (
     <div className="mt-2 rounded-lg border border-white/10 p-2 text-[11px]">
       <p className="font-semibold">Varredura profunda</p>
@@ -651,6 +669,11 @@ function AuditReport({ id, onClose }: { id: string; onClose: () => void }) {
   const surface = (a.summary?.surface ?? []) as any[];
   const defenses = (a.summary?.defenses ?? []) as any[];
   const score = securityScore(findings);
+  // V54: enquanto o ataque roda (ou se não terminou) não existe nota — mostrar 100/100 era alarme falso de "seguro"
+  const deepState = a.summary?.deep?.status as string | undefined;
+  const pending = deepState === "rodando";
+  const broken = a.status === "falhou" || deepState === "falhou";
+  const viaLink = Boolean(a.summary?.link);
   async function downloadPdf() {
     const { buildAuditPdf } = await import("@/lib/nexus/security-lab/pdf");
     const bytes = buildAuditPdf({
@@ -681,7 +704,9 @@ function AuditReport({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="flex items-center gap-3">
           <button
             onClick={downloadPdf}
-            className="inline-flex items-center gap-1 rounded-lg border border-primary/30 px-2 py-1 text-xs text-primary"
+            disabled={pending}
+            title={pending ? "O PDF sai quando o ataque terminar" : undefined}
+            className="inline-flex items-center gap-1 rounded-lg border border-primary/30 px-2 py-1 text-xs text-primary disabled:opacity-40"
           >
             <Download className="size-3.5" /> Baixar PDF
           </button>
@@ -692,12 +717,17 @@ function AuditReport({ id, onClose }: { id: string; onClose: () => void }) {
       }
     >
       <p className="text-sm font-semibold">
-        Nota {score}/100 · {findings.length} ocorrência(s) em {groups.length} problema(s)
+        {pending
+          ? `Ataque em andamento${findings.length ? ` · ${findings.length} ocorrência(s) até agora` : ""} — a nota sai quando terminar`
+          : broken
+            ? "O ataque não terminou — sem nota (não quer dizer que o site está seguro)"
+            : `Nota ${score}/100 · ${findings.length} ocorrência(s) em ${groups.length} problema(s)`}
       </p>
       <p className="text-[11px] text-muted-foreground">
         {a.summary?.client ? `${a.summary.client} · ` : ""}
-        {new Date(a.created_at).toLocaleString("pt-BR")} · {a.summary?.files ?? "?"} arquivos ·{" "}
-        {a.summary?.deps ?? 0} dependências{a.summary?.aiModel ? ` · IA: ${a.summary.aiModel}` : ""}
+        {new Date(a.created_at).toLocaleString("pt-BR")} ·{" "}
+        {viaLink ? "ataque pelo link (sem código)" : `${a.summary?.files ?? "?"} arquivos · ${a.summary?.deps ?? 0} dependências`}
+        {a.summary?.aiModel ? ` · IA: ${a.summary.aiModel}` : ""}
         {a.summary?.sha256 ? ` · SHA-256 ${a.summary.sha256.slice(0, 16)}…` : ""}
       </p>
       <DeepStatus audit={a} onDone={() => q.refetch()} />
@@ -733,11 +763,19 @@ function AuditReport({ id, onClose }: { id: string; onClose: () => void }) {
         })}
       </div>
       {shownGroups.length === 0 ? (
-        <EmptyState
-          icon={ShieldCheck}
-          title="Nenhum achado"
-          hint="O scanner, a base OSV e a IA não encontraram problemas."
-        />
+        pending ? (
+          <p className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" /> Ainda atacando. Os achados aparecem aqui quando a IA terminar (até 40 min).
+          </p>
+        ) : broken ? (
+          <p className="mt-4 text-xs text-destructive">O ataque parou antes do fim. Rode de novo para ter o resultado.</p>
+        ) : (
+          <EmptyState
+            icon={ShieldCheck}
+            title="Nenhum achado"
+            hint={viaLink ? "O teste de exposição e o ataque da IA não acharam problema no site." : "O scanner, a base OSV e a IA não encontraram problemas."}
+          />
+        )
       ) : (
         <ul className="mt-3 grid gap-2 lg:grid-cols-2">
           {shownGroups.map((g) => (

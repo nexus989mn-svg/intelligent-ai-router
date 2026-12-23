@@ -35,11 +35,61 @@ def call(url, method="GET", data=None, headers=None, timeout=60):
         return r.read()
 
 
-def stage(name):
+CUR = {"stage": "começando"}
+
+
+def stage(name, log=None):
+    CUR["stage"] = name
     try:
-        call(API, "POST", json.dumps({"stage": name}).encode(), {"Content-Type": "application/json"})
+        call(API, "POST", json.dumps({"stage": name, **({"log": log} if log else {})}).encode(), {"Content-Type": "application/json"})
     except Exception:
         pass
+
+
+def note(text):
+    """V55: linha ao vivo do que a máquina está fazendo (aparece no Security Lab)."""
+    stage(CUR["stage"], str(text)[:300])
+
+
+ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+
+
+def run_live(cmd, timeout, label, **kw):
+    """Roda e vai mandando o que a ferramenta escreve (no máximo 1 linha a cada 12 s, e um sinal de vida por minuto)."""
+    t0 = time.time()
+    try:
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, **kw)
+    except Exception as e:
+        return subprocess.CompletedProcess(cmd, 99, "", str(e))
+    out, last_sent, pending = [], 0.0, ""
+    import selectors
+    sel = selectors.DefaultSelector()
+    sel.register(p.stdout, selectors.EVENT_READ)
+    while True:
+        now = time.time()
+        if now - t0 > timeout:
+            p.kill()
+            note(f"{label}: tempo esgotado ({int(timeout // 60)} min)")
+            break
+        if sel.select(timeout=5):
+            line = p.stdout.readline()
+            if not line and p.poll() is not None:
+                break
+            line = ANSI.sub("", line).strip()
+            if line:
+                out.append(line)
+                if len(line) > 8 and not set(line) <= set("─━-=│|+ .·•"):
+                    pending = line
+        elif p.poll() is not None:
+            break
+        if pending and now - last_sent >= 12:
+            note(f"{label}: {pending}")
+            pending, last_sent = "", now
+        elif now - last_sent >= 60:
+            note(f"{label}: trabalhando há {int((now - t0) // 60)} min")
+            last_sent = now
+    p.wait()
+    return subprocess.CompletedProcess(cmd, p.returncode, "\n".join(out[-4000:]), "")
 
 
 def add(tool, severity, title, file, line, evidence, fix, rule=None, category="codigo", confirmed=True):
@@ -335,13 +385,15 @@ def probe(url, routes):
 # ---------- 7. Strix (IA atacando) ----------
 def strix(url):
     if not shutil.which("strix"):
+        note("instalando o Strix na máquina do GitHub")
         run([sys.executable, "-m", "pip", "install", "-q", "strix-agent"], timeout=600)
     if not shutil.which("strix"):
         tools["strix"] = "não instalou"
         return {"ran": False}
     env = {**os.environ, "STRIX_LLM": "openai/nexus-auto", "LLM_API_BASE": f"{BASE}/api/public/v1",
            "LLM_API_KEY": f"{JOB_ID}.{TOKEN}"}
-    r = run(["strix", "-n", "--target", url, "--scan-mode", "quick"], timeout=40 * 60, env=env, cwd=str(WORK))
+    note(f"Strix começou o ataque em {url} (até 40 min)")
+    r = run_live(["strix", "-n", "--target", url, "--scan-mode", "quick"], 40 * 60, "Strix", env=env, cwd=str(WORK))
     report = []
     for f in sorted((WORK / "strix_runs").rglob("*")) if (WORK / "strix_runs").exists() else []:
         if f.is_file() and f.suffix in (".md", ".txt") and f.stat().st_size < 150_000:
@@ -395,8 +447,10 @@ def link_only(info, out):
     stage("testando o site")
     try:
         out["probe"] = probe(url, info.get("routes") or [])
+        note(f"teste de exposição: {tools.get('site', 'feito')}")
     except Exception as e:
         tools["site"] = f"falhou: {str(e)[:120]}"
+        note(tools["site"])
     if info.get("ai_attack"):
         stage("IA atacando")
         try:
@@ -404,6 +458,7 @@ def link_only(info, out):
         except Exception as e:
             tools["strix"] = f"falhou: {str(e)[:120]}"
     out["findings"] = findings
+    note(f"terminou: {len(findings)} achado(s); montando o relatório")
     shutil.rmtree(WORK, ignore_errors=True)
     call(API, "PUT", json.dumps(out).encode(), {"Content-Type": "application/json"}, timeout=120)
     print("ok:", json.dumps(tools, ensure_ascii=False))

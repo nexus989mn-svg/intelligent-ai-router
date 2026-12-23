@@ -34,8 +34,7 @@ import {
   contractModelApprove,
   contractModelGet,
   contractModelSet,
-  contractRelease,
-} from "@/lib/nexus/bots.functions";
+  contractRelease, botFromChatAgent, chatAgentsForBots } from "@/lib/nexus/bots.functions";
 import { waNumberCloud, waNumberConnect, waNumberDisconnect, waNumberStatus, waNumberWeb, waServerAdd, waServerDelete, waServerProvision, waServers } from "@/lib/nexus/wa.functions";
 
 const OldAgents = lazy(() => import("@/components/nexus/AgentsPanel").then((m) => ({ default: m.AgentsPanel })));
@@ -153,6 +152,47 @@ function TestTab({ kind }: { kind: Kind }) {
         ))}
       </div>
       {!q.isLoading && !rows.length ? <p className="text-sm text-muted-foreground">Nenhum ainda.</p> : null}
+      {kind === "agent" ? <FromChatAgents onDone={(nid) => (setOpen(nid), q.refetch())} /> : null}
+    </div>
+  );
+}
+
+/** V55: os especialistas do chat aparecem aqui e viram agente de atendimento com um toque. */
+function FromChatAgents({ onDone }: { onDone: (id: string) => void }) {
+  const list = useServerFn(chatAgentsForBots);
+  const make = useServerFn(botFromChatAgent);
+  const q = useQuery({ queryKey: ["chat-agents-for-bots"], queryFn: () => list() });
+  const m = useMutation({
+    mutationFn: (agentId: string) => make({ data: { agentId } }),
+    onSuccess: (r) => {
+      toast.success("Virou agente de atendimento. Agora teste e rode a segurança.");
+      q.refetch();
+      onDone(r.id);
+    },
+    onError: err,
+  });
+  const rows = q.data?.rows ?? [];
+  if (!rows.length) return null;
+  return (
+    <div className={card}>
+      <h3 className="font-semibold">Especialistas do chat</h3>
+      <p className="text-xs text-muted-foreground">Os agentes que você criou conversando com a Nexus. Toque para trazer um para cá como agente de atendimento (personalidade, regras e saudação vêm junto).</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {rows.map((a) => (
+          <div key={a.id} className="flex items-center justify-between gap-2 rounded-lg border border-white/10 p-2 text-sm">
+            <span>
+              <b>{a.name}</b> <span className="text-xs text-muted-foreground">{a.niche}</span>
+            </span>
+            {a.done ? (
+              <span className="text-xs text-muted-foreground">já está aqui</span>
+            ) : (
+              <button className={btnG} disabled={m.isPending} onClick={() => m.mutate(a.id)}>
+                {m.isPending && m.variables === a.id ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />} Trazer
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

@@ -19,6 +19,7 @@ test("diretor de cena: nomes viram PascalCase únicos, fotos só as que existem,
 
 test("diretor e guia pedem fidelidade ao pedido e cobrem as técnicas (sem catálogo fixo)", () => {
   assert.match(sceneDirectorGuide(), /Nunca troque por algo mais simples/);
+  assert.match(sceneDirectorGuide({ learned: [{ name: "FumacaForno", doc: "fumaça" }] }), /FumacaForno/);
   const g = sceneGuide({ scene: { name: "CaixaDePresente", request: "caixa que abre", description: "roteiro", technique: "", interaction: "scroll-pin", media: [], mobile: "" }, brief: "x" });
   for (const must of ["src/kit/custom/CaixaDePresente.tsx", "useScene", "prefers-reduced-motion", "Carrossel 3D", "pular para o fim", "transform, opacity"]) assert.ok(g.includes(must), must);
 });

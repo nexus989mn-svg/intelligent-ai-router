@@ -95,7 +95,7 @@ export const Route = createFileRoute("/api/public/film/job")({
           .eq("id", r.job.id);
         if (r.job.kind === "voice_prep") return json({ id: r.job.id, mode: "prep" });
         if (r.job.kind === "build") {
-          const { lessonsFor, buildSkills, allStudies, kitComponents } = await import("@/lib/nexus/build.server");
+          const { lessonsFor, buildSkills, allStudies, kitComponents, agentSkills, techniqueNotes } = await import("@/lib/nexus/build.server");
           // chave da prévia (o endereço da prévia não dá para adivinhar)
           const previewKey: string =
             r.job.meta?.preview_key ?? [...crypto.getRandomValues(new Uint8Array(12))].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -143,6 +143,12 @@ export const Route = createFileRoute("/api/public/film/job")({
               }
             })(),
             skills_review: await buildSkills(r.db, "review", type),
+            // V55: equipe por trás (cada agente com as skills da sua função) e as técnicas de todos os estudos
+            agent_skills: type === "landing" ? await agentSkills(r.db).catch(() => null) : null,
+            technique_notes: type === "landing" ? techniqueNotes(all) : "",
+            // V55: o programador de cena pode estudar o CÓDIGO de qualquer referência (estilo/montagem, não informação)
+            study_code: type === "landing" ? all.filter((st) => (st.techniques ?? "").length > 200).slice(0, 12).map((st) => ({ name: st.name, code: st.techniques.slice(0, 6000) })) : [],
+            study_names: all.map((st) => st.name).filter((n) => String(n ?? "").length >= 4).slice(0, 60),
             studies: all.filter((st) => ids.includes(st.id)).map((st) => ({ name: st.name, study: st.study.slice(0, 5000), techniques: (st.techniques ?? "").slice(0, 7000) })),
             fingerprint: [...fp],
             id: r.job.id,
@@ -459,6 +465,10 @@ export const Route = createFileRoute("/api/public/film/job")({
               ...r.job.meta,
               stage,
               attempt: Number(b.attempt) || r.job.meta?.attempt || null,
+              // V55: linhas ao vivo da varredura (o Security Lab mostra o que a máquina está fazendo)
+              ...(typeof (b as any).log === "string" && (b as any).log.trim()
+                ? { log: [...((r.job.meta?.log as any[]) ?? []), { at: new Date().toISOString(), text: String((b as any).log).slice(0, 300) }].slice(-60) }
+                : {}),
               ...((b as any).seconds ? { seconds: Number((b as any).seconds) || null } : {}),
             },
           })

@@ -506,5 +506,13 @@ export const secDeepStatus = createServerFn({ method: "GET" })
     await ensureAdmin(context);
     const admin = await db();
     const { data: j } = await admin.from("mq_jobs").select("status, error, meta, created_at, finished_at").eq("id", data.jobId).maybeSingle();
-    return j ? { status: j.status as string, stage: (j.meta as any)?.stage ?? null, error: j.error as string | null } : null;
+    return j
+      ? {
+          status: j.status as string,
+          stage: (j.meta as any)?.stage ?? null,
+          error: j.error as string | null,
+          startedAt: j.created_at as string,
+          log: (((j.meta as any)?.log ?? []) as { at: string; text: string }[]).slice(-15),
+        }
+      : null;
   });

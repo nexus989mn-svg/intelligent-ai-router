@@ -217,13 +217,82 @@ export async function buildSkills(admin: any, phase: "plan" | "build" | "fix" | 
       add("mp-tdd", ["What a good test is", "Anti-patterns", "Rules of the loop"], 3000);
       add("mp-design-de-codigo", ["Designing for testability"], 900);
     }
-    add("ponytail", ["The smallest complete change"], 1200);
+    // V55: site não usa Ponytail (a regra de "código mínimo" puxava para o kit pronto e matava a cena)
+    if (type !== "landing") add("ponytail", ["The smallest complete change"], 1200);
   }
   if (picks.length) {
     const { markSkillsUsed } = await import("./skills.server");
     await markSkillsUsed(admin, picks.map((p) => p.slug)).catch(() => undefined);
   }
   return picks.map((p) => `### Skill: ${p.slug}\n${p.text}`).join("\n\n");
+}
+
+/**
+ * V55: a equipe por trás da Nexus. Cada agente recebe SÓ as skills da sua função (da área + cinematográfica
+ * + premium), no pedaço que ele usa — assim a equipe inteira gasta o mesmo que a criação gastava antes.
+ */
+export type AgentRole = "roteirista" | "revisor" | "cena" | "redator" | "conferente";
+export async function agentSkills(admin: any): Promise<Record<AgentRole, string>> {
+  const { loadSkills } = await import("./skills.server");
+  const rows = (await loadSkills(admin)).filter((s: any) => s.enabled !== false);
+  const get = (slug: string) => rows.find((s: any) => s.slug === slug)?.instructions as string | undefined;
+  const used = new Set<string>();
+  const part = (slug: string, wanted: string[], budget: number) => {
+    const t = get(slug);
+    if (!t) return "";
+    used.add(slug);
+    return `### Skill: ${slug}\n${wanted.length ? skillSections(t, wanted, budget) : t.slice(0, budget)}`;
+  };
+  const join = (...xs: string[]) => xs.filter(Boolean).join("\n\n");
+  // base que TODOS recebem: os princípios das duas skills principais (curto, para não multiplicar o gasto)
+  const core = join(part("premium-business-websites", ["1. Operating principles"], 1600), part("cinematic-web-studio", ["Creative direction"], 1400));
+  const out0 = {
+    // roteirista: interroga o pedido (grill-me) e escreve a história da página
+    roteirista: join(
+      part("grill-me", [], 1900),
+      part("cinematic-web-studio", ["Creative direction", "Scene recipes"], 3000),
+      part("premium-business-websites", ["8. Design meaningful", "5. Present"], 3000),
+      part("diretor-de-arte", [], 600),
+    ),
+    // revisor do roteiro: história útil, celular, sem exagero, sem inventar
+    revisor: join(
+      part("premium-business-websites", ["8. Design meaningful", "15. Verification"], 2600),
+      part("cinematic-web-studio", ["Performance and accessibility"], 1200),
+      part("designer-revisao-final", [], 400),
+    ),
+    // programador de cena: ofício de movimento e desempenho
+    cena: join(
+      part("cinematic-web-studio", ["Motion and 3D", "Scene recipes", "Performance and accessibility"], 4200),
+      part("premium-business-websites", ["9. Choose technology", "12. Performance"], 2200),
+    ),
+    // redator: texto que vende sem inventar nada
+    redator: join(
+      part("copywriting-ptbr", [], 900),
+      part("designer-leitura-do-pedido", [], 400),
+      part("premium-business-websites", ["4. Research", "10. Implement conversion", "13. SEO"], 2600),
+    ),
+    // conferente: olha o resultado como cliente exigente
+    conferente: join(
+      part("premium-business-websites", ["15. Verification"], 2200),
+      part("cinematic-web-studio", ["Performance and accessibility — teaching"], 1200),
+      part("designer-revisao-final", [], 400),
+    ),
+  };
+  const out = Object.fromEntries(Object.entries(out0).map(([k, v]) => [k, join(`### Base da equipe (skills principais)\n${core}`, v)])) as Record<AgentRole, string>;
+  if (used.size) {
+    const { markSkillsUsed } = await import("./skills.server");
+    await markSkillsUsed(admin, [...used]).catch(() => undefined);
+  }
+  return out;
+}
+
+/** V55: o que a Nexus aprendeu de TODAS as referências e sites aprovados — só a técnica, curtinho (nunca layout). */
+export function techniqueNotes(all: Study[], max = 8, each = 550) {
+  return all
+    .filter((s) => (s.techniques || s.study).trim().length > 40)
+    .slice(0, max)
+    .map((s) => `- ${s.name}: ${String(s.techniques || s.study).replace(/\s+/g, " ").slice(0, each)}`)
+    .join("\n");
 }
 
 // ---------- estudos de técnica (referências e projetos aprovados) ----------

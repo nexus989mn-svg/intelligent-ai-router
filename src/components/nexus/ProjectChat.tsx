@@ -282,7 +282,7 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
               {d.auditId ? " (relatório e PDF no Security Lab)" : ""}
             </p>
           )}
-          {d.copy && <p className="text-muted-foreground">Trava contra cópia: {d.copy.ratio}% das linhas iguais às referências</p>}
+          {d.copy && <p className="text-muted-foreground">Código aprendido das referências: {d.copy.ratio}% das linhas (só a montagem; textos e dados são do cliente)</p>}
           <div className="flex flex-wrap gap-2">
             {d.zipUrl && (
               <a href={d.zipUrl} className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 font-semibold text-primary-foreground">

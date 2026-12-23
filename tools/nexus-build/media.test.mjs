@@ -96,3 +96,22 @@ test("stripInventedFacts tira horário/endereço que o cliente não deu", async 
   assert.equal(ok.contact.hours, "Seg a Sex 18h às 23h");
   assert.equal(ok.contact.address, "Rua Coronel Oliveira, 45");
 });
+
+test("stripForeignNames tira nome de referência estudada do texto do site", async () => {
+  const { stripForeignNames } = await import("./media.mjs");
+  const spec = { brand: { name: "Forno di Napoli" }, sections: [{ type: "about", title: "Feito como na Diferenciadus", media: { src: "assets/diferenciadus.png" } }] };
+  assert.equal(stripForeignNames(spec, ["Diferenciadus-site-painel", "Diferenciadus", "risko.vexion.site"], "Forno di Napoli"), 1);
+  assert.equal(spec.sections[0].title, "Feito como na Forno di Napoli");
+  assert.equal(spec.sections[0].media.src, "assets/diferenciadus.png");
+});
+
+test("ajuste rápido troca só textos/valores, nunca tipo/componente", async () => {
+  const { applyQuickEdits } = await import("./build.mjs");
+  const spec = { theme: { accent: "#ff6600" }, sections: [{ type: "hero-split", id: "hero", cta: "Conheça a Fermentação" }, { type: "custom", component: "Conheça" }] };
+  const n = applyQuickEdits(spec, [{ find: "Conheça a Fermentação", replace: "Ver o cardápio" }, { find: "#ff6600", replace: "#c0392b" }, { find: "hero", replace: "x" }]);
+  assert.equal(spec.sections[0].cta, "Ver o cardápio");
+  assert.equal(spec.theme.accent, "#c0392b");
+  assert.equal(spec.sections[0].type, "hero-split");
+  assert.equal(spec.sections[1].component, "Conheça");
+  assert.equal(n, 2);
+});

@@ -1,7 +1,7 @@
 // Motor de sites da Nexus (V39). O modelo de IA NÃO escreve código: ele só devolve o plano do site em JSON
 // (seções do catálogo, textos, cores, fotos). A Nexus confere tudo (validateSpec), corrige o que der,
 // manda refazer o que estiver errado e monta o site com os componentes testados do kit (templates/landing/src/kit).
-import { dedupeSpecMedia, fixMissingMedia, forceBrandName, stripInventedFacts } from "./media.mjs";
+import { dedupeSpecMedia, fixMissingMedia, forceBrandName, stripForeignNames, stripInventedFacts } from "./media.mjs";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -268,11 +268,16 @@ export function validateSpec(raw, ctx = {}) {
   });
 
   // estrutura (a Nexus exige; se o modelo não fizer, ela completa no fim)
-  if (!sections.length || !/^hero-/.test(sections[0].type)) errors.push("A primeira seção tem que ser hero-layers ou hero-split.");
   const sceneComps = new Set((ctx.components ?? []).filter((c) => c.scene).map((c) => c.name));
-  if (!sections.some((s) => s.type === "scroll-story" || s.type === "horizontal-gallery" || (s.type === "custom" && sceneComps.has(s.component)))) errors.push("Falta a cena assinatura: inclua scroll-story ou horizontal-gallery.");
-  if (!sections.some((s) => ["text-reveal", "process", "split-media"].includes(s.type))) errors.push("Inclua pelo menos um entre text-reveal, process e split-media.");
-  if (sections.length < 6) errors.push(`Só ${sections.length} seções: use de 7 a 11.`);
+  const hasScene = sections.some((s) => s.type === "custom" && sceneComps.has(s.component));
+  // V55: a cena do roteiro pode SER a abertura (aí não tem hero do kit em cima dela)
+  const openingOk = ctx.opening && sections[0]?.type === "custom" && sections[0].component === ctx.opening;
+  if (ctx.opening && !openingOk) errors.push(`A primeira seção tem que ser a cena de abertura {"type":"custom","component":"${ctx.opening}"} (ela substitui o hero).`);
+  if (!ctx.opening && (!sections.length || !/^hero-/.test(sections[0].type))) errors.push("A primeira seção tem que ser hero-layers ou hero-split.");
+  if (!hasScene && !sections.some((s) => s.type === "scroll-story" || s.type === "horizontal-gallery")) errors.push("Falta a cena assinatura: inclua scroll-story ou horizontal-gallery.");
+  // com cena sob medida o ritmo é do roteiro; sem cena, o kit pede variedade
+  if (!hasScene && !sections.some((s) => ["text-reveal", "process", "split-media"].includes(s.type))) errors.push("Inclua pelo menos um entre text-reveal, process e split-media.");
+  if (sections.length < (hasScene ? 4 : 6)) errors.push(`Só ${sections.length} seções: use ${hasScene ? "de 5 a 10" : "de 7 a 11"}.`);
   if (contact.whatsapp && !sections.some((s) => s.type === "contact" || s.type === "cta-band")) errors.push("Tem WhatsApp: termine com contact e/ou cta-band.");
   const navCount = sections.filter((s) => s.nav).length;
   if (navCount < 3) errors.push(`Só ${navCount} seções no menu: ponha "nav" em 4 a 7 seções principais.`);
@@ -283,9 +288,10 @@ export function validateSpec(raw, ctx = {}) {
 /** Completa o que faltou depois das tentativas (a Nexus nunca entrega sem abertura, cena, menu e contato). */
 export function completeSpec(spec) {
   const s = structuredClone(spec);
-  if (!s.sections.length || !/^hero-/.test(s.sections[0].type))
+  const openingScene = s.sections[0]?.type === "custom";
+  if (!s.sections.length || (!/^hero-/.test(s.sections[0].type) && !openingScene))
     s.sections.unshift({ type: "hero-layers", id: "inicio", nav: "Início", title: s.brand.name || "Bem-vindo", subtitle: s.brand.tagline, cta: s.contact.whatsapp ? "Falar no WhatsApp" : undefined, background: { src: "", alt: "" } });
-  if (!s.sections.some((x) => x.type === "scroll-story" || x.type === "horizontal-gallery")) {
+  if (!s.sections.some((x) => x.type === "scroll-story" || x.type === "horizontal-gallery" || x.type === "custom")) {
     const feats = s.sections.find((x) => x.type === "feature-grid");
     if (feats?.items?.length >= 3)
       s.sections.splice(Math.min(2, s.sections.length), 0, { type: "scroll-story", id: "como-fazemos", nav: "Como fazemos", title: feats.title, steps: feats.items.slice(0, 5).map((it) => ({ title: it.title, text: it.text, media: { src: "", alt: it.title } })) });
@@ -332,7 +338,7 @@ export function parseJson(text) {
 }
 
 // V47: regras que valem para todo site.json gravado (nome lido da logo, logo do cliente, fotos sem repetir)
-const SITE_RULES = { brandName: "", logo: "", facts: "" };
+const SITE_RULES = { brandName: "", logo: "", facts: "", foreign: [] };
 export function setSiteRules(r) {
   Object.assign(SITE_RULES, r);
 }
@@ -341,6 +347,7 @@ export function setSiteRules(r) {
 export function writeSpec(dir, spec) {
   if (SITE_RULES.brandName) forceBrandName(spec, SITE_RULES.brandName);
   if (SITE_RULES.facts) stripInventedFacts(spec, SITE_RULES.facts);
+  if (SITE_RULES.foreign?.length) stripForeignNames(spec, SITE_RULES.foreign, SITE_RULES.brandName || spec?.brand?.name);
   const assetsDir = path.join(dir, "public", "assets");
   const media = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : [];
   fixMissingMedia(spec, media);
@@ -371,9 +378,12 @@ const TITLE_FALLBACK = { contact: "Fale com a gente", faq: "Perguntas frequentes
 /** Melhor tentativa: um site completo com poucos erros vale mais que um site pela metade "sem erro". */
 export const specRank = (v) => (v?.spec ? v.errors.length + (v.spec.sections.length < 6 ? 20 : 0) - Math.min(v.spec.sections.length, 11) * 0.1 : Infinity);
 
-export async function makeSpec({ brief, plan, direction, studies, library, media, facts, current, changes, issues, components = [], mustUse, logo }, deps) {
+export async function makeSpec({ brief, plan, direction, studies, library, media, facts, current, changes, issues, components = [], mustUse, logo, opening, writer, avoid = [], lessons = [] }, deps) {
   const system = [
     specGuide(components),
+    writer ? `\nVOCÊ É O REDATOR da equipe (texto que vende, sem inventar nada). Suas skills:\n${String(writer).slice(0, 4200)}` : "",
+    lessons.length ? `\nLIÇÕES (obrigatórias):\n${lessons.map((l) => `- ${l}`).join("\n")}` : "",
+    avoid.length ? `\nO ROTEIRO pediu para NÃO usar estes tipos de seção neste site: ${avoid.join(", ")}.` : "",
     direction ? `\nDIREÇÃO DE ARTE (siga):\n${String(direction).slice(0, 3500)}` : "",
     library ? `\nO QUE A BIBLIOTECA DA NEXUS SABE SOBRE ISSO (use como conhecimento):\n${String(library).slice(0, 4000)}` : "",
     studies ? `\nREFERÊNCIAS ESTUDADAS (o nível de qualidade e de cena que o dono quer; traduza para as seções do catálogo):\n${String(studies).slice(0, 4000)}` : "",
@@ -387,6 +397,7 @@ export async function makeSpec({ brief, plan, direction, studies, library, media
     current ? `Plano atual do site (JSON):\n${JSON.stringify(current)}` : "",
     changes ? `O cliente pediu estas mudanças (aplique TODAS, mantendo o que ele não pediu para mudar):\n${changes}` : "",
     issues?.length ? `A conferência no navegador achou estes problemas (corrija pelo plano: troque seção, encurte texto, ajuste cores):\n- ${issues.join("\n- ")}` : "",
+    opening ? `A ABERTURA do site é a cena ${opening}: ela é a PRIMEIRA seção ({"type":"custom","component":"${opening}"}, com nome da marca, frase principal e botão do WhatsApp nas props) e NÃO tem hero-layers/hero-split.` : "",
     ...[mustUse].flat().filter(Boolean).map((m) => `OBRIGATÓRIO: inclua uma seção {"type":"custom","component":"${m}"} (cena criada para este cliente; ponha onde ela faz sentido na história do site), com props completas no formato do exemplo e o conteúdo deste cliente.`),
     "Devolva o JSON completo do site.",
   ].filter(Boolean).join("\n\n");
@@ -395,7 +406,7 @@ export async function makeSpec({ brief, plan, direction, studies, library, media
   for (let round = 1; round <= 3; round++) {
     const text = await deps.askText(system, user);
     const raw = parseJson(text);
-    const v = raw ? validateSpec(raw, { media, facts, components, logo }) : { spec: null, errors: ["Não veio um JSON válido."] };
+    const v = raw ? validateSpec(raw, { media, facts, components, logo, opening }) : { spec: null, errors: ["Não veio um JSON válido."] };
     for (const m of [mustUse].flat().filter(Boolean)) if (v.spec && !v.spec.sections.some((x) => x.type === "custom" && x.component === m)) v.errors.push(`Faltou a seção custom com o componente ${m}.`);
     deps.log?.(`plano do site (tentativa ${round}): ${v.errors.length} problema(s)`);
     if (v.spec && (!best || specRank(v) < specRank(best))) best = v;
@@ -457,20 +468,79 @@ export function learnGuide({ name, study, techniques, sourceUrl }) {
 // transformação, partículas, texto que se monta…) e a cena só entra no site depois de passar no navegador.
 // =====================================================================================================
 
-/** Diretor de cena: lê o pedido e as fotos e decide QUAIS cenas escrever (o que o cliente pediu vem primeiro). */
-export function sceneDirectorGuide() {
+// =====================================================================================================
+// V55 — EQUIPE POR TRÁS DA NEXUS. Roteirista (com grill-me) escreve a história da página, o revisor confere
+// contra o conceito aprovado e as lições, o programador monta cada cena com as TÉCNICAS TESTADAS (fx) ou
+// escreve uma nova, e o conferente testa no navegador. Cena que passa em tudo entra na biblioteca.
+// =====================================================================================================
+
+/** Técnicas testadas no navegador (src/kit/fx). O layout e a história são da cena; a peça só garante que funciona. */
+export const FX_CATALOG = [
+  ["Particles", "partículas em canvas: smoke | steam | flour | dust | embers | sparkle | snow | petals. Props: kind, color?, density?, intensity? (0–1, dá para ligar na rolagem). Fica absoluta, ocupando o pai."],
+  ["CameraMove", "câmera andando na foto (zoom/pan contínuo ligado à rolagem; nunca 'foto dançando'). Props: media, from {scale,x,y,rotate}, to {...}, height?, pin?, eager?, children (texto por cima)."],
+  ["DepthLayers", "profundidade: camadas em velocidades diferentes. Props: layers [{media? | node?, depth -1..1, style?}], height?, children."],
+  ["MaskReveal", "revelação por recorte que abre ao rolar. Props: media? ou children, shape circle | inset | wipe-up | wipe-left | diagonal, pin?, height?."],
+  ["Crossfade", "fotos que se substituem com a tela presa, legenda acompanha (antes/depois, etapas, linha do tempo). Props: items [{media, title?, text?}]."],
+  ["StackAssemble", "montagem em camadas: cada parte entra de um lado e encaixa em ordem (ingredientes, camadas de bolo, peças). Props: base?, layers [{media? | node?, label?, from top|bottom|left|right}], title?."],
+  ["FrameSequence", "vídeo controlado pela rolagem desenhado em canvas (precisa de 12+ quadros do mesmo enquadramento). Props: frames string[], alt, length?."],
+  ["SplitText", "texto em coreografia (palavra ou letra entra uma a uma; ou acende com a rolagem). Props: text, as h1|h2|h3|p|span, by word|char, mode enter|scroll."],
+  ["Counter", "número que conta até o valor ao aparecer. Props: to, from?, prefix?, suffix?."],
+  ["Ring3D", "carrossel 3D em anel com arrastar (inércia), setas, teclado e pontos; não prende a tela. Props: items [{media, title?, text?}], label?."],
+];
+export function fxCatalogText() {
   return [
-    "Você é o diretor de cena de um estúdio de sites cinematográficos. Leia o pedido, o plano, as fotos disponíveis e o que o cliente pediu nos ajustes.",
-    "Decida as CENAS ANIMADAS sob medida que o desenvolvedor vai programar do zero para este site (não existe catálogo: invente a cena certa para este negócio).",
-    "Regras:",
-    "- TODA animação que o cliente pediu com palavras (ex.: 'uma caixa de presente que desfaz o laço e abre a tampa sozinha', 'carrossel 3D', 'o bolo montando camada por camada', 'texto que se escreve', 'cortina abrindo') vira uma cena, descrita com fidelidade ao pedido. Nunca troque por algo mais simples.",
-    "- Se o cliente não pediu nenhuma, proponha UMA cena assinatura ligada ao produto/serviço (o que o visitante vê no início, o que muda, o estado final).",
-    "- MENOS É MAIS: animação só onde conta a história. O resto da página fica calmo (foto parada e bem enquadrada, texto legível). Nunca coloque efeito em toda foto ou em toda seção.",
-    "- No máximo 2 cenas, a não ser que o cliente tenha pedido mais com palavras. Cada cena diz COMO será feita com o que existe: fotos do cliente (camadas, máscaras, recortes, 3D com CSS), formas desenhadas em código (SVG/CSS 3D com as cores da marca) quando a foto não tem as partes separadas (ex.: uma foto da caixa fechada não tem a tampa solta: a caixa é desenhada em código e a foto do produto aparece dentro), canvas para partículas.",
-    "- Diga a interação: ligada à rolagem (scrub, com ou sem prender a tela), automática ao aparecer, ou por arrastar/tocar (carrossel).",
-    "- Diga como fica no celular e sem animação (prefers-reduced-motion).",
-    'Responda SÓ com JSON: {"scenes":[{"name":"NomeEmPascalCase","request":"o que o cliente pediu, nas palavras dele (ou vazio se foi proposta sua)","description":"roteiro da cena: estado inicial → o que acontece em ordem → estado final","technique":"como construir (camadas/SVG/CSS 3D/canvas, o que anima, quanto tempo/quanta rolagem)","interaction":"scroll-scrub|scroll-pin|on-enter|drag|auto","media":["assets/arquivo.ext"],"after":"id ou tipo da seção depois da qual ela entra (ex.: hero)","mobile":"como fica no celular"}]}',
+    'Técnicas TESTADAS (import { Nome } from "../fx"): já funcionam no celular, sem travar e sem esconder texto. Combine à vontade dentro da SUA cena (ex.: CameraMove com Particles por cima e SplitText no título). Se nenhuma serve, escreva a técnica do zero.',
+    ...FX_CATALOG.map(([n, d]) => `- ${n}: ${d}`),
   ].join("\n");
+}
+
+/** Lições que o Wesley ensinou (valem sempre; as novas chegam pelas reclamações dos ajustes). */
+export const CLIENT_LESSONS = [
+  "O conceito aprovado no plano (ex.: 'A Fumaça': tela escura, fumaça subindo, a pizza aparece ao rolar) TEM que virar a cena principal. Trocar por foto parada é reprovação.",
+  "Animação só onde conta a história. Não pôr efeito em toda foto nem em toda seção.",
+  "Foto nunca 'dança': um movimento contínuo e lento por foto, ou nenhum.",
+  "A foto de cada seção tem que mostrar o que o texto diz (etapa 'mistura' não mostra fogo).",
+  "Usar as fotos, a logo e o nome que o cliente mandou. Nunca inventar nome, logo, horário, endereço ou preço.",
+  "Texto nunca passa por cima de outro texto nem sai da seção ao rolar.",
+  "Das referências estudadas, aprenda a montagem e o código (pode reaproveitar) e crie ideias novas a partir delas; nunca leve nome, textos, fotos ou contatos de outro site. Não repetir a cara de sites que a própria Nexus já entregou.",
+  "Nada de seção dividida (foto de um lado, texto do outro) em sequência só para preencher. A página tem ritmo de filme.",
+];
+
+/** Roteirista (skill grill-me): interroga o pedido e escreve a história da página, cena por cena. */
+export function sceneDirectorGuide({ skills = "", lessons = [], techniques = "", learned = [] } = {}) {
+  return [
+    "Você é o ROTEIRISTA de um estúdio de sites cinematográficos. Antes de escrever, interrogue o pedido como na skill grill-me (o que o visitante precisa sentir e entender, o que o cliente aprovou, o que as fotos realmente mostram) e responda você mesmo cada pergunta com o que está no pedido e no plano.",
+    "Depois escreva as CENAS ANIMADAS sob medida que contam a história deste negócio (não existe catálogo de layout: a cena é inventada para este cliente).",
+    "Regras:",
+    "- TODA animação que o cliente pediu com palavras ou aprovou no conceito do plano (ex.: 'A Fumaça', 'caixa que abre', 'carrossel 3D', 'camada por camada') vira cena, com fidelidade. Nunca troque por algo mais simples. Nunca troque por foto parada.",
+    "- Se o cliente não pediu nenhuma, proponha a cena assinatura ligada ao produto (estado inicial → o que muda → estado final).",
+    "- Animação onde conta a história; o resto da página fica calmo e legível. Site cinematográfico costuma ter a abertura como cena + 1 a 3 momentos fortes; menos é melhor que exagero.",
+    "- Cada cena diz quais TÉCNICAS TESTADAS vai combinar (campo fx) ou 'nova' se precisar programar outra coisa, e quais fotos usa (só fotos cujo conteúdo combina com o momento).",
+    "- Diga a interação (rolagem com/sem prender, ao aparecer, arrastar) e como fica no celular e sem animação.",
+    learned.length ? `- Cenas que a Nexus já aprendeu e passaram em todos os testes (pode REUSAR pelo nome no campo reuse se a técnica servir para ESTA história; o conteúdo vem do cliente novo): ${learned.map((c) => `${c.name} (${String(c.doc).slice(0, 140)})`).join("; ")}` : "",
+    "",
+    fxCatalogText(),
+    techniques ? `\nTécnicas que a Nexus estudou em referências e sites aprovados (aprenda a montagem e parta dela para ideias novas e melhores; nunca leve as informações da referência: nome, textos, fotos, contatos):\n${techniques}` : "",
+    lessons.length ? `\nLições (obrigatórias):\n${lessons.map((l) => `- ${l}`).join("\n")}` : "",
+    skills ? `\nSuas skills:\n${skills}` : "",
+    "",
+    'Responda SÓ com JSON: {"questions":["pergunta curta → resposta"],"scenes":[{"name":"NomeEmPascalCase","request":"o que o cliente pediu/aprovou, nas palavras dele (ou vazio)","description":"roteiro: estado inicial → o que acontece em ordem → estado final","fx":["Particles","CameraMove"] ou ["nova"],"technique":"como montar (camadas, o que anima, quanta rolagem)","interaction":"scroll-scrub|scroll-pin|on-enter|drag|auto","media":["assets/arquivo.ext"],"after":"abertura (a cena É a abertura do site, com nome, frase e botão do WhatsApp) ou id/tipo da seção depois da qual entra","mobile":"como fica no celular","reuse":"NomeDeCenaAprendida ou vazio"}],"avoid":["tipos de seção do kit que NÃO combinam com esta história"]}',
+  ].filter((l) => l !== "").join("\n");
+}
+
+/** Revisor do roteiro (modelo barato, texto curto): confere antes de gastar com código. */
+export function reviewerGuide({ skills = "", lessons = [] } = {}) {
+  return [
+    "Você é o REVISOR do roteiro de um site cinematográfico. Confira o roteiro contra o pedido, o conceito aprovado no plano, o que as fotos mostram e as lições. Seja exigente e curto.",
+    "Reprove se: o conceito aprovado não virou cena; alguma cena usa foto que não combina com o momento; tem animação demais (efeito em tudo) ou de menos (site 'cinematográfico' sem nenhuma cena); a cena inventa dado do negócio; não diz como fica no celular; repete composição de outro site.",
+    lessons.length ? `Lições:\n${lessons.map((l) => `- ${l}`).join("\n")}` : "",
+    skills ? `Skills:\n${skills}` : "",
+    'Responda SÓ com JSON: {"ok":true|false,"problems":["problema concreto → o que mudar"]}',
+  ].filter(Boolean).join("\n");
+}
+export function parseReview(raw) {
+  const problems = (Array.isArray(raw?.problems) ? raw.problems : []).map((x) => String(x ?? "").trim().slice(0, 300)).filter((x) => x.length > 6).slice(0, 8);
+  return { ok: raw?.ok !== false && !problems.length, problems };
 }
 
 const PASCAL = /^[A-Z][A-Za-z0-9]{2,40}$/;
@@ -480,9 +550,8 @@ export function parseScenes(raw, media = [], taken = []) {
   const used = new Set(taken);
   const out = [];
   const list = Array.isArray(raw?.scenes) ? raw.scenes : [];
-  // V47: sem exagero — até 2 cenas, ou as que o cliente pediu com palavras (máximo 4)
-  const asked = list.filter((x) => String(x?.request ?? "").trim().length > 3).length;
-  for (const sc of list.slice(0, Math.min(4, Math.max(2, asked)))) {
+  // V55: quem decide quantas é o roteiro (revisado); limite só de segurança
+  for (const sc of list.slice(0, 5)) {
     let name = String(sc?.name ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[^A-Za-z0-9]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join("");
     if (!/^[A-Z]/.test(name)) name = `Cena${name}`;
     name = name.slice(0, 36);
@@ -502,6 +571,8 @@ export function parseScenes(raw, media = [], taken = []) {
       media: (Array.isArray(sc.media) ? sc.media : []).map((m) => String(m).replace(/^\/+/, "")).filter((m) => have.has(m)).slice(0, 12),
       after: text(sc.after, 40),
       mobile: text(sc.mobile, 400),
+      fx: (Array.isArray(sc.fx) ? sc.fx : []).map((x) => text(x, 30)).filter(Boolean).slice(0, 6),
+      reuse: /^[A-Z][A-Za-z0-9]{2,40}$/.test(String(sc.reuse ?? "")) ? String(sc.reuse) : "",
     });
   }
   return out;
@@ -511,7 +582,7 @@ export function parseScenes(raw, media = [], taken = []) {
  * A "skill" de direção e programação de cenas que a IA forte segue para escrever QUALQUER animação.
  * Não é um modelo pronto: são as regras de ofício (como um estúdio faz) + o contrato do kit.
  */
-export function sceneGuide({ scene, brief, theme, media = [] }) {
+export function sceneGuide({ scene, brief, theme, media = [], skills = "" }) {
   return [
     `Você é um engenheiro criativo sênior (nível Awwwards). Programe do zero a cena "${scene.name}" para o site deste cliente.`,
     "",
@@ -525,11 +596,16 @@ export function sceneGuide({ scene, brief, theme, media = [] }) {
     `Fotos que esta cena pode usar (caminho relativo, passe via props): ${scene.media.length ? scene.media.join(", ") : media.length ? `nenhuma escolhida; disponíveis: ${media.join(", ")}` : "nenhuma (desenhe em código)"}.`,
     theme ? `Tema do site: ${JSON.stringify(theme)}` : "",
     "",
+    scene.fx?.length ? `Técnicas escolhidas pelo roteiro: ${scene.fx.join(", ")}.` : "",
+    fxCatalogText(),
+    "",
     "CONTRATO DO KIT (obrigatório):",
     `- Arquivo src/kit/custom/${scene.name}.tsx com \`export default function ${scene.name}(props: Props)\`. Todo texto e foto vem das props (para a Nexus preencher com o conteúdo do cliente).`,
     '- Animação: import { useScene, gsap, ScrollTrigger } from "../motion"; crie tudo dentro de useScene(ref, (root, mm) => { mm.add("(min-width: 768px)", () => {...}); mm.add("(max-width: 767px)", () => {...}); }, [deps]). O useScene limpa tudo sozinho, recalcula quando fotos/fontes carregam e não roda com prefers-reduced-motion.',
     '- Fotos: import { Media, mediaUrl } from "../Media". <Media media={{src, alt}} /> para <img>; mediaUrl(src) quando precisar da URL (background-image, canvas). src pode vir vazio: a cena continua bonita (forma/cor no lugar).',
     "- Estilo: um <style>{`...`}</style> dentro do componente, com classes prefixadas pelo nome do componente (ex.: .gift-box__lid), usando as variáveis do tema var(--bg) var(--surface) var(--text) var(--muted) var(--accent) var(--accent-text) var(--radius) var(--font-display) var(--font-body). Nada de biblioteca nova (gsap já existe; nada de three.js).",
+    '- WhatsApp: import { whatsappLink } from "../../lib/site"; <a href={whatsappLink("mensagem curta")}>…</a> (nunca monte o link na mão).',
+    scene.after === "abertura" ? "- ESTA CENA É A ABERTURA DO SITE (não tem hero do kit): mostra o nome da marca como <h1>, a frase principal e o botão do WhatsApp logo na primeira tela, legíveis desde o primeiro quadro (a animação acontece em volta/por trás, nunca escondendo o título). Props: brand, title, subtitle, cta e as fotos." : "",
     "- Acessível: textos reais no HTML, alt nas fotos, elementos decorativos com aria-hidden, controles (setas/arrastar) com botões focáveis e aria-label.",
     "",
     "OFÍCIO (é isto que separa cena de estúdio de animação amadora):",
@@ -542,6 +618,7 @@ export function sceneGuide({ scene, brief, theme, media = [] }) {
     "- Sem animação (prefers-reduced-motion) ou antes do JS: o estado FINAL aparece inteiro e legível (a cena nunca esconde conteúdo esperando animar).",
     "- Visual: profundidade (luz, sombra suave, camadas em velocidades diferentes), tipografia display grande, a cor de destaque do tema nos detalhes. Nada genérico.",
     "",
+    skills ? `SUAS SKILLS (programador de cena):\n${skills}\n` : "",
     `Pedido geral do site (contexto): ${String(brief ?? "").slice(0, 1500)}`,
     "",
     "Devolva DOIS blocos:",
@@ -574,9 +651,14 @@ export function ensureScenes(spec, scenes = []) {
   const s = structuredClone(spec);
   for (const sc of scenes) {
     if (s.sections.some((x) => x.type === "custom" && x.component === sc.name)) continue;
-    const at = s.sections.findIndex((x) => x.id === sc.after || x.type === sc.after || (sc.after === "hero" && /^hero-/.test(x.type)));
     const id = sc.name.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase();
     const sec = { type: "custom", id, component: sc.name, props: sc.example ?? {} };
+    if (sc.after === "abertura") {
+      // V55: a cena É a abertura (sem hero do kit por cima)
+      s.sections = [{ ...sec, nav: "Início" }, ...s.sections.filter((x) => !/^hero-/.test(x.type))];
+      continue;
+    }
+    const at = s.sections.findIndex((x) => x.id === sc.after || x.type === sc.after || (sc.after === "hero" && /^hero-/.test(x.type)));
     s.sections.splice(at >= 0 ? at + 1 : Math.min(1, s.sections.length), 0, sec);
   }
   return s;

@@ -588,3 +588,47 @@ export const botImport = createServerFn({ method: "POST" })
     if (data.knowledge.length) await d.from("nexus_bot_knowledge").insert(data.knowledge.map((k) => ({ bot_id: made.id, ...k })));
     return { id: made.id as string };
   });
+
+// ------------------------------------------------------------------------------------------------
+// V55: os especialistas do chat (Fábio, BarberBot…) viram agente de atendimento com um toque
+// ------------------------------------------------------------------------------------------------
+export const chatAgentsForBots = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const me = await who(context);
+    if (!me.isAdmin) return { rows: [] as { id: string; name: string; niche: string; done: boolean }[] };
+    const d = await db();
+    const [{ data: agents }, { data: bots }] = await Promise.all([
+      d.from("nexus_agents").select("id, name, niche, enabled").order("updated_at", { ascending: false }).limit(50),
+      d.from("nexus_bots").select("name").eq("owner_id", me.userId),
+    ]);
+    const have = new Set(((bots ?? []) as any[]).map((b) => String(b.name).toLowerCase()));
+    return { rows: ((agents ?? []) as any[]).map((a) => ({ id: a.id as string, name: a.name as string, niche: a.niche as string, done: have.has(String(a.name).toLowerCase()) })) };
+  });
+
+export const botFromChatAgent = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ agentId: Id }).parse(d))
+  .handler(async ({ context, data }) => {
+    const me = await who(context);
+    if (!me.isAdmin) throw new Error("Só o admin.");
+    const d = await db();
+    const { data: a } = await d.from("nexus_agents").select("name, niche, spec").eq("id", data.agentId).maybeSingle();
+    if (!a) throw new Error("Especialista não encontrado.");
+    const s = (a.spec ?? {}) as any;
+    const list = (t: string, xs: unknown) => (Array.isArray(xs) && xs.length ? `${t}:\n${xs.map((x) => `- ${String(x)}`).join("\n")}` : "");
+    const { BotConfigSchema } = await import("./bots/engine");
+    const config = BotConfigSchema.parse({
+      business: String(a.niche ?? s.niche ?? "").slice(0, 120),
+      persona: [s.role, s.personality].filter(Boolean).join(". ").slice(0, 1200) || undefined,
+      instructions: [s.description, list("Objetivos", s.goals), list("Regras", s.rules), list("O que ele sabe", s.knowledge), list("Como trabalha", s.workflow)].filter(Boolean).join("\n\n").slice(0, 12000),
+      greeting: String(s.greeting ?? "").slice(0, 500),
+    });
+    const { data: made, error } = await d
+      .from("nexus_bots")
+      .insert({ owner_id: me.userId, kind: "agent", name: String(a.name).slice(0, 80), config, allowed_origins: [] })
+      .select("id")
+      .single();
+    if (error) throw new Error(error.message);
+    return { id: made.id as string };
+  });

@@ -289,3 +289,28 @@ export function stripInventedFacts(spec, facts) {
   }
   return removed;
 }
+
+/**
+ * V55: a Nexus pode aprender a MONTAGEM das referências, mas nunca levar as informações delas.
+ * Nome de site/projeto estudado que aparecer no texto do site vira o nome da marca do cliente.
+ */
+export function stripForeignNames(spec, names, brand) {
+  if (!spec || !names?.length || !brand) return 0;
+  const clean = (n) => String(n).replace(/\.(site|com(\.br)?|app|net|io)$/i, "").replace(/[-_]+/g, " ").trim();
+  const list = [...new Set(names.map(clean))].filter((n) => n.length >= 5 && n.toLowerCase() !== String(brand).toLowerCase());
+  if (!list.length) return 0;
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`\\b(${list.map(esc).join("|")})\\b`, "gi");
+  let n = 0;
+  const walk = (o) => {
+    if (typeof o === "string") return o.replace(re, () => (n++, brand));
+    if (Array.isArray(o)) return o.map(walk);
+    if (o && typeof o === "object") {
+      for (const k of Object.keys(o)) if (k !== "src" && k !== "component" && k !== "type" && k !== "id") o[k] = walk(o[k]);
+      return o;
+    }
+    return o;
+  };
+  walk(spec);
+  return n;
+}

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { ensureScenes, learnGuide, makeSpec, parseJson, parseScenes, readSceneFiles, sceneDirectorGuide, sceneGuide, setSiteRules, usesEngine, writeComponents, writeSpec } from "./engine.mjs";
+import { CLIENT_LESSONS, ensureScenes, learnGuide, makeSpec, parseJson, parseReview, parseScenes, readSceneFiles, reviewerGuide, sceneDirectorGuide, sceneGuide, setSiteRules, usesEngine, writeComponents, writeSpec } from "./engine.mjs";
 import { LOGO_PROMPT, optimizeAssets, parseLogoAnswer, parsePhotoCaptions, rewriteRefs, thumbnails } from "./media.mjs";
 import { makeBlueprint, pieceComponent, pieceGuide, similarLearned, usesFreeEngine, writeFreeBase } from "./engine-free.mjs";
 import { customPageGuide, dropCustomPage, fillOrder, makeApp, sampleValue, usesAppEngine, writeApp, writeCustomRegistry } from "./engine-app.mjs";
@@ -176,7 +176,9 @@ export const QUALITY = {
 QUALITY.landing = [...QUALITY.landing, ...QUALITY.common];
 QUALITY.sistema = [...QUALITY.sistema, ...QUALITY.common];
 
-export function rules(job) {
+export function rules(job, over = {}) {
+  // V55: cada agente da equipe recebe as SUAS skills e os SEUS estudos (não tudo para todos)
+  if (over.skills !== undefined || over.studies !== undefined) job = { ...job, ...(over.skills !== undefined ? { skills: over.skills } : {}), ...(over.studies !== undefined ? { studies: over.studies } : {}) };
   const kind =
     job.type === "landing"
       ? [
@@ -211,8 +213,8 @@ export function rules(job) {
     ...(job.studies?.length
       ? [
           "",
-          "Estudos de técnica de projetos de referência. Aprenda a FORMA de fazer (organização, sistema visual, movimento, desempenho) e crie uma solução PRÓPRIA para este cliente: não repita textos, estrutura de seções, nomes de classes nem trechos de código.",
-          ...job.studies.map((st) => `## ${st.name}\n${st.study}${st.techniques ? `\n\nCódigo de movimento desta referência (estude COMO a cena é montada: gsap/ScrollTrigger, pin, scrub, camadas, transições; escreva a SUA versão para este cliente, nunca copie linhas):\n\`\`\`\n${st.techniques}\n\`\`\`` : ""}`),
+          "Estudos de projetos de referência. Aprenda a codar NESTA qualidade: pode reaproveitar a montagem e o estilo do código (organização, sistema visual, movimento, desempenho) e, a partir dele, criar ideias novas e melhores para este cliente. NUNCA leve as informações da referência (nome, textos, fotos, contatos, preços): tudo isso vem deste pedido.",
+          ...job.studies.map((st) => `## ${st.name}\n${st.study}${st.techniques ? `\n\nCódigo de movimento desta referência (pode reaproveitar a montagem: gsap/ScrollTrigger, pin, scrub, camadas, transições; adapte e melhore para este cliente, com o conteúdo DELE):\n\`\`\`\n${st.techniques}\n\`\`\`` : ""}`),
         ]
       : []),
     ...(job.visual ? ["", "Direção visual (estudo das fotos de referência do cliente; siga o estilo, não copie):", job.visual] : []),
@@ -244,9 +246,9 @@ async function askText(job, system, user, strong = "claude") {
     return "";
   }
 }
-async function ask(job, user, { strong = false } = {}) {
+async function ask(job, user, { strong = false, skills, studies } = {}) {
   const messages = [
-    { role: "system", content: rules(job) },
+    { role: "system", content: rules(job, { skills, studies }) },
     { role: "user", content: user },
   ];
   for (let i = 0; i < 3; i++) {
@@ -1034,7 +1036,23 @@ function engineContext(job, plan) {
       ].join("\n")
     : "";
   const ctxBrief = (b) => (variety ? `${b}${variety}` : b);
-  return { brief: ctxBrief(notes ? `${job.brief}\n\n${notes}\nUse em cada seção a foto cujo conteúdo combina com o texto dela.` : job.brief), plan, direction: job.direction, studies, library: job.library, media: engineMedia(), facts, components: landingComponents(job), mustUse: job.mustUse, logo: job.logo ?? null };
+  return {
+    brief: ctxBrief(notes ? `${job.brief}\n\n${notes}\nUse em cada seção a foto cujo conteúdo combina com o texto dela.` : job.brief),
+    plan,
+    direction: job.direction,
+    studies,
+    library: job.library,
+    media: engineMedia(),
+    facts,
+    components: landingComponents(job),
+    mustUse: job.mustUse,
+    logo: job.logo ?? null,
+    // V55: redator da equipe + o que o roteiro decidiu
+    opening: job.opening ?? null,
+    writer: job.agent_skills?.redator ?? "",
+    avoid: job.avoid ?? [],
+    lessons: teamLessons(job),
+  };
 }
 /** Peças do kit de sites que a Nexus já aprendeu (e a que está aprendendo agora). */
 const landingComponents = (job) => (job.components ?? []).filter((c) => c.target === "landing" && c.name && c.code);
@@ -1073,6 +1091,13 @@ async function rememberComponents(job) {
     const file = path.join(WORK, "src", "kit", "custom", `${job.learning.name}.tsx`);
     if (fs.existsSync(file)) out.push({ ...job.learning, code: fs.readFileSync(file, "utf8"), source: job.learn?.ref_name ?? null });
   }
+  // V55: cena sob medida que passou em TUDO (navegador, conferência, segurança) entra na biblioteca da Nexus
+  if (job.type === "landing" && job.scenesPassed)
+    for (const c of projectScenes(job)) {
+      if (learnedScenes(job).some((l) => l.name === c.name) && c.plan?.reuse) continue; // reusada: já está lá
+      const file = path.join(WORK, "src", "kit", "custom", `${c.name}.tsx`);
+      if (fs.existsSync(file)) out.push({ target: "landing", name: c.name, code: fs.readFileSync(file, "utf8"), doc: c.doc, scene: true, example: c.example ?? {}, source: job.plan?.name ?? null });
+    }
   if (job.type === "sistema") {
     for (const p of readApp()?.pages ?? []) {
       const file = path.join(WORK, "src", "custom", `${p.component}.tsx`);
@@ -1111,39 +1136,103 @@ function writeSceneRegistry(job) {
 }
 const SCENE_TRIES = Number(process.env.SCENE_TRIES || 3);
 
-/** Diretor de cena decide o que programar; a IA forte escreve cada cena do zero. */
+/** V55: lições que valem neste projeto (as do Wesley + as que a Nexus tirou de erros e reclamações). */
+const teamLessons = (job) => [...CLIENT_LESSONS, ...(job.lessons ?? [])].slice(0, 24);
+const wantsCinema = (job, plan) => /cinemat|anima|rolagem|scroll|parallax|3d|carrossel|revela|fumaça|camada/i.test(`${job.brief}\n${plan}\n${job.changes ?? ""}`);
+/** Cenas que a Nexus já aprendeu (passaram em tudo em outros projetos) — o roteirista pode reusar. */
+const learnedScenes = (job) => (job.components ?? []).filter((c) => c.target === "landing" && c.scene && !c.project);
+
+/** Roteirista escreve a história; o revisor confere; o programador monta cada cena (técnica testada ou nova). */
 async function customScenes(job, plan) {
   const media = engineMedia();
-  await stage("direção de cena");
-  event("step", "Direção de cena: a Nexus lê o pedido e as fotos e decide as animações que vai programar do zero para este site");
+  const skills = job.agent_skills ?? {};
+  await stage("roteiro das cenas");
+  event("step", "Roteirista: a Nexus interroga o pedido (grill-me) e escreve a história da página, cena por cena");
   const existing = projectScenes(job);
-  const direction = fs.existsSync(path.join(WORK, "DIRECAO-DE-ARTE.md")) ? fs.readFileSync(path.join(WORK, "DIRECAO-DE-ARTE.md"), "utf8").slice(0, 3500) : "";
-  const text = await askText(
-    job,
-    sceneDirectorGuide(),
-    [
-      `Pedido do cliente:\n${job.brief}`,
-      `Plano:\n${String(plan).slice(0, 5000)}`,
-      job.changes ? `O cliente pediu agora (ajuste):\n${job.changes}` : "",
-      `Fotos disponíveis: ${media.length ? media.join(", ") : "nenhuma"}`,
-      photoNotesText(job),
-      job.logo ? `Logo do cliente: ${job.logo}` : "",
-      job.brandName ? `Nome da marca (lido da logo): ${job.brandName}. Use exatamente este nome.` : "",
-      existing.length ? `Cenas que o site já tem: ${existing.map((c) => `${c.name} (${c.doc})`).join("; ")}. Para MUDAR uma delas use o MESMO nome; só crie nova se o pedido for outra coisa; se o pedido não mexe nelas, devolva scenes vazio.` : "",
-      direction ? `Direção de arte:\n${direction}` : "",
-    ].filter(Boolean).join("\n\n"),
-  );
-  const raw = parseJson(text);
+  const direction = fs.existsSync(path.join(WORK, "DIRECAO-DE-ARTE.md")) ? fs.readFileSync(path.join(WORK, "DIRECAO-DE-ARTE.md"), "utf8").slice(0, 2500) : "";
+  const learned = learnedScenes(job);
+  const system = sceneDirectorGuide({ skills: skills.roteirista ?? "", lessons: teamLessons(job), techniques: job.technique_notes ?? "", learned });
+  const context = [
+    `Pedido do cliente:\n${job.brief}`,
+    `Plano aprovado (o conceito aprovado aqui é obrigatório):\n${String(plan).slice(0, 5000)}`,
+    job.changes ? `O cliente pediu agora (ajuste):\n${job.changes}` : "",
+    `Fotos disponíveis: ${media.length ? media.join(", ") : "nenhuma"}`,
+    photoNotesText(job),
+    job.logo ? `Logo do cliente: ${job.logo}` : "",
+    job.brandName ? `Nome da marca (lido da logo): ${job.brandName}. Use exatamente este nome.` : "",
+    existing.length ? `Cenas que o site já tem: ${existing.map((c) => `${c.name} (${c.doc})`).join("; ")}. Para MUDAR uma delas use o MESMO nome; só crie nova se o pedido for outra coisa; se o pedido não mexe nelas, devolva scenes vazio.` : "",
+    direction ? `Direção de arte:\n${direction}` : "",
+  ].filter(Boolean).join("\n\n");
   const keep = new Set(existing.map((c) => c.name));
-  const scenes = parseScenes(raw, media, (job.components ?? []).filter((c) => !keep.has(c.name)).map((c) => c.name));
+  const taken = (job.components ?? []).filter((c) => !keep.has(c.name) && !learned.some((l) => l.name === c.name)).map((c) => c.name);
+  let raw = parseJson(await askText(job, system, context));
+  let scenes = parseScenes(raw, media, taken);
+  // site cinematográfico sem nenhuma cena = reprovado antes de gastar com código
+  if (!scenes.length && !existing.length && wantsCinema(job, plan)) {
+    event("fix", "O roteiro veio sem cena num site cinematográfico; a Nexus pediu de novo");
+    raw = parseJson(await askText(job, system, `${context}\n\nOBRIGATÓRIO: este site é cinematográfico e o roteiro veio sem cena. Escreva pelo menos a cena do conceito aprovado (a abertura).`));
+    scenes = parseScenes(raw, media, taken);
+  }
+  // revisor (modelo barato, texto curto): confere ANTES de virar código
+  if (scenes.length) {
+    await stage("revisando o roteiro");
+    const review = parseReview(
+      parseJson(
+        await askText(
+          job,
+          reviewerGuide({ skills: skills.revisor ?? "", lessons: teamLessons(job) }),
+          [`Pedido:\n${String(job.brief).slice(0, 2000)}`, `Plano aprovado:\n${String(plan).slice(0, 2500)}`, photoNotesText(job), `Roteiro:\n${JSON.stringify({ scenes, avoid: raw?.avoid ?? [] }).slice(0, 6000)}`].filter(Boolean).join("\n\n"),
+          false,
+        ),
+      ),
+    );
+    if (!review.ok) {
+      event("fix", `Revisor reprovou o roteiro (${review.problems.length} ponto(s)); o roteirista refaz uma vez`, { code: review.problems.map((p) => `- ${p}`).join("\n"), path: "roteiro" });
+      const again = parseJson(await askText(job, system, `${context}\n\nSeu roteiro anterior:\n${JSON.stringify(scenes).slice(0, 5000)}\n\nO revisor reprovou por:\n- ${review.problems.join("\n- ")}\n\nCorrija todos os pontos e devolva o JSON completo.`));
+      const fixed = parseScenes(again, media, taken);
+      if (fixed.length) {
+        scenes = fixed;
+        raw = again;
+      }
+    } else event("test", "Revisor aprovou o roteiro");
+  }
+  job.avoid = (Array.isArray(raw?.avoid) ? raw.avoid : []).map((x) => String(x).slice(0, 30)).slice(0, 8);
   if (!scenes.length) {
-    if (!existing.length) event("info", "A direção de cena não propôs cena nova; o site segue com as cenas do kit.");
+    if (!existing.length) event("info", "O roteiro não propôs cena nova; o site segue com as cenas do kit.");
     return;
   }
-  event("file", `Cenas que a Nexus vai programar: ${scenes.map((s) => s.name).join(", ")}`, { path: "cenas.json", code: JSON.stringify(scenes, null, 2).slice(0, 2500) });
-  for (const sc of scenes) await writeScene(job, sc);
+  event("file", `Roteiro aprovado: ${scenes.map((s) => `${s.name}${s.reuse ? ` (reusa ${s.reuse})` : s.fx?.length ? ` [${s.fx.join("+")}]` : ""}`).join(", ")}`, { path: "roteiro.json", code: JSON.stringify(scenes, null, 2).slice(0, 2500) });
+  for (const sc of scenes) {
+    const base = sc.reuse && learned.find((c) => c.name === sc.reuse);
+    if (base) {
+      // cena aprendida que serve para esta história: entra com o conteúdo do cliente novo (props), sem reescrever
+      const comp = { ...base, project: true, after: sc.after, plan: { ...sc, name: base.name } };
+      job.components = [...(job.components ?? []).filter((c) => c.name !== base.name), comp];
+      event("info", `Reusando a cena aprendida ${base.name}: ${sc.description.slice(0, 140)}`);
+      continue;
+    }
+    await writeScene(job, sc);
+  }
   job.mustUse = projectScenes(job).map((c) => c.name);
+  job.opening = projectScenes(job).find((c) => c.after === "abertura")?.name ?? null;
   writeSceneRegistry(job);
+}
+
+/** Código de referências estudadas que combina com a cena (para aprender a montagem, não a informação). */
+function studyCodeFor(job, sc) {
+  const want = new Set(`${sc.description} ${sc.technique} ${(sc.fx ?? []).join(" ")} ${sc.interaction}`.toLowerCase().match(/[a-zà-ú0-9]{4,}/g) ?? []);
+  const KEYS = ["scrolltrigger", "pin", "scrub", "timeline", "canvas", "particle", "clip", "mask", "parallax", "rotatey", "preserve-3d", "carousel", "carrossel", "stagger", "split", "counter", "sequence", "frame", "drag", "pointer"];
+  return (job.study_code ?? [])
+    .map((st) => {
+      const low = st.code.toLowerCase();
+      let n = 0;
+      for (const k of KEYS) if (low.includes(k) && [...want].some((w) => k.startsWith(w.slice(0, 5)) || w.startsWith(k.slice(0, 5)))) n++;
+      return { st, n };
+    })
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n)
+    .slice(0, 2)
+    .map(({ st }) => ({ name: st.name, study: "Referência estudada: aprenda a montagem e o estilo do código; pode reaproveitar e melhorar. As informações (nome, textos, fotos, contatos) NÃO vêm dela.", techniques: st.code }));
 }
 
 /** A IA forte escreve (ou reescreve com os problemas achados) UMA cena. */
@@ -1157,7 +1246,13 @@ async function writeScene(job, sc, problems = []) {
     : "";
   event("step", problems.length ? `Cena ${sc.name}: corrigindo o que o teste achou` : `Cena sob medida ${sc.name}: ${sc.description.slice(0, 180)}`);
   const notes = photoNotesText(job);
-  const files = await ask(job, sceneGuide({ scene: sc, brief: job.brief, theme, media: engineMedia() }) + (notes ? `\n\n${notes}` : "") + extra, { strong: problems.length > 1 ? "codex" : "claude" });
+  const cena = job.agent_skills?.cena;
+  const files = await ask(job, sceneGuide({ scene: sc, brief: job.brief, theme, media: engineMedia(), skills: cena ?? "" }) + (notes ? `\n\n${notes}` : "") + extra, {
+    strong: problems.length > 1 ? "codex" : "claude",
+    // o programador recebe só as skills dele e o código de referência que combina com ESTA cena
+    ...(cena ? { skills: "" } : {}),
+    ...(job.study_code ? { studies: studyCodeFor(job, sc) } : {}),
+  });
   const code = files.find((f) => f.path === `src/kit/custom/${sc.name}.tsx`);
   if (!code) {
     event("info", `A IA não entregou o código da cena ${sc.name}.`);
@@ -1352,6 +1447,7 @@ async function sceneGate(job, res, fixes) {
     const bad = Object.keys(issues);
     if (!bad.length) {
       event("test", `Cenas sob medida aprovadas no navegador: ${projectScenes(job).map((c) => c.name).join(", ")}`);
+      job.scenesPassed = true;
       return res;
     }
     event("fix", `Teste das cenas (rodada ${round}): ${bad.length} cena(s) com problema`, { code: bad.map((n) => `${n}:\n- ${issues[n].join("\n- ")}`).join("\n\n").slice(0, 3000), path: "cenas" });
@@ -1870,6 +1966,12 @@ function refreshKit() {
   let n = 0;
   for (const f of fs.readdirSync(from)) {
     const src = path.join(from, f);
+    if (f === "fx") {
+      // V55: técnicas testadas sempre na versão mais nova (projetos antigos ganham a pasta)
+      fs.cpSync(src, path.join(WORK, "src", "kit", "fx"), { recursive: true });
+      n++;
+      continue;
+    }
     if (!fs.statSync(src).isFile()) continue; // a pasta custom/ (cenas do projeto) fica como está
     fs.copyFileSync(src, path.join(WORK, "src", "kit", f));
     n++;
@@ -1931,7 +2033,50 @@ async function prepareClientMedia(job) {
     const n = rewriteRefs(WORK, map);
     event("info", `${Object.keys(map).length} foto(s) convertida(s) para WebP leve (o site não trava ao rolar)${n ? `; ${n} arquivo(s) do projeto atualizados` : ""}.`);
   }
-  setSiteRules({ brandName: job.brandName ?? "", logo: job.logo ?? "", facts: [job.brief, job.changes].filter(Boolean).join("\n") });
+  setSiteRules({ brandName: job.brandName ?? "", logo: job.logo ?? "", facts: [job.brief, job.changes].filter(Boolean).join("\n"), foreign: job.study_names ?? [] });
+}
+
+/**
+ * V55: ajuste pequeno (trocar texto, cor, número, link) edita o site.json direto, sem refazer direção,
+ * roteiro e plano — rápido e quase sem gasto. Se o pedido mexe em estrutura, foto nova ou cena, segue o caminho normal.
+ */
+export function applyQuickEdits(spec, edits) {
+  let n = 0;
+  const list = (Array.isArray(edits) ? edits : []).filter((e) => typeof e?.find === "string" && e.find.length >= 2 && typeof e?.replace === "string").slice(0, 30);
+  const walk = (o) => {
+    if (typeof o === "string") {
+      let v = o;
+      for (const e of list) if (v.includes(e.find)) { v = v.split(e.find).join(e.replace); n++; }
+      return v;
+    }
+    if (Array.isArray(o)) return o.map(walk);
+    if (o && typeof o === "object") {
+      for (const k of Object.keys(o)) if (k !== "type" && k !== "component" && k !== "id") o[k] = walk(o[k]);
+      return o;
+    }
+    return o;
+  };
+  walk(spec);
+  return n;
+}
+async function quickAdjust(job) {
+  const spec = readSpec();
+  if (!spec) return false;
+  await stage("vendo se é ajuste rápido");
+  const text = await askText(
+    job,
+    'Você decide se um pedido de ajuste num site pronto é PEQUENO: só trocar textos, números, cores (#hex do tema), links ou contatos que JÁ existem no site.json. Se for, devolva as trocas exatas. Se pedir seção nova, tirar/mover seção, foto nova, animação/cena, layout ou "melhorar/refazer", NÃO é pequeno. Responda SÓ JSON: {"small":true,"edits":[{"find":"trecho exato que existe hoje","replace":"novo"}]} ou {"small":false}',
+    `Pedido de ajuste:\n${job.changes}\n\nsite.json atual:\n${JSON.stringify(spec).slice(0, 24000)}`,
+    false,
+  );
+  const raw = parseJson(text);
+  if (!raw?.small) return false;
+  const n = applyQuickEdits(spec, raw.edits);
+  if (!n) return false;
+  writeSpec(WORK, spec);
+  event("step", `Ajuste rápido: ${n} troca(s) direto no site, sem refazer direção, roteiro e plano`, { path: "src/content/site.json", code: JSON.stringify(raw.edits, null, 2).slice(0, 1500) });
+  await publishPreview(job, "ajuste rápido");
+  return true;
 }
 
 async function main() {
@@ -1961,9 +2106,10 @@ async function main() {
   }
   const assetNote = job.assets?.length ? `\nFotos fornecidas pelo cliente para usar no site sem recriá-las, em public/assets/ (use com \`\${import.meta.env.BASE_URL}assets/nome\`): ${job.assets.join(", ")}. Use estas fotos como os elementos visuais solicitados; não gere imagens substitutas para elas.` : "";
   const plan = typeof job.plan === "string" ? job.plan : JSON.stringify(job.plan, null, 2);
-  if (job.type !== "livre") await artDirection(job, plan);
   // V39: landing com o kit → a Nexus monta o site; o modelo só preenche o plano (JSON) e não escreve código
   const engine = job.type !== "sistema" && usesEngine(WORK);
+  const quick = Boolean(engine && job.base && job.changes && job.mode !== "learn" && (await quickAdjust(job)));
+  if (job.type !== "livre" && !quick) await artDirection(job, plan);
   const appEngine = job.type === "sistema" && usesAppEngine(WORK);
   const freeEngine = job.type === "livre" && usesFreeEngine(WORK);
   let freeStart = null;
@@ -1973,9 +2119,9 @@ async function main() {
     if (job.base) for (const c of readSceneFiles(WORK)) if (!(job.components ?? []).some((x) => x.name === c.name)) job.components = [...(job.components ?? []), c];
     writeComponents(WORK, landingComponents(job));
     if (job.mode === "learn") await learnComponent(job);
-    else await customScenes(job, plan);
+    else if (!quick) await customScenes(job, plan);
   }
-  if (engine) await engineSite(job, plan);
+  if (engine && !quick) await engineSite(job, plan);
   if (appEngine) await engineApp(job, plan);
   const steps = engine || appEngine || freeEngine
     ? []
@@ -2021,24 +2167,15 @@ async function main() {
   }
 
   if (engine && res.ok && projectScenes(job).length) res = await sceneGate(job, res, fixes);
-  res = engine ? await engineGate(job, plan, res, fixes) : appEngine ? await engineAppGate(job, plan, res, fixes) : freeEngine ? await freeGate(job, res, fixes) : await qualityGate(job, res, fixes);
+  res = quick ? res : engine ? await engineGate(job, plan, res, fixes) : appEngine ? await engineAppGate(job, plan, res, fixes) : freeEngine ? await freeGate(job, res, fixes) : await qualityGate(job, res, fixes);
 
   if (res.ok && !job.base && job.fingerprint?.length) {
     const basePrints = printsOf(path.join(HERE, "templates", job.type));
     let c = copyCheck(WORK, job.fingerprint, basePrints);
     console.log(`trava contra cópia: ${c.same}/${c.total} linhas iguais às referências`);
-    for (let round = 1; round <= 2 && c.same >= 15 && c.ratio > 0.12; round++) {
-      await stage(`refazendo partes copiadas (${round})`);
-      const files = await ask(
-        job,
-        `${pickContext(WORK, c.files.slice(0, 6))}\n\nEstes arquivos ficaram parecidos demais com um projeto de referência (${Math.round(c.ratio * 100)}% das linhas iguais): ${c.files.slice(0, 6).join(", ")}.\nReescreva-os com solução e código PRÓPRIOS (outra estrutura, outros nomes, outra forma de animar), mantendo o que eles fazem para este cliente. Devolva só os arquivos alterados.`,
-        { strong: "claude" },
-      );
-      if (!applyLive(files, "Reescrita própria").length) break;
-      res = await fixLoop(job, "pós-reescrita");
-      fixes.push(...res.fixes);
-      c = copyCheck(WORK, job.fingerprint, basePrints);
-    }
+    // V55: sem trava — a Nexus PODE aprender o código das referências estudadas (estilo e montagem);
+    // o que ela não pode levar são as INFORMAÇÕES delas (nomes, textos, contatos), e isso a Nexus tira no site.json.
+    if (c.same) event("info", `Código aprendido das referências: ${Math.round(c.ratio * 100)}% das linhas seguem a montagem estudada (textos e dados são só deste cliente).`);
     copyInfo = { same: c.same, total: c.total, ratio: Math.round(c.ratio * 1000) / 10 };
   }
 
@@ -2128,7 +2265,7 @@ async function main() {
     }
   }
 
-  if (fixes.length) {
+  if (fixes.length || (job.changes && !quick)) {
     await stage("aprendendo com os erros");
     try {
       const r = await api("POST", {
@@ -2137,9 +2274,9 @@ async function main() {
           {
             role: "system",
             content:
-              'Transforme erros corrigidos em regras curtas para não repetir em projetos futuros. Responda só JSON: {"lessons":["regra 1","regra 2"]} (no máximo 4, cada uma com até 200 caracteres, geral e não ligada a este cliente).',
+              'Transforme erros corrigidos E reclamações do cliente sobre qualidade (animação demais, foto errada, texto por cima, copiou outro site, ficou sem cinema…) em regras curtas para não repetir em projetos futuros. Troca de informação (texto, telefone, preço) NÃO é lição. Responda só JSON: {"lessons":["regra 1","regra 2"]} (no máximo 4, cada uma com até 200 caracteres, geral e não ligada a este cliente; lista vazia se não houver lição).',
           },
-          { role: "user", content: JSON.stringify(fixes).slice(0, 12_000) },
+          { role: "user", content: `${job.changes ? `Pedido/reclamação do cliente neste ajuste:\n${String(job.changes).slice(0, 3000)}\n\n` : ""}Erros corrigidos:\n${JSON.stringify(fixes).slice(0, 10_000)}` },
         ],
       });
       const m = /\{[\s\S]*\}/.exec(r.content || "");
