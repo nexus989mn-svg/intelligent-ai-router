@@ -7,6 +7,13 @@ import type { SectionId } from "@/components/nexus/functions-nav";
 type Item = { titulo: string; oque: string; onde: string; abrir?: SectionId; comando?: string; requer?: string };
 const VERSOES: { v: string; itens: Item[] }[] = [
   {
+    v: "V61.3",
+    itens: [
+      { titulo: "Barreira contra modelo achatado", oque: "Se o 3D sair sem volume (uma folha, um plano), não é aceito: a Nexus gera de novo com outra semente (até 3 vezes) e avisa se não der.", onde: "Gerador 3D (automático)", abrir: "mesh3d" },
+      { titulo: "Quando a IA de imagem recusa a foto", oque: "Se o filtro da IA grátis recusar, a Nexus tenta um pedido neutro e depois a imagem do Gemini; o painel diz qual etapa recusou e por quê.", onde: "Gerador 3D → notas do preparo", abrir: "mesh3d" },
+    ],
+  },
+  {
     v: "V61.2",
     itens: [
       { titulo: "Cópia fiel da foto", oque: "Qualquer foto, no estilo da própria foto (pessoa, personagem, monstro, animal ou objeto). A Nexus identifica o que é, o estilo e o que não pode faltar; personagem vira corpo inteiro em pose T antes do 3D; o conferente compara com a foto, cobra cada item e refaz se ficar diferente.", onde: "Gerador 3D → aba Personagem → Enviar foto e copiar (ou Criar, que agora faz o mesmo preparo)", abrir: "mesh3d", requer: "IA de visão grátis (Gemini em Provedores) e as filas grátis do Hugging Face." },

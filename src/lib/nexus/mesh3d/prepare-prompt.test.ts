@@ -22,3 +22,16 @@ describe("cópia fiel — pedido de preparo (V61.2)", () => {
     expect(p).toMatch(/white sole/);
   });
 });
+
+describe("pedido neutro quando o filtro recusa (V61.3)", () => {
+  it("personagem continua em pose T, sem nomes nem descrição", () => {
+    const p = cleanPrompt({ ...base, kind: "character", style: "anime", must_have: ["horns"] }, { neutral: true });
+    expect(p).toMatch(/T-pose/);
+    expect(p).not.toMatch(/demon|horns|armor/i);
+  });
+  it("objeto: só isolar, mesma pose", () => {
+    const p = cleanPrompt({ ...base, kind: "object", style: "", must_have: [] }, { neutral: true });
+    expect(p).toMatch(/same pose/);
+    expect(p).not.toMatch(/demon/i);
+  });
+});

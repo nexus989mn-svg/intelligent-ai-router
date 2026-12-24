@@ -138,7 +138,7 @@ export async function mesh3dPrepareCore(data: z.infer<typeof mesh3dPrepareInput>
       const t1 = Date.now();
       try {
         const tokens = await hfTokens(supabaseAdmin);
-        const clean = await cleanPhoto(original, a, tokens);
+        const clean = await cleanPhoto(original, a, tokens, { admin: supabaseAdmin });
         await logActivity(supabaseAdmin, {
           queue: "midia",
           caller: "painel-3d",
@@ -176,7 +176,12 @@ export async function mesh3dPrepareCore(data: z.infer<typeof mesh3dPrepareInput>
           error: String(e?.message ?? e),
           status: "prepare",
         });
-        notes.push("Preparo da foto indisponível agora; usando a foto original");
+        const m = String(e?.message ?? e);
+        notes.push(
+          /content filter/i.test(m)
+            ? "A IA de imagem grátis recusou esta foto pelo filtro dela (também no pedido neutro e no Gemini); o 3D foi feito com a foto original, só sem o fundo"
+            : `Preparo da foto indisponível agora (${m.slice(0, 120)}); usando a foto original`,
+        );
       }
     }
   } catch {

@@ -1034,6 +1034,20 @@ function Generator({
         raf = requestAnimationFrame(loop);
       };
       loop();
+      // V61.3: barreira de modelo achatado (uma folha, um plano): não serve como 3D, gera de novo com outra semente
+      {
+        const d = box.getSize(new THREE.Vector3()).toArray().sort((x, y) => x - y);
+        const flat = d[2]! > 0 && d[0]! / d[2]! < 0.06;
+        if (flat && model.fresh && model.id && !animated) {
+          processed.current.add(model.id);
+          if (model.fresh < 3) {
+            toast.error(`O modelo saiu achatado (sem volume, ${Math.round((d[0]! / d[2]!) * 100)}% de espessura): não serve. Gerando de novo com outra semente (tentativa ${model.fresh + 1} de 3)…`);
+            void run("shape", settings, model.fresh + 1);
+          } else {
+            toast.error("O modelo saiu achatado nas 3 tentativas. A IA 3D grátis não entendeu esta foto: tente uma foto com o corpo inteiro, de frente e com fundo limpo.");
+          }
+        }
+      }
       if (model.id && !animated && !processed.current.has(model.id)) {
         processed.current.add(model.id);
         postProcess(model, obj).catch((e) => console.warn("[3d-post]", e?.message ?? e));

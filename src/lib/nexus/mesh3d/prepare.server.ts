@@ -110,9 +110,14 @@ Reply JSON {"label": short english name, "description": english, precise: shape,
 }
 
 /** V61.2: pedido para a IA de imagem conforme o que é a foto (personagem vira corpo inteiro em pose T). */
-export function cleanPrompt(a: Analysis): string {
+export function cleanPrompt(a: Analysis, opts: { neutral?: boolean } = {}): string {
   const keep = a.must_have.length ? ` It must keep: ${a.must_have.join(", ")}.` : "";
   const style = a.style ? ` Keep the same ${a.style} style.` : " Keep the same art style.";
+  // pedido neutro (quando o filtro da IA recusa): sem nomes nem descrição
+  if (opts.neutral && a.kind === "character")
+    return `Full-body view of the exact same character from this image, front view, standing in a T-pose (arms straight out to the sides), the whole body from head to feet visible, centered on a plain pure white background, soft even lighting. Same face, hair, outfit, colors, markings and art style. Remove the background, glow and effects. Do not add anything.`;
+  if (opts.neutral)
+    return `Keep exactly the same subject, same pose, same colors, same details and same art style as in this image. Only remove the background, glow, light effects and smoke, and place it centered on a plain pure white background with soft even lighting. Do not change or add anything.`;
   return (
     a.kind === "character"
       ? `Full-body character sheet of this exact same ${a.label}, front view, standing in a T-pose (arms straight out to the sides, palms down, legs slightly apart), the whole body from head to feet fully visible and centered on a plain pure white background, soft even lighting. Same face, same hairstyle, same outfit, same colors, same markings and accessories (${a.description}).${keep}${style} Remove all effects, aura, smoke and scenery. Do not add anything.`
@@ -125,9 +130,48 @@ export async function cleanPhoto(
   img: { bytes: Uint8Array; mime: string },
   a: Analysis,
   tokens: { label: string; tok: string | null }[],
+  opts: { admin?: any } = {},
 ) {
-  const prompt = cleanPrompt(a);
   const errors: string[] = [];
+  // 1º pedido completo; se o filtro da IA recusar, 2º pedido neutro; se recusar de novo, imagem do Gemini (se a chave permitir)
+  for (const neutral of [false, true]) {
+    const prompt = cleanPrompt(a, { neutral });
+    try {
+      return await kontextRun(img, prompt, tokens, errors);
+    } catch (e: any) {
+      if (!/content filter/i.test(String(e?.message ?? e))) break;
+    }
+  }
+  if (opts.admin) {
+    try {
+      return await geminiEdit(opts.admin, img, cleanPrompt(a, { neutral: true }));
+    } catch (e: any) {
+      errors.push(`gemini-imagem: ${String(e?.message ?? e).slice(0, 120)}`);
+    }
+  }
+  throw new Error(`kontext: ${errors.join(" | ")}`);
+}
+
+/** Edição de imagem pelo Gemini (modelo de imagem), usada só quando o Kontext recusa. */
+async function geminiEdit(admin: any, img: { bytes: Uint8Array; mime: string }, prompt: string) {
+  const g = await geminiKey(admin);
+  if (!g) throw new Error("sem chave Gemini");
+  let bin = "";
+  for (let i = 0; i < img.bytes.length; i += 0x8000) bin += String.fromCharCode(...img.bytes.subarray(i, i + 0x8000));
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image:generateContent?key=${g.key}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }, { inline_data: { mime_type: img.mime, data: btoa(bin) } }] }], generationConfig: { responseModalities: ["IMAGE"] } }),
+    signal: AbortSignal.timeout(90_000),
+  });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const part = ((await r.json()).candidates?.[0]?.content?.parts ?? []).find((p: any) => p.inline_data?.data || p.inlineData?.data);
+  const d = part?.inline_data ?? part?.inlineData;
+  if (!d?.data) throw new Error("sem imagem");
+  return { bytes: Uint8Array.from(atob(d.data), (c) => c.charCodeAt(0)), mime: d.mime_type ?? d.mimeType ?? "image/png", key: "gemini-imagem" };
+}
+
+async function kontextRun(img: { bytes: Uint8Array; mime: string }, prompt: string, tokens: { label: string; tok: string | null }[], errors: string[]) {
   for (const t of tokens) {
     try {
       const g = new GradioSession(KONTEXT_SPACE, t.tok);
@@ -149,7 +193,10 @@ export async function cleanPhoto(
         key: t.label,
       };
     } catch (e: any) {
-      errors.push(`${t.label}: ${String(e?.message ?? e).slice(0, 160)}`);
+      const m = String(e?.message ?? e);
+      errors.push(`${t.label}: ${m.slice(0, 160)}`);
+      // recusa do filtro vale para todas as chaves: não adianta esperar nas outras
+      if (/content filter/i.test(m)) throw new Error(`content filter: ${m.slice(0, 120)}`);
     }
   }
   throw new Error(`kontext: ${errors.join(" | ")}`);
