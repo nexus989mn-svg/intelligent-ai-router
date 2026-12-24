@@ -2404,14 +2404,95 @@ async function remixContent(job, plan) {
 
 /** V59.1 — Ajuste cirúrgico: num site pronto, a IA aponta SÓ as trocas do pedido (arquivo, trecho exato, novo
  *  trecho). Nada de refazer cópia, cores, fontes ou objeto. Imagem nova só nos arquivos que o pedido envolve. */
+/** V59.2 — seletores que o JavaScript do site usa (#id, .classe): apagar o elemento quebra o script inteiro. */
+export function jsAnchors(texts) {
+  const ids = new Set();
+  for (const t of texts) {
+    for (const m of t.matchAll(/(?:\$|\bq|querySelector(?:All)?|closest|matches)\(\s*['"`]([^'"`]{1,80})['"`]/g))
+      for (const id of m[1].matchAll(/#([A-Za-z][\w-]*)/g)) ids.add(id[1]);
+    for (const m of t.matchAll(/getElementById\(\s*['"`]([\w-]+)['"`]/g)) ids.add(m[1]);
+  }
+  return [...ids];
+}
+
+/** V59.2 — troca que some com um id usado pelo JavaScript (o script para e leva junto animações e o 3D). */
+export function editDropsAnchor(e, anchors) {
+  const has = (t, id) => new RegExp(`id\\s*=\\s*["']?${id.replace(/[-]/g, "\\-")}(?=["'\\s>])`).test(t);
+  return anchors.filter((id) => has(e.find, id) && !has(e.replace, id));
+}
+
+/** V59.2 — aplica as trocas sobre o original; devolve o que entrou e o que não entrou (com o motivo). */
+export function applyEdits(root, edits, anchors, original) {
+  const now = new Map();
+  let n = 0;
+  const missed = [];
+  for (const e of edits ?? []) {
+    const f = String(e?.file ?? "").replace(/^\.?\//, "");
+    const p = path.join(root, f);
+    if (!f || !original.has(f) || typeof e.find !== "string" || typeof e.replace !== "string" || !e.find) { missed.push(`${f || "?"}: arquivo ou trecho inválido`); continue; }
+    const dropped = editDropsAnchor(e, anchors);
+    if (dropped.length) { missed.push(`${f}: a troca apagava #${dropped.join(", #")}, que o JavaScript usa (o script quebraria). Mantenha o elemento com o id; para esconder ponha style="display:none" nele`); continue; }
+    const t = now.get(f) ?? original.get(f);
+    const at = t.indexOf(e.find);
+    if (at < 0) { missed.push(`${f}: trecho não existe: ${e.find.slice(0, 80)}`); continue; }
+    if (t.indexOf(e.find, at + 1) >= 0) { missed.push(`${f}: trecho aparece mais de uma vez, mande um trecho maior e único: ${e.find.slice(0, 80)}`); continue; }
+    now.set(f, t.slice(0, at) + e.replace + t.slice(at + e.find.length));
+    n++;
+  }
+  for (const [f, t] of original) fs.writeFileSync(path.join(root, f), now.get(f) ?? t);
+  return { n, missed };
+}
+
+/** V59.2 — abre o site estático no navegador (celular e computador, rolando) e devolve os erros de JavaScript. */
+async function staticPageErrors() {
+  const out = "dist-chk";
+  const dir = path.join(WORK, out);
+  const b = await sh("node", ["static-build.mjs", "--outDir", out], { timeout: 120_000 });
+  if (!b.ok) return [`não montou: ${b.out.slice(-200)}`];
+  const http = await import("node:http");
+  const types = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".ttf": "font/ttf", ".woff2": "font/woff2", ".glb": "model/gltf-binary" };
+  const server = http.createServer((req, res) => {
+    const rel = decodeURIComponent(String(req.url).split("?")[0]).replace(/^\/+/, "") || "index.html";
+    const f = path.join(dir, rel);
+    if (!f.startsWith(dir) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { "Content-Type": types[path.extname(f).toLowerCase()] ?? "application/octet-stream" });
+    fs.createReadStream(f).pipe(res);
+  });
+  await new Promise((ok) => server.listen(0, "127.0.0.1", ok));
+  const errors = new Set();
+  try {
+    const { chromium } = await import("playwright-core");
+    const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+    for (const vp of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+      const ctx = await browser.newContext({ viewport: vp, isMobile: vp.width < 800, hasTouch: vp.width < 800 });
+      const page = await ctx.newPage();
+      page.on("pageerror", (e) => errors.add(e.message.slice(0, 200)));
+      await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: "load", timeout: 30_000 }).catch(() => {});
+      await page.waitForTimeout(800);
+      const h = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
+      for (let y = 0; y < Math.min(h, 20000); y += 900) { await page.evaluate((v) => window.scrollTo(0, v), y).catch(() => {}); await page.waitForTimeout(40); }
+      await ctx.close();
+    }
+    await browser.close();
+  } catch (e) {
+    console.error("conferência rápida:", e.message);
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return [...errors];
+}
+
 async function surgicalAdjust(job) {
   setAgent("Ajuste cirúrgico");
   await stage("achando no código só o que você pediu");
-  event("step", `Ajuste só do que foi pedido, em cima da versão anterior: "${String(job.changes ?? "").slice(0, 160)}"`);
+  await event("step", `Ajuste só do que foi pedido, em cima da versão anterior: "${String(job.changes ?? "").slice(0, 160)}"`);
   const files = listFiles(WORK).filter((f) => /\.(html?|css|m?js|json|svg)$/i.test(f) && !/three\.module|\.min\.|node_modules|dist|package(-lock)?\.json|static-build/.test(f));
+  const original = new Map(files.map((f) => [f, fs.readFileSync(path.join(WORK, f), "utf8")]));
+  const anchors = jsAnchors([...original].filter(([f]) => /\.m?js$/i.test(f)).map(([, t]) => t).concat([...original].filter(([f]) => /\.html?$/i.test(f)).flatMap(([, t]) => [...t.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]))));
   const words = String(job.changes ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 3);
   const score = (t) => words.reduce((n, w) => n + (t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(w) ? 1 : 0), 0);
-  const withText = files.map((f) => ({ f, t: fs.readFileSync(path.join(WORK, f), "utf8") })).sort((a, b) => score(b.t) - score(a.t) || a.t.length - b.t.length);
+  const withText = [...original].map(([f, t]) => ({ f, t })).sort((a, b) => score(b.t) - score(a.t) || a.t.length - b.t.length);
   let budget = 60_000;
   const shown = [];
   for (const x of withText) {
@@ -2423,39 +2504,58 @@ async function surgicalAdjust(job) {
   const imgs = listFiles(WORK).filter((f) => /\.(png|jpe?g|webp|avif)$/i.test(f) && !/node_modules|dist/.test(f));
   const SYS = [
     "Você faz um AJUSTE CIRÚRGICO num site pronto: mude SÓ o que o dono pediu e mais NADA (nada de trocar cores, fontes, textos, layout ou animações que ele não citou).",
-    "Para cada mudança devolva o arquivo, o trecho EXATO que existe hoje (copiado do código, curto, único) e o trecho novo.",
+    "Para cada mudança devolva o arquivo, o trecho EXATO que existe hoje (copiado do código, único no arquivo) e o trecho novo.",
+    `NUNCA apague nem renomeie elementos com estes ids, porque o JavaScript do site usa e o script inteiro (animações, 3D, menus) para de funcionar: #${anchors.join(", #") || "(nenhum)"}.`,
+    "Para TIRAR algo que tem um desses ids (ex.: botão Menu): mantenha o elemento e o id e ponha style=\"display:none\" nele (o atributo hidden sozinho NÃO esconde quando o CSS do site define display). Para TROCAR um botão por ícones: mantenha o elemento com o id (pode ficar escondido) e adicione os ícones ao lado, ou ponha os ícones DENTRO dele.",
+    "Ícones: use SVG inline (sem biblioteca externa) com aria-label; links que o dono não passou ficam com href=\"#\" e você avisa em 'fora'.",
     "Se o pedido envolver imagens (foto vazia, trocar foto), liste os arquivos de imagem e descreva a foto nova do negócio do cliente.",
     "Se não der para fazer algo do pedido, diga em 'fora'.",
     'Responda SÓ JSON: {"edits":[{"file":"caminho","find":"trecho exato atual","replace":"trecho novo"}],"imagens":{"caminho/da/imagem.webp":{"gerar":"prompt em inglês de foto realista","busca":"2 a 4 palavras em inglês"}},"fora":""}',
   ].join("\n");
   const ctx = `PEDIDO DO DONO:\n${job.changes}\n\nNEGÓCIO:\n${String(job.brief ?? "").slice(0, 1200)}\n\nIMAGENS DO SITE:\n${imgs.slice(0, 80).join("\n")}\n\nCÓDIGO:\n${shown.join("\n\n")}`;
+
+  await stage("conferindo o site antes do ajuste");
+  const before = new Set(await staticPageErrors());
+  // V59.2 — versão anterior já quebrada (ex.: um ajuste antigo apagou um id): a IA recebe o erro e o id que sumiu para consertar junto
+  const html = [...original].filter(([f]) => /\.html?$/i.test(f)).map(([, t]) => t).join("\n");
+  const lost = anchors.filter((id) => !new RegExp(`id\\s*=\\s*["']?${id}(?=["'\\s>])`).test(html) && !new RegExp(`id\\s*=\\s*['"\`]${id}['"\`]|\\.id\\s*=\\s*['"\`]${id}['"\`]`).test([...original].map(([, t]) => t).join("\n")));
+  const broken = before.size || lost.length
+    ? `\n\nO SITE JÁ ESTÁ QUEBRADO (um ajuste anterior estragou): ${[...before].map((e) => `erro de JavaScript: ${e}`).concat(lost.map((id) => `o JavaScript usa #${id} mas esse elemento sumiu do HTML`)).join(" · ")}. Isso faz animações e o 3D pararem. CONSERTE junto com o pedido: devolva cada elemento que sumiu com o mesmo id no lugar certo (pode ficar com style="display:none" se o dono pediu para tirar).`
+    : "";
+  if (broken) await event("info", `A versão anterior estava com erro no navegador${lost.length ? ` (sumiu #${lost.join(", #")})` : ""} — o ajuste conserta junto`);
   let out = null;
-  for (let i = 0; i < 2 && !out; i++) out = parseJson(await askText(job, SYS, ctx, "claude"));
-  if (!out) {
-    event("fix", "Ajuste cirúrgico: a IA não devolveu as trocas; nada foi mudado (o site ficou como estava)");
-    return 0;
+  let result = { n: 0, missed: [] };
+  let newErrors = [];
+  let feedback = "";
+  for (let round = 0; round < 3; round++) {
+    out = null;
+    for (let i = 0; i < 2 && !out; i++) out = parseJson(await askText(job, SYS, ctx + broken + feedback, "claude"));
+    if (!out) break;
+    result = applyEdits(WORK, out.edits, anchors, original);
+    const after = result.n ? await staticPageErrors() : [...before];
+    newErrors = after.filter((e) => !before.has(e));
+    if (!newErrors.length && after.length && round < 2) newErrors = after.map((e) => `continua quebrado: ${e}`);
+    if (!newErrors.length && !result.missed.length) break;
+    await event("fix", `Ajuste cirúrgico, tentativa ${round + 1}: ${[...result.missed, ...newErrors.map((e) => `erro no navegador: ${e}`)].join(" · ").slice(0, 280)} — corrigindo`);
+    feedback = `\n\nSUA TENTATIVA ANTERIOR (NÃO foi aplicada, o código acima é o original):\n${JSON.stringify(out.edits ?? []).slice(0, 6000)}\n\nPROBLEMAS:\n${[...result.missed, ...newErrors.map((e) => `Depois das trocas o navegador deu erro de JavaScript: ${e}`)].join("\n")}\n\nRefaça TODAS as trocas (inclusive as que estavam certas) corrigindo esses problemas.`;
   }
-  let n = 0;
-  const missed = [];
-  for (const e of out.edits ?? []) {
-    const f = String(e.file ?? "").replace(/^\.?\//, "");
-    const p = path.join(WORK, f);
-    if (!f || !fs.existsSync(p) || typeof e.find !== "string" || typeof e.replace !== "string" || !e.find) { missed.push(f || "?"); continue; }
-    const t = fs.readFileSync(p, "utf8");
-    const at = t.indexOf(e.find);
-    if (at < 0 || t.indexOf(e.find, at + 1) >= 0) { missed.push(f); continue; }
-    fs.writeFileSync(p, t.slice(0, at) + e.replace + t.slice(at + e.find.length));
-    n++;
+  // sem ajuste limpo: o site volta exatamente para a versão anterior (nada quebrado vai para o dono)
+  if (!out || newErrors.length) {
+    applyEdits(WORK, [], anchors, original);
+    job.surgicalFailed = !out ? "a IA não devolveu as trocas" : `as trocas quebravam o site (${newErrors[0]})`;
+    await event("fix", `Ajuste cirúrgico NÃO aplicado: ${job.surgicalFailed}. O site ficou exatamente como estava — peça de novo.`);
+    return 0;
   }
   const toMake = Object.entries(out.imagens ?? {}).filter(([img, v]) => v && typeof v === "object" && fs.existsSync(path.join(WORK, String(img).replace(/^\/+/, "")))).slice(0, 12);
   const made = toMake.length ? await buildImages(job, toMake) : 0;
   setAgent("Ajuste cirúrgico");
-  event("file", `Ajuste cirúrgico: ${n} troca(s) no código${made ? ` e ${made} imagem(ns) nova(s)` : ""}${missed.length ? `; ${missed.length} trecho(s) não encontrado(s)` : ""} — o resto do site ficou igual`, {
+  if (!result.n && !made) job.surgicalFailed = `nenhuma troca entrou (${result.missed[0] ?? "a IA não achou onde mudar"})`;
+  await event("file", `Ajuste cirúrgico: ${result.n} troca(s) no código${made ? ` e ${made} imagem(ns) nova(s)` : ""}${result.missed.length ? `; ${result.missed.length} não entrou(aram): ${result.missed[0].slice(0, 120)}` : ""} — sem erro no navegador, o resto do site ficou igual`, {
     path: "ajuste.json",
     code: JSON.stringify({ edits: (out.edits ?? []).slice(0, 20), imagens: out.imagens ?? {}, fora: out.fora ?? "" }, null, 2).slice(0, 2500),
   });
-  if (out.fora) event("info", `Não deu para fazer: ${String(out.fora).slice(0, 300)}`);
-  return n + made;
+  if (out.fora) await event("info", `Não deu para fazer: ${String(out.fora).slice(0, 280)}`);
+  return result.n + made;
 }
 
 /** V58.4 — Diretor de arte do remix: paleta e fontes do CLIENTE no lugar da identidade da referência. */
@@ -2806,7 +2906,8 @@ async function main() {
       path.join(WORK, "LEIA-ME-ERRO-DE-BUILD.md"),
       `# O projeto ainda não compila\n\nA Nexus tentou corrigir ${FIX_TRIES} vezes. Último erro:\n\n\`\`\`\n${(res.log || "").slice(-4000)}\n\`\`\`\n`,
     );
-  event("done", res.ok ? "Pronto: compilou, passou nos testes e a prévia está no ar" : "REPROVADO: há erros de build, qualidade ou prévia. Não marcar como concluído.");
+  if (job.surgicalFailed) await event("fix", `Atenção: o pedido NÃO foi feito (${job.surgicalFailed}). O site entregue é igual à versão anterior.`);
+  event("done", res.ok ? (job.surgicalFailed ? "Concluído SEM a mudança pedida: o site continua igual à versão anterior" : "Pronto: compilou, passou nos testes e a prévia está no ar") : "REPROVADO: há erros de build, qualidade ou prévia. Não marcar como concluído.");
   await stage("empacotando");
   await api("PUT", await zipProject(), "", { "Content-Type": "application/zip", "x-build-ok": res.ok ? "1" : "0" });
   console.log(res.ok ? "=== Pronto: compilou e passou nos testes" : "=== Entregue com erro de build (veja o LEIA-ME)");
