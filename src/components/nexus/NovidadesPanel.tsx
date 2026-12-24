@@ -7,6 +7,13 @@ import type { SectionId } from "@/components/nexus/functions-nav";
 type Item = { titulo: string; oque: string; onde: string; abrir?: SectionId; comando?: string; requer?: string };
 const VERSOES: { v: string; itens: Item[] }[] = [
   {
+    v: "V61.2",
+    itens: [
+      { titulo: "Cópia fiel da foto", oque: "Qualquer foto, no estilo da própria foto (pessoa, personagem, monstro, animal ou objeto). A Nexus identifica o que é, o estilo e o que não pode faltar; personagem vira corpo inteiro em pose T antes do 3D; o conferente compara com a foto, cobra cada item e refaz se ficar diferente.", onde: "Gerador 3D → aba Personagem → Enviar foto e copiar (ou Criar, que agora faz o mesmo preparo)", abrir: "mesh3d", requer: "IA de visão grátis (Gemini em Provedores) e as filas grátis do Hugging Face." },
+      { titulo: "Chave do Hugging Face num lugar só", oque: "A máquina do GitHub usa as chaves da aba Provedores; não precisa de segredo no GitHub.", onde: "Provedores", abrir: "providers" },
+    ],
+  },
+  {
     v: "V61",
     itens: [
       { titulo: "Personagem pela foto (por partes)", oque: "A IA lê a foto (cabelo, olhos, roupa) e monta o personagem com peças prontas do VRoid (CC0): não deforma. Sai com esqueleto e 43 movimentos de captura real.", onde: "Gerador 3D → aba Personagem", abrir: "mesh3d", requer: "Leitura da foto usa a IA de visão grátis (Gemini ou Pollinations da aba Provedores); sem ela, você escolhe as peças e cores à mão." },

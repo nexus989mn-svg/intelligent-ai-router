@@ -14,7 +14,7 @@ function fileToB64(f: File): Promise<string> {
   return new Promise((ok, err) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] ?? ""); r.onerror = err; r.readAsDataURL(f); });
 }
 
-export function CharacterCreator({ onReady }: { onReady: (c: CreatedCharacter) => void }) {
+export function CharacterCreator({ onReady, onFiel }: { onReady: (c: CreatedCharacter) => void; onFiel: (f: File) => void }) {
   const read = useServerFn(characterRead);
   const [foto, setFoto] = useState<{ file: File; url: string } | null>(null);
   const [esc, setEsc] = useState<Escolha>({ corpo: "d", cabelo: "d", corCabelo: "#2c3550", corRoupa: "#2a3354", corOlhos: "#7a4a30", avisos: [] });
@@ -72,11 +72,25 @@ export function CharacterCreator({ onReady }: { onReady: (c: CreatedCharacter) =
   );
 
   return (
+    <div className="space-y-4">
+    <div className="space-y-3 nx-glass border border-primary/40 p-4">
+      <h3 className="flex items-center gap-2 font-display text-lg font-semibold"><Wand2 className="h-5 w-5 text-primary" /> Cópia fiel da foto</h3>
+      <p className="text-sm text-muted-foreground">
+        Para qualquer foto, no estilo da própria foto: pessoa, personagem, monstro, animal ou objeto. A Nexus identifica o que é e o que não pode faltar
+        (chifres, marcas, arma…). Personagem vira corpo inteiro em pose T. Ela gera o 3D, pinta com a foto, e o conferente compara com a foto e refaz o que ficou diferente.
+        Personagem sai pronto para “Esqueleto + movimentos”.
+      </p>
+      <label className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
+        <Upload className="h-4 w-4" /> Enviar foto e copiar
+        <input type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={(e) => e.target.files?.[0] && onFiel(e.target.files[0])} />
+      </label>
+      <p className="text-[11px] text-muted-foreground">Pessoa real: só com foto sua ou de quem autorizou.</p>
+    </div>
     <div className="space-y-3 nx-glass p-4">
       <div>
-        <h3 className="flex items-center gap-2 font-display text-lg font-semibold"><UserRound className="h-5 w-5 text-primary" /> Personagem pela foto</h3>
+        <h3 className="flex items-center gap-2 font-display text-base font-semibold"><UserRound className="h-5 w-5 text-primary" /> Montar por peças (opcional, estilo anime)</h3>
         <p className="text-sm text-muted-foreground">
-          A IA só <b>lê</b> a foto (cabelo, olhos, roupa). O personagem é <b>montado com peças prontas</b> do VRoid (CC0, uso comercial liberado), por isso não deforma. Já sai com esqueleto e 43 movimentos de captura real (andar, correr, pular, espada, soco, magia, sentar…).
+          Atalho rápido com peças prontas do VRoid (CC0): não copia a foto, só escolhe as peças mais parecidas e as cores. Já sai com esqueleto e 43 movimentos.
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
@@ -100,7 +114,8 @@ export function CharacterCreator({ onReady }: { onReady: (c: CreatedCharacter) =
       <Button disabled={!!busy} onClick={montar}>
         {busy === "montando" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />} Montar personagem
       </Button>
-      <p className="text-[11px] text-muted-foreground">Catálogo atual: 5 corpos/roupas e 5 cabelos femininos. Corpos masculinos e mais cabelos entram quando o pacote completo do VRoid for adicionado.</p>
+      <p className="text-[11px] text-muted-foreground">Catálogo atual: 5 corpos/roupas e 5 cabelos femininos.</p>
+    </div>
     </div>
   );
 }

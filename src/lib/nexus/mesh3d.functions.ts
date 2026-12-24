@@ -71,6 +71,10 @@ const GenInput = z.object({
     .regex(/^photos\/[\w.-]+$/)
     .optional(),
   label: z.string().max(80).optional(),
+  // V61.2: cópia fiel — tipo, estilo e o que não pode faltar (vem do preparo)
+  kind: z.enum(["character", "creature", "object"]).optional(),
+  must: z.array(z.string().max(60)).max(8).optional(),
+  style: z.string().max(60).optional(),
   seed: z.number().int().min(0).max(1_000_000).default(0),
   // V59.7: copiadora 3D do motor de construção — só motores grátis, nunca Meshy/Tripo
   freeOnly: z.boolean().optional(),
@@ -106,12 +110,18 @@ export async function mesh3dPrepareCore(data: z.infer<typeof mesh3dPrepareInput>
   if (up.error) throw new Error(`save_photo: ${up.error.message}`);
   const notes: string[] = [];
   let label = "objeto";
+  let kind: "character" | "creature" | "object" = "object";
+  let must: string[] = [];
+  let style = "";
   let enginePath = imagePath;
   let cleaned = false;
   try {
     const t0 = Date.now();
     const a = await analyzePhoto(supabaseAdmin, original);
     label = a.label;
+    kind = a.kind;
+    must = a.must_have;
+    style = a.style;
     await logActivity(supabaseAdmin, {
       queue: "midia",
       caller: "painel-3d",
@@ -121,8 +131,10 @@ export async function mesh3dPrepareCore(data: z.infer<typeof mesh3dPrepareInput>
       latencyMs: Date.now() - t0,
       status: "prepare",
     });
-    notes.push(`Objeto identificado: ${a.label}`);
-    if (a.needs_cleanup) {
+    notes.push(`${a.kind === "character" ? "Personagem" : a.kind === "creature" ? "Criatura" : "Objeto"} identificado: ${a.label}${a.style ? ` · estilo ${a.style}` : ""}`);
+    if (a.must_have.length) notes.push(`Não pode faltar: ${a.must_have.join(", ")}`);
+    // personagem sempre passa pela folha de personagem (corpo inteiro em pose T): o 3D sai inteiro e aceita esqueleto
+    if (a.needs_cleanup || a.kind === "character") {
       const t1 = Date.now();
       try {
         const tokens = await hfTokens(supabaseAdmin);
@@ -170,7 +182,7 @@ export async function mesh3dPrepareCore(data: z.infer<typeof mesh3dPrepareInput>
   } catch {
     notes.push("Análise da foto indisponível; usando a foto original");
   }
-  return { imagePath, enginePath, label, cleaned, notes };
+  return { imagePath, enginePath, label, cleaned, notes, kind, must, style };
 }
 
 export const mesh3dPrepare = createServerFn({ method: "POST" })
@@ -388,6 +400,9 @@ export async function mesh3dGenerateCore(data: z.infer<typeof mesh3dGenerateInpu
             removeBackground: data.removeBackground,
             seed: data.seed,
             label: data.label ?? null,
+            kind: data.kind ?? null,
+            must: data.must ?? [],
+            style: data.style ?? null,
             engine_path:
               data.enginePath && data.enginePath !== imagePath ? data.enginePath : null,
           },
@@ -471,6 +486,9 @@ export async function mesh3dGenerateCore(data: z.infer<typeof mesh3dGenerateInpu
               removeBackground: data.removeBackground,
               seed: data.seed,
               label: data.label ?? null,
+              kind: data.kind ?? null,
+              must: data.must ?? [],
+              style: data.style ?? null,
               extra_engine: cfg.active,
             },
             model_path: modelPath,
@@ -741,6 +759,7 @@ export const mesh3dReview = createServerFn({ method: "POST" })
         photo,
         { bytes: b64ToBytes(data.viewsBase64), mime: "image/jpeg" },
         `${String((row.settings as any)?.label ?? row.name)}${await refBar(supabaseAdmin)}`,
+        ((row.settings as any)?.must as string[] | undefined) ?? [],
       );
       await mergeSettings(supabaseAdmin, data.id, { review: r });
       return { ok: true as const, ...r };

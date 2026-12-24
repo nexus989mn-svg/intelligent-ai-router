@@ -79,6 +79,10 @@ export type Analysis = {
   description: string;
   needs_cleanup: boolean;
   reason: string;
+  // V61.2 (cópia fiel): o que é, o estilo e o que não pode faltar no 3D
+  kind: "character" | "creature" | "object";
+  style: string;
+  must_have: string[];
 };
 
 export async function analyzePhoto(
@@ -88,7 +92,10 @@ export async function analyzePhoto(
   const a = await geminiJson(
     admin,
     `You prepare photos for an image-to-3D engine (like Meshy). Identify the ONE main physical object the user wants as a 3D model. Ignore scenery, smoke, magic effects, floors, walls, other objects and hands holding it.
-Reply JSON {"label": short english name, "description": english, precise: shape, proportions, materials, exact colors, symbols/marks, parts (max 60 words), "needs_cleanup": true if the photo has anything besides the object on a plain background (scene, effects, hands, clutter, strong shadows) or the object is cropped/partly hidden, "reason": short}.`,
+Reply JSON {"label": short english name, "description": english, precise: shape, proportions, materials, exact colors, symbols/marks, parts (max 60 words), "needs_cleanup": true if the photo has anything besides the object on a plain background (scene, effects, hands, clutter, strong shadows) or the object is cropped/partly hidden, "reason": short,
+"kind": "character" for any person or humanoid character (real or drawn), "creature" for monsters/animals/non-humanoid beings, "object" for everything else,
+"style": the visual style exactly as in the photo (e.g. "anime cel-shaded", "realistic photo", "cartoon", "low poly", "painted"),
+"must_have": up to 8 short english items that MUST appear in the 3D model so it is identical to the photo (distinctive parts, marks, colors, accessories, hairstyle, weapon)}.`,
     [img],
   );
   return {
@@ -96,7 +103,22 @@ Reply JSON {"label": short english name, "description": english, precise: shape,
     description: String(a.description ?? "").slice(0, 600),
     needs_cleanup: a.needs_cleanup !== false,
     reason: String(a.reason ?? "").slice(0, 200),
+    kind: a.kind === "character" || a.kind === "creature" ? a.kind : "object",
+    style: String(a.style ?? "").slice(0, 60),
+    must_have: Array.isArray(a.must_have) ? a.must_have.map((x: any) => String(x).slice(0, 60)).slice(0, 8) : [],
   };
+}
+
+/** V61.2: pedido para a IA de imagem conforme o que é a foto (personagem vira corpo inteiro em pose T). */
+export function cleanPrompt(a: Analysis): string {
+  const keep = a.must_have.length ? ` It must keep: ${a.must_have.join(", ")}.` : "";
+  const style = a.style ? ` Keep the same ${a.style} style.` : " Keep the same art style.";
+  return (
+    a.kind === "character"
+      ? `Full-body character sheet of this exact same ${a.label}, front view, standing in a T-pose (arms straight out to the sides, palms down, legs slightly apart), the whole body from head to feet fully visible and centered on a plain pure white background, soft even lighting. Same face, same hairstyle, same outfit, same colors, same markings and accessories (${a.description}).${keep}${style} Remove all effects, aura, smoke and scenery. Do not add anything.`
+      : a.kind === "creature"
+        ? `Full-body view of this exact same ${a.label}, standing in a neutral pose, seen from a slight three-quarter front angle, the whole creature fully visible and centered on a plain pure white background, soft even lighting. Same shape, proportions, colors, markings and parts (${a.description}).${keep}${style} Remove all effects and scenery. Do not add anything.`
+        : `Studio product photo of this exact ${a.label} (${a.description}), as a solid physical 3D object seen from a slight three-quarter angle so its thickness and sides are visible. The whole object fully visible and centered on a plain pure white background, soft even lighting, no shadows. Keep the exact same shape, proportions, colors, symbols and surface texture.${keep} Remove all smoke, effects, people, hands and scenery. Do not add anything.`);
 }
 
 export async function cleanPhoto(
@@ -104,7 +126,7 @@ export async function cleanPhoto(
   a: Analysis,
   tokens: { label: string; tok: string | null }[],
 ) {
-  const prompt = `Studio product photo of this exact ${a.label} (${a.description}), as a solid physical 3D object seen from a slight three-quarter angle so its thickness and sides are visible. The whole object fully visible and centered on a plain pure white background, soft even lighting, no shadows. Keep the exact same shape, proportions, colors, symbols and surface texture. Remove all smoke, effects, people, hands and scenery. Do not add anything.`;
+  const prompt = cleanPrompt(a);
   const errors: string[] = [];
   for (const t of tokens) {
     try {
@@ -142,7 +164,7 @@ export async function verifyClean(
   const v = await geminiJson(
     admin,
     `Image 1 is the user's photo. Image 2 was regenerated to isolate the main object (${a.label}) for 3D modeling.
-Check image 2: same object as image 1 (same shape, proportions, colors, symbols), complete and alone on a plain background, nothing invented or missing.
+Check image 2: same ${a.kind === "object" ? "object" : "character/creature"} as image 1 (same shape, proportions, colors, symbols${a.kind === "character" ? ", same face, hair and outfit, full body in T-pose" : ""}), same visual style, complete and alone on a plain background, nothing invented or missing.${a.must_have.length ? ` Every one of these must be visible: ${a.must_have.join(", ")}.` : ""}
 Reply JSON {"same_object": bool, "complete": bool, "score": 0-10, "issues": [short strings]}.`,
     [original, clean],
   );
@@ -159,11 +181,12 @@ export async function reviewModel(
   photo: { bytes: Uint8Array; mime: string },
   views: { bytes: Uint8Array; mime: string },
   label: string,
+  must: string[] = [],
 ) {
   const v = await geminiJson(
     admin,
     `Image 1 is the user's photo of "${label}". Image 2 shows 4 rendered views (front, right, back, left) of a 3D model generated from it.
-Judge like a 3D artist: does the model reproduce the object faithfully (shape, proportions, colors, texture, symbols) with no deformation, holes, melted parts, extra blobs or invented pieces?
+Judge like a 3D artist: does the model reproduce the object faithfully (shape, proportions, colors, texture, symbols) with no deformation, holes, melted parts, extra blobs or invented pieces?${must.length ? ` It must be IDENTICAL to the photo: check each of these is present and correct: ${must.join(", ")}; any missing one is an issue and makes it not faithful.` : ""}
 Reply JSON {"score": 0-10, "faithful": bool, "issues": [short strings in Brazilian Portuguese]}.`,
     [photo, views],
   );

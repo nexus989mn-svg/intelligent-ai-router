@@ -650,6 +650,7 @@ const STAGE_TEXT: Record<Stage, string> = {
 export function Mesh3DPanel() {
   const [tab, setTab] = useState<View>("criar");
   const [model, setModel] = useState<Model | null>(null);
+  const [incoming, setIncoming] = useState<{ file: File; n: number } | null>(null);
   return (
     <div className="space-y-4">
       <div className="nx-glass flex flex-wrap items-center gap-4 p-4">
@@ -685,7 +686,7 @@ export function Mesh3DPanel() {
           </button>
         ))}
       </div>
-      <Generator model={model} setModel={setModel} view={tab} setView={setTab} />
+      <Generator model={model} setModel={setModel} view={tab} setView={setTab} incoming={incoming} />
       {tab === "modelos" && (
         <SavedModels
           onOpen={(m) => {
@@ -696,6 +697,7 @@ export function Mesh3DPanel() {
       )}
       {tab === "personagem" && (
         <CharacterCreator
+          onFiel={(f) => setIncoming({ file: f, n: Date.now() })}
           onReady={(c) => {
             setModel({ bytes: c.bytes, name: c.name, textured: true, info: c.info, animado: true, photo: c.photo, fresh: 0 });
             setTab("ver");
@@ -858,11 +860,14 @@ function Generator({
   setModel,
   view,
   setView,
+  incoming,
 }: {
   model: Model | null;
   setModel: (m: Model | null) => void;
   view: View;
   setView: (v: View) => void;
+  // V61.2: foto vinda da aba Personagem (cópia fiel): começa sozinho
+  incoming?: { file: File; n: number } | null;
 }) {
   const gen = useServerFn(mesh3dGenerate);
   const ask = useServerFn(mesh3dAssistant);
@@ -880,7 +885,7 @@ function Generator({
   const [review, setReview] = useState<Review | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [prepNotes, setPrepNotes] = useState<string[]>([]);
-  const prepRef = useRef<{ imagePath: string; enginePath: string; label: string } | null>(null);
+  const prepRef = useRef<{ imagePath: string; enginePath: string; label: string; kind?: "character" | "creature" | "object"; must?: string[]; style?: string } | null>(null);
   const firstRef = useRef<{ model: Model; review: Review } | null>(null);
   // Quando a cota de GPU apertou na última hora, o revisor não gera de novo sozinho:
   // a cota que sobrou fica para a textura.
@@ -1072,6 +1077,21 @@ function Generator({
     setPreview(URL.createObjectURL(f));
   }
 
+  // V61.2: foto vinda da aba Personagem (cópia fiel): carrega e começa sozinho
+  const pendingFiel = useRef(false);
+  useEffect(() => {
+    if (!incoming) return;
+    pendingFiel.current = true;
+    pick(incoming.file);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming?.n]);
+  useEffect(() => {
+    if (!pendingFiel.current || !file || file !== incoming?.file || stage !== "idle") return;
+    pendingFiel.current = false;
+    void run("shape");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [file]);
+
   // Revisor: salva a prévia 3D leve e compara 4 vistas com a foto; se ficar deformado, gera de novo (no máx. 2 tentativas).
   async function postProcess(m: Model, obj: any) {
     if (!m.id) return;
@@ -1226,7 +1246,7 @@ function Generator({
           const mime = file!.type === "image/jpg" ? "image/jpeg" : file!.type;
           try {
             const p = await prepare({ data: { imageBase64: b64, mime } });
-            prep = { imagePath: p.imagePath, enginePath: p.enginePath, label: p.label };
+            prep = { imagePath: p.imagePath, enginePath: p.enginePath, label: p.label, kind: p.kind, must: p.must, style: p.style };
             prepRef.current = prep;
             setPrepNotes(p.notes);
           } catch {
@@ -1239,6 +1259,9 @@ function Generator({
           payload.imagePath = prep.imagePath;
           payload.enginePath = prep.enginePath;
           payload.label = prep.label;
+          if (prep.kind) payload.kind = prep.kind;
+          if (prep.must?.length) payload.must = prep.must;
+          if (prep.style) payload.style = prep.style;
         }
         payload.seed = attempt > 1 ? Math.floor(Math.random() * 1_000_000) : 0;
         setStage("shape");
@@ -1292,6 +1315,8 @@ function Generator({
         fresh: mode === "shape" ? attempt : 0,
       });
       qc.invalidateQueries({ queryKey: ["mesh3d-list"] });
+      if (mode === "shape" && prepRef.current?.kind === "character")
+        toast.message("É um personagem: quando a forma estiver boa, toque em “Esqueleto + movimentos” para ele andar, correr e atacar.");
       toast.success(
         r.textured
           ? "Modelo 3D com textura gerado e salvo."
