@@ -31,6 +31,7 @@ import {
 import { NEVER_FOR_MEMBERS, OWN_SECTIONS } from "@/lib/nexus/member-features";
 
 export type SectionId =
+  | "novidades"
   | "dashboard"
   | "monitoring"
   | "logs"
@@ -72,6 +73,13 @@ export interface FunctionItem {
 }
 
 export const FUNCTIONS: FunctionItem[] = [
+  {
+    id: "novidades",
+    label: "Novidades",
+    icon: Rocket,
+    group: "Visão geral",
+    hint: "O que cada versão trouxe e onde fica",
+  },
   {
     id: "dashboard",
     label: "Dashboard",

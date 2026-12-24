@@ -101,6 +101,11 @@ const SUGGESTIONS: { tool: Tool; text: string; icon: typeof Sparkles }[] = [
     text: "Agente de atendimento para uma clínica de estética que agenda avaliações",
     icon: Bot,
   },
+  {
+    tool: "project",
+    text: "Copia esse sistema pelo link, com o mesmo visual (cores, fonte, telas): https://",
+    icon: Copy,
+  },
 ];
 
 const TEXT_EXT = /\.(txt|md|csv|json|js|jsx|ts|tsx|py|html|css|sql|xml|yml|yaml|log)$/i;
@@ -762,6 +767,29 @@ export function NexusChatPanel() {
               </div>
             ) : null}
 
+            {(tool === "project" || lastIsProject) && canTool("project") ? (
+              /* V61: ações do projeto à vista (antes só funcionavam se você soubesse o que escrever) */
+              <div className="mb-2 flex flex-wrap gap-1.5">
+                {[
+                  ["Copiar pelo link", "Copia esse sistema pelo link, com o mesmo visual (cores, fonte, telas): https://"],
+                  ["Gerar app Android", "Transforma esse projeto em app Android e me manda o APK"],
+                  ["Copiar jogo pelo link", "Copia esse jogo pelo link, com a mesma mecânica: https://"],
+                ].map(([label, text]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => {
+                      setTool("project");
+                      setInput(text!);
+                      taRef.current?.focus();
+                    }}
+                    className="rounded-full border border-primary/35 bg-primary/10 px-3 py-1 text-xs text-primary hover:bg-primary/20"
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
             <div className="rounded-[26px] border border-white/12 bg-[oklch(0.16_0.006_250/0.85)] p-2 shadow-[0_10px_40px_-10px_rgba(0,0,0,0.8)] backdrop-blur-xl focus-within:border-primary/45">
               {attachments.length || tool !== "chat" || forcedSkills.length || turbo ? (
                 <div className="flex flex-wrap gap-1.5 px-2 pb-1.5 pt-1">

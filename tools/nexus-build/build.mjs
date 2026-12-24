@@ -1687,6 +1687,7 @@ async function copy3D(photo, out, name) {
   } catch (e) {
     log(`gerador 3D da Nexus indisponível (${String(e.message ?? e).slice(0, 120)}); tento direto nas filas grátis`);
   }
+  if (!process.env.HF_TOKEN) log("aviso: falta o segredo HF_TOKEN no GitHub (Settings → Secrets → Actions); sem ele a fila grátis direta tem limite bem menor e pode recusar");
   return generate3D(photo, out, { log });
 }
 const slugName = (t) => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "produto";

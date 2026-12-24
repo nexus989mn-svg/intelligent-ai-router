@@ -6,7 +6,9 @@
 
 export type ViewSide = 0 | 1 | 2 | 3 | 4; // 0 frente (+Z), 1 direita (+X), 2 costas (−Z), 3 esquerda (−X), 4 topo (+Y)
 export type View = { side: ViewSide; rgba: Uint8ClampedArray; w: number; h: number; box: { x0: number; y0: number; w: number; h: number }; weight?: number };
-export type BakeInput = { positions: Float32Array; indices?: Uint32Array | null; views: View[]; cell?: number };
+export type BakeInput = { positions: Float32Array; indices?: Uint32Array | null; views: View[]; cell?: number;
+  /** V60.1 — UV própria por vértice (0..1, ex.: desdobrada pelo xatlas): cada peça ganha seu espaço e nada pinta por cima de nada (personagens) */
+  uvs?: Float32Array | null; size?: number };
 export type BakeOutput = { positions: Float32Array; normals: Float32Array; uvs: Float32Array; atlas: Uint8ClampedArray; aw: number; ah: number; coverage: number; perView: number[] };
 
 // direção para onde cada vista OLHA o objeto (a câmera fica do lado +dir)
@@ -52,7 +54,7 @@ function raster(ax: number, ay: number, bx: number, by: number, cx: number, cy: 
 /** a cor da foto parece fundo (branco/cinza liso perto da borda do objeto)? */
 const isBg = (r: number, g: number, b: number) => r > 238 && g > 238 && b > 238;
 
-export function bakeMultiView({ positions, indices, views, cell = 512 }: BakeInput): BakeOutput {
+export function bakeMultiView({ positions, indices, views, cell = 512, uvs = null, size = 2048 }: BakeInput): BakeOutput {
   const vcount = positions.length / 3;
   const idx = indices ?? Uint32Array.from({ length: vcount }, (_, i) => i);
   const T = idx.length / 3;
@@ -89,7 +91,7 @@ export function bakeMultiView({ positions, indices, views, cell = 512 }: BakeInp
   };
 
   // 2) atlas: 6 mapas (+X −X +Y −Y +Z −Z), cada triângulo no mapa da direção para onde ele aponta
-  const aw = cell * 3, ah = cell * 2;
+  const aw = uvs ? size : cell * 3, ah = uvs ? size : cell * 2;
   const atlas = new Uint8ClampedArray(aw * ah * 4);
   const filled = new Uint8Array(aw * ah);
   const acc = new Float32Array(aw * ah * 3);
@@ -111,8 +113,14 @@ export function bakeMultiView({ positions, indices, views, cell = 512 }: BakeInp
     const chart = chartOf(n);
     const ox = (chart % 3) * cell, oy = Math.floor(chart / 3) * cell;
     const inner = cell - pad * 2;
-    const uvA = planeUV(chart, a), uvB = planeUV(chart, b), uvC = planeUV(chart, c);
-    const pxA = [ox + pad + uvA[0] * inner, oy + pad + uvA[1] * inner], pxB = [ox + pad + uvB[0] * inner, oy + pad + uvB[1] * inner], pxC = [ox + pad + uvC[0] * inner, oy + pad + uvC[1] * inner];
+    let pxA: number[], pxB: number[], pxC: number[];
+    if (uvs) {
+      const U = (i: number) => [uvs[i * 2]! * aw, uvs[i * 2 + 1]! * ah];
+      pxA = U(ia); pxB = U(ib); pxC = U(ic);
+    } else {
+      const uvA = planeUV(chart, a), uvB = planeUV(chart, b), uvC = planeUV(chart, c);
+      pxA = [ox + pad + uvA[0] * inner, oy + pad + uvA[1] * inner]; pxB = [ox + pad + uvB[0] * inner, oy + pad + uvB[1] * inner]; pxC = [ox + pad + uvC[0] * inner, oy + pad + uvC[1] * inner];
+    }
     for (const [k, q, px] of [[0, a, pxA], [1, b, pxB], [2, c, pxC]] as const) {
       outP.set(q, t * 9 + k * 3);
       outN.set(n, t * 9 + k * 3);
@@ -136,6 +144,18 @@ export function bakeMultiView({ positions, indices, views, cell = 512 }: BakeInp
         r += col[0] * wt; g += col[1] * wt; bl += col[2] * wt; wsum += wt;
         if (wt > bestW) { bestW = wt; best = vi; }
       });
+      if (wsum === 0 && uvs) {
+        // V60.1 — parte que nenhuma foto enxerga (dentro da saia, embaixo do cabelo): pega a cor da foto mais próxima, sem o teste de profundidade
+        views.forEach((v) => {
+          const d = DIR[v.side];
+          const facing = Math.abs(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) + 0.05;
+          const [u, w] = viewCoord(v.side, q, min, max);
+          const col = sample(v, u, w);
+          if (!col) return;
+          const wt = Math.pow(facing, 4) * 0.5;
+          r += col[0] * wt; g += col[1] * wt; bl += col[2] * wt; wsum += wt;
+        });
+      }
       const o = y * aw + x;
       total++;
       if (wsum > 0) {

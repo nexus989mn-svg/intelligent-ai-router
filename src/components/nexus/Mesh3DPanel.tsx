@@ -23,6 +23,8 @@ import {
   ImageIcon,
   RotateCw,
   Save,
+  UserRound,
+  Bone,
 } from "lucide-react";
 import { NexoMascot } from "@/components/nexus/NexoMascot";
 import { zip as zipAsync } from "fflate";
@@ -47,6 +49,10 @@ import {
   mesh3dViews,
 } from "@/lib/nexus/mesh3d.functions";
 import { bakeMultiView, type View as BakeView, type ViewSide } from "@/lib/nexus/mesh3d/multiview-bake";
+import { unwrapCharts } from "@/lib/nexus/mesh3d/unwrap";
+import { CharacterCreator } from "@/components/nexus/CharacterCreator";
+import { characterSave } from "@/lib/nexus/character.functions";
+import { CLIP_PT } from "@/lib/nexus/mesh3d/rig-three";
 import {
   guessSide,
   objectBoxInImage,
@@ -66,6 +72,10 @@ type Model = {
   info: string;
   fresh?: number;
   hasPreview?: boolean;
+  // V61: personagem com esqueleto e movimentos
+  animado?: boolean;
+  photo?: { mime: string; base64: string } | null;
+  parentId?: string;
 };
 type Review = { score: number; faithful: boolean; issues: string[] };
 type Settings = { steps: number; octree: number; removeBackground: boolean };
@@ -196,6 +206,8 @@ async function loadObject(model: Model) {
     g.scene.traverse((c: any) => {
       if (c.isMesh && c.material) c.material.side = THREE.DoubleSide;
     });
+    // V61: movimentos que vierem no arquivo (personagem com esqueleto)
+    g.scene.userData.clips = g.animations ?? [];
     return g.scene;
   } finally {
     URL.revokeObjectURL(url);
@@ -442,7 +454,9 @@ async function paintMultiView(model: Model, frontUrl: string, extra: { side: 1 |
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     views.push(await imageView(new Blob([bytes], { type: v.mime }), v.side, 1));
   }
-  const out = bakeMultiView({ positions: merged.attributes.position.array as Float32Array, indices: merged.index ? (Uint32Array.from(merged.index.array as ArrayLike<number>)) : null, views, cell: 768 });
+  // V61 — cada parte (cabelo, rosto, roupa) ganha seu pedaço da textura: nada pinta por cima de nada
+  const U = unwrapCharts(merged.attributes.position.array as Float32Array, merged.index ? Uint32Array.from(merged.index.array as ArrayLike<number>) : null, { size: 2048, padding: 4 });
+  const out = bakeMultiView({ positions: U.positions, indices: U.indices, views, uvs: U.uvs, size: 2048 });
   const cv = document.createElement("canvas");
   cv.width = out.aw;
   cv.height = out.ah;
@@ -625,7 +639,7 @@ function ModelThumb({
   );
 }
 
-type View = "criar" | "ver" | "modelos";
+type View = "criar" | "personagem" | "ver" | "modelos";
 const STAGE_TEXT: Record<Stage, string> = {
   idle: "",
   prepare: "Analisando a foto e preparando o objeto",
@@ -650,10 +664,11 @@ export function Mesh3DPanel() {
           </p>
         </div>
       </div>
-      <div className="sticky top-0 z-10 grid grid-cols-3 gap-1 rounded-xl border border-border bg-card/90 p-1 backdrop-blur md:max-w-md">
+      <div className="sticky top-0 z-10 grid grid-cols-4 gap-1 rounded-xl border border-border bg-card/90 p-1 backdrop-blur md:max-w-lg">
         {(
           [
             ["criar", "Criar", Box],
+            ["personagem", "Personagem", UserRound],
             ["ver", "Visualizador", Eye],
             ["modelos", "Meus modelos", FolderOpen],
           ] as const
@@ -675,6 +690,14 @@ export function Mesh3DPanel() {
         <SavedModels
           onOpen={(m) => {
             setModel(m);
+            setTab("ver");
+          }}
+        />
+      )}
+      {tab === "personagem" && (
+        <CharacterCreator
+          onReady={(c) => {
+            setModel({ bytes: c.bytes, name: c.name, textured: true, info: c.info, animado: true, photo: c.photo, fresh: 0 });
             setTab("ver");
           }}
         />
@@ -888,6 +911,50 @@ function Generator({
   } | null>(null);
   const cancelRef = useRef(false);
   const mount = useRef<HTMLDivElement>(null);
+  const mixerRef = useRef<{ mixer: any; clips: any[] } | null>(null);
+  const [clips, setClips] = useState<string[]>([]);
+  const [clipSel, setClipSel] = useState("");
+  const [rigging, setRigging] = useState(false);
+  const saveChar = useServerFn(characterSave);
+  function playClip(name: string) {
+    const m = mixerRef.current;
+    if (!m) return;
+    const c = m.clips.find((x: any) => x.name === name);
+    if (!c) return;
+    m.mixer.stopAllAction();
+    m.mixer.clipAction(c).reset().play();
+    setClipSel(name);
+  }
+  async function rigCurrent() {
+    if (!model) return;
+    setRigging(true);
+    try {
+      toast.message("Montando o esqueleto e transferindo os movimentos de captura real…");
+      const { rigAndAnimate } = await import("@/lib/nexus/mesh3d/rig-three");
+      const obj = await loadObject(model);
+      const r = await rigAndAnimate(obj);
+      if (r.notes.length) toast.message(r.notes.join(" · "));
+      setModel({ ...model, id: undefined, parentId: model.id ?? model.parentId, bytes: r.glb, name: `${model.name.replace(/\.(glb|obj)$/i, "")} (com esqueleto)`, textured: true, animado: true, info: `esqueleto automático · ${r.clips} movimentos de captura real · funciona melhor com personagem de braços abertos (pose T)`, fresh: 0 });
+    } catch (e: any) {
+      toast.error(`Não deu para montar o esqueleto: ${String(e?.message ?? e).slice(0, 160)}`);
+    } finally {
+      setRigging(false);
+    }
+  }
+  async function saveAnimated() {
+    if (!model?.animado || model.id) return;
+    setRigging(true);
+    try {
+      const r = await saveChar({ data: { name: model.name.slice(0, 120), glbBase64: bytesToB64(model.bytes), engine: model.parentId ? "esqueleto-movimentos" : "personagem-partes", parentId: model.parentId ?? null, photo: model.photo ?? null, info: { info: model.info } } });
+      setModel({ ...model, id: r.id });
+      await qc.invalidateQueries({ queryKey: ["mesh3d-list"] });
+      toast.success("Personagem salvo em Meus modelos.");
+    } catch (e: any) {
+      toast.error(`Não deu para salvar: ${String(e?.message ?? e).slice(0, 160)}`);
+    } finally {
+      setRigging(false);
+    }
+  }
   const objRef = useRef<any>(null);
 
   useEffect(() => {
@@ -907,9 +974,11 @@ function Generator({
       setOpening("Abrindo o modelo…");
       const obj = await loadObject(model);
       if (disposed) return;
-      setOpening("Deixando o modelo leve para o celular…");
+      const animated = (obj.userData?.clips?.length ?? 0) > 0;
+      setOpening(animated ? "Preparando os movimentos…" : "Deixando o modelo leve para o celular…");
       await new Promise((r) => setTimeout(r, 30));
-      const lw = await lighten(obj);
+      // personagem com esqueleto não é simplificado (a simplificação quebraria a pele)
+      const lw = animated ? { before: 0, after: 0 } : await lighten(obj);
       setOpening(null);
       if (lw.after < lw.before)
         setLightInfo(
@@ -939,16 +1008,28 @@ function Generator({
       cam.position.set(0, size * 0.3, size * 1.6);
       const ctl = new OrbitControls(cam, renderer.domElement);
       ctl.enableDamping = true;
-      ctl.autoRotate = true;
+      ctl.autoRotate = !animated;
       ctl.autoRotateSpeed = 1.2;
+      // V61: toca os movimentos do personagem
+      const clipsAll: any[] = obj.userData?.clips ?? [];
+      const mixer = clipsAll.length ? new THREE.AnimationMixer(obj) : null;
+      mixerRef.current = mixer ? { mixer, clips: clipsAll } : null;
+      setClips(clipsAll.map((c: any) => c.name));
+      if (mixer) {
+        const first = clipsAll.find((c: any) => c.name === "Idle") ?? clipsAll[0];
+        mixer.clipAction(first).play();
+        setClipSel(first.name);
+      }
+      const clock = new THREE.Clock();
       let raf = 0;
       const loop = () => {
+        mixer?.update(clock.getDelta());
         ctl.update();
         renderer.render(scene, cam);
         raf = requestAnimationFrame(loop);
       };
       loop();
-      if (model.id && !processed.current.has(model.id)) {
+      if (model.id && !animated && !processed.current.has(model.id)) {
         processed.current.add(model.id);
         postProcess(model, obj).catch((e) => console.warn("[3d-post]", e?.message ?? e));
       }
@@ -1679,7 +1760,34 @@ function Generator({
                 </Button>
               </div>
             )}
+            {clips.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 p-3">
+                <Bone className="h-4 w-4 text-primary" />
+                <span className="text-sm">Movimento:</span>
+                <select className="rounded-md border border-border bg-background px-2 py-1.5 text-sm" value={clipSel} onChange={(e) => playClip(e.target.value)}>
+                  {clips.map((c) => (
+                    <option key={c} value={c}>{CLIP_PT[c] ?? c}</option>
+                  ))}
+                </select>
+                <span className="text-xs text-muted-foreground">{clips.length} movimentos de captura real</span>
+                {model.animado && !model.id && (
+                  <Button size="sm" disabled={rigging} onClick={saveAnimated}>
+                    {rigging ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Salvar personagem
+                  </Button>
+                )}
+              </div>
+            )}
             <div className="flex flex-wrap gap-2">
+              {model.id && !model.animado && (
+                <Button size="sm" variant="outline" disabled={painting} onClick={() => paintPhoto()} title="Pinta de novo com a foto da frente e as vistas de lado e costas geradas grátis; cada parte ganha seu espaço na textura">
+                  {painting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paintbrush className="h-4 w-4" />} Repintar textura
+                </Button>
+              )}
+              {!model.animado && (
+                <Button size="sm" variant="secondary" onClick={rigCurrent} disabled={rigging} title="Monta um esqueleto humano padrão no modelo e coloca 43 movimentos de captura real">
+                  {rigging ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bone className="h-4 w-4" />} Esqueleto + movimentos
+                </Button>
+              )}
               <Button size="sm" onClick={downloadZip} disabled={!!busyFmt}>
                 {busyFmt === "zip" ? (
                   <Loader2 className="h-4 w-4 animate-spin" />

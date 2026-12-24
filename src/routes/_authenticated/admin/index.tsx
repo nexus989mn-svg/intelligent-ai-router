@@ -141,6 +141,9 @@ const DevEnginePanel = lazy(() =>
 const SecurityLabPanel = lazy(() =>
   import("@/components/nexus/SecurityLabPanel").then((m) => ({ default: m.SecurityLabPanel })),
 );
+const NovidadesPanel = lazy(() =>
+  import("@/components/nexus/NovidadesPanel").then((m) => ({ default: m.NovidadesPanel })),
+);
 const SkillsPanel = lazy(() =>
   import("@/components/nexus/SkillsPanel").then((m) => ({ default: m.SkillsPanel })),
 );
@@ -383,6 +386,7 @@ function AdminApp() {
             }
           >
             {current.id !== section ? null : section === "members" ? <MembersPanel /> : section === "account" ? <AccountPanel /> : null}
+            {current.id === section && section === "novidades" && <NovidadesPanel onOpen={go} />}
             {current.id === section && section === "dashboard" && (member ? <MemberDashboard /> : <DashboardView />)}
             {current.id === section && section === "credentials" && (member ? <KeysSection /> : <CredentialsSection />)}
             {current.id === section && section === "providers" && (member ? <MemberProviders /> : <ProvidersSection />)}
