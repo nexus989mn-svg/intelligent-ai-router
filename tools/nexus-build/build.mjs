@@ -814,6 +814,7 @@ export async function visualIssues(job) {
       const { ctx, page, errors, failedResources } = await open({ width: w, height: w < 800 ? 800 : 900 });
       const h = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
       let worst = null;
+      const cut = new Set();
       for (let y = 0; y < Math.min(h, 30000); y += 500) {
         await page.evaluate((v) => window.scrollTo(0, v), y).catch(() => {});
         await page.waitForTimeout(60);
@@ -832,7 +833,15 @@ export async function visualIssues(job) {
           })
           .catch(() => null);
         if (o && o.sw > o.vw + 2 && (!worst || o.sw > worst.sw)) worst = o;
+        // V59.3: texto cortado / cabeçalho quebrado (só o que continua depois da animação de entrada)
+        const a = await page.evaluate(layoutProbe).catch(() => []);
+        if (a.length) {
+          await page.waitForTimeout(500);
+          const again = new Set(await page.evaluate(layoutProbe).catch(() => []));
+          for (const x of a) if (again.has(x)) cut.add(x);
+        }
       }
+      for (const x of [...cut].slice(0, 4)) out.push(x);
       if (worst) out.push(`Em ${w}px de largura a página estoura para o lado (${worst.sw}px de ${worst.vw}px): ${worst.bad.join(", ")}. Ajuste o layout (quebra de linha, grid, rolagem horizontal intencional com snap), sem esconder com overflow.`);
       for (const e of errors.slice(0, 2)) out.push(`Erro no navegador (${w}px): ${e.slice(0, 200)}`);
       for (const e of [...failedResources].slice(0, 12)) out.push(`Recurso quebrado (${w}px): ${e.slice(0, 260)}`);
@@ -2404,6 +2413,69 @@ async function remixContent(job, plan) {
 
 /** V59.1 — Ajuste cirúrgico: num site pronto, a IA aponta SÓ as trocas do pedido (arquivo, trecho exato, novo
  *  trecho). Nada de refazer cópia, cores, fontes ou objeto. Imagem nova só nos arquivos que o pedido envolve. */
+/** V59.3 — roda DENTRO da página: texto que sai da tela (com a conta da fonte máxima) e cabeçalho quebrado em duas linhas. */
+export function layoutProbe() {
+  const vw = document.documentElement.clientWidth;
+  const out = [];
+  const skipSel = '[aria-hidden="true"],.track,.band,marquee,[class*="marquee"],[class*="ticker"],[class*="Marquee"]';
+  const scrolls = (e) => {
+    for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) {
+      const st = getComputedStyle(p);
+      if (/(auto|scroll)/.test(st.overflowX) && p.scrollWidth > p.clientWidth + 2) return true;
+    }
+    return false;
+  };
+  const seen = new Set();
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const t = walk.currentNode;
+    const txt = t.textContent.replace(/\s+/g, " ").trim();
+    const el = t.parentElement;
+    if (txt.length < 2 || !el || seen.has(el) || el.closest(skipSel) || /^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|OPTION|TITLE)$/.test(el.tagName)) continue;
+    const r = document.createRange();
+    r.selectNodeContents(t);
+    const b = r.getBoundingClientRect();
+    if (!b.width || b.bottom < 0 || b.top > innerHeight) continue;
+    if (b.right <= vw + 2 && b.left >= -2) continue;
+    const cs = getComputedStyle(el);
+    if (cs.visibility === "hidden" || Number(cs.opacity) < 0.35 || scrolls(el)) continue;
+    seen.add(el);
+    const fs = parseFloat(cs.fontSize);
+    const edge = Math.max(12, Math.min(b.left > 0 ? b.left : 16, vw * 0.08));
+    const avail = vw - 2 * edge;
+    const max = Math.floor((fs * avail) / b.width);
+    const tag = `${el.tagName.toLowerCase()}${typeof el.className === "string" && el.className ? "." + el.className.split(" ")[0] : ""}`;
+    out.push(`Texto cortado em ${vw}px: "${txt.slice(0, 40)}" (<${tag}>) sai da tela — com fonte de ${Math.round(fs)}px ocupa ${Math.round(b.width)}px e só cabem ${Math.round(avail)}px. Fonte máxima ≈ ${max}px (${((max / vw) * 100).toFixed(1)}vw): calcule pelo texto mais longo (fonte ≤ largura útil ÷ largura do texto em em), sem esconder com overflow.`);
+  }
+  const h = document.querySelector("header");
+  if (h) {
+    const kids = [...h.children].filter((k) => { const st = getComputedStyle(k); const r = k.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !/absolute|fixed/.test(st.position); });
+    if (kids.length > 1) {
+      const rs = kids.map((k) => k.getBoundingClientRect());
+      if (Math.max(...rs.map((r) => r.top)) >= Math.min(...rs.map((r) => r.bottom)) - 2)
+        out.push(`Cabeçalho quebrou em duas linhas em ${vw}px (a logo e os botões/ícones não cabem lado a lado): encolha a logo com clamp(), diminua o espaço entre os ícones e ponha white-space:nowrap na logo — não esconda os ícones.`);
+    }
+  }
+  return out;
+}
+
+/** V59.3 — roda DENTRO da página: toca em cada botão e devolve os que respondem (mudam algo na página). */
+export async function buttonsProbe() {
+  const btns = [...document.querySelectorAll("button,[role=button]")].filter((b) => { const r = b.getBoundingClientRect(); const st = getComputedStyle(b); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && !b.disabled; }).slice(0, 16);
+  const alive = [];
+  // estado visível da página (classes, aria, hidden/open, texto) — animação contínua mexe em style, não nisso
+  const sig = () => [...document.querySelectorAll("body *")].map((e) => `${typeof e.className === "string" ? e.className : ""}|${e.getAttribute("aria-expanded") ?? ""}${e.getAttribute("aria-pressed") ?? ""}${e.hidden ? "h" : ""}${e.open ? "o" : ""}${e.checked ? "c" : ""}`).join(",") + document.body.innerText.length;
+  for (const b of btns) {
+    const key = b.id ? `#${b.id}` : `"${(b.getAttribute("aria-label") || b.textContent || b.className || "botão").trim().slice(0, 30)}"`;
+    const s1 = sig();
+    const y = scrollY;
+    try { b.click(); } catch { /* botão que joga erro conta como morto */ }
+    await new Promise((r) => setTimeout(r, 450));
+    if (sig() !== s1 || scrollY !== y) alive.push(key);
+  }
+  return [...new Set(alive)];
+}
+
 /** V59.2 — seletores que o JavaScript do site usa (#id, .classe): apagar o elemento quebra o script inteiro. */
 export function jsAnchors(texts) {
   const ids = new Set();
@@ -2418,7 +2490,9 @@ export function jsAnchors(texts) {
 /** V59.2 — troca que some com um id usado pelo JavaScript (o script para e leva junto animações e o 3D). */
 export function editDropsAnchor(e, anchors) {
   const has = (t, id) => new RegExp(`id\\s*=\\s*["']?${id.replace(/[-]/g, "\\-")}(?=["'\\s>])`).test(t);
-  return anchors.filter((id) => has(e.find, id) && !has(e.replace, id));
+  // V59.3: também o código que faz o elemento funcionar ($('#menu'), menu.onclick...) não pode sumir
+  const refs = (t, id) => (t.match(new RegExp(`#${id.replace(/[-]/g, "\\-")}(?![\\w-])`, "g")) ?? []).length;
+  return anchors.filter((id) => (has(e.find, id) && !has(e.replace, id)) || refs(e.replace, id) < refs(e.find, id));
 }
 
 /** V59.2 — aplica as trocas sobre o original; devolve o que entrou e o que não entrou (com o motivo). */
@@ -2444,7 +2518,7 @@ export function applyEdits(root, edits, anchors, original) {
 }
 
 /** V59.2 — abre o site estático no navegador (celular e computador, rolando) e devolve os erros de JavaScript. */
-async function staticPageErrors() {
+async function staticPageErrors(state = {}) {
   const out = "dist-chk";
   const dir = path.join(WORK, out);
   const b = await sh("node", ["static-build.mjs", "--outDir", out], { timeout: 120_000 });
@@ -2463,14 +2537,29 @@ async function staticPageErrors() {
   try {
     const { chromium } = await import("playwright-core");
     const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
-    for (const vp of [{ width: 390, height: 844 }, { width: 1440, height: 900 }]) {
+    for (const vp of [{ width: 360, height: 780 }, { width: 411, height: 860 }, { width: 1440, height: 900 }]) {
       const ctx = await browser.newContext({ viewport: vp, isMobile: vp.width < 800, hasTouch: vp.width < 800 });
       const page = await ctx.newPage();
       page.on("pageerror", (e) => errors.add(e.message.slice(0, 200)));
       await page.goto(`http://127.0.0.1:${server.address().port}/`, { waitUntil: "load", timeout: 30_000 }).catch(() => {});
       await page.waitForTimeout(800);
+      page.on("dialog", (d) => d.dismiss().catch(() => {}));
       const h = await page.evaluate(() => document.documentElement.scrollHeight).catch(() => 0);
-      for (let y = 0; y < Math.min(h, 20000); y += 900) { await page.evaluate((v) => window.scrollTo(0, v), y).catch(() => {}); await page.waitForTimeout(40); }
+      for (let y = 0; y < Math.min(h, 20000); y += 900) {
+        await page.evaluate((v) => window.scrollTo(0, v), y).catch(() => {});
+        await page.waitForTimeout(40);
+        // V59.3: texto cortado e cabeçalho quebrado contam como problema (só o que continua depois da animação de entrada)
+        const a = await page.evaluate(layoutProbe).catch(() => []);
+        if (a.length) {
+          await page.waitForTimeout(500);
+          const b = new Set(await page.evaluate(layoutProbe).catch(() => []));
+          for (const x of a) if (b.has(x)) errors.add(x);
+        }
+      }
+      if (vp.width < 800) {
+        await page.evaluate(() => window.scrollTo(0, 0)).catch(() => {});
+        state.alive = new Set([...(state.alive ?? []), ...(await page.evaluate(buttonsProbe).catch(() => []))]);
+      }
       await ctx.close();
     }
     await browser.close();
@@ -2483,14 +2572,14 @@ async function staticPageErrors() {
   return [...errors];
 }
 
-async function surgicalAdjust(job) {
-  setAgent("Ajuste cirúrgico");
+async function surgicalAdjust(job, request = job.changes, opts = {}) {
+  setAgent(opts.layout ? "Designer" : "Ajuste cirúrgico");
   await stage("achando no código só o que você pediu");
-  await event("step", `Ajuste só do que foi pedido, em cima da versão anterior: "${String(job.changes ?? "").slice(0, 160)}"`);
+  await event("step", opts.layout ? "Designer: consertando a responsividade (texto cortado / cabeçalho quebrado) sem mexer no resto" : `Ajuste só do que foi pedido, em cima da versão anterior: "${String(request ?? "").slice(0, 160)}"`);
   const files = listFiles(WORK).filter((f) => /\.(html?|css|m?js|json|svg)$/i.test(f) && !/three\.module|\.min\.|node_modules|dist|package(-lock)?\.json|static-build/.test(f));
   const original = new Map(files.map((f) => [f, fs.readFileSync(path.join(WORK, f), "utf8")]));
   const anchors = jsAnchors([...original].filter(([f]) => /\.m?js$/i.test(f)).map(([, t]) => t).concat([...original].filter(([f]) => /\.html?$/i.test(f)).flatMap(([, t]) => [...t.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/gi)].map((m) => m[1]))));
-  const words = String(job.changes ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 3);
+  const words = String(request ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length > 3);
   const score = (t) => words.reduce((n, w) => n + (t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(w) ? 1 : 0), 0);
   const withText = [...original].map(([f, t]) => ({ f, t })).sort((a, b) => score(b.t) - score(a.t) || a.t.length - b.t.length);
   let budget = 60_000;
@@ -2501,28 +2590,40 @@ async function surgicalAdjust(job) {
     shown.push(`=== ${x.f} (${x.t.length} caracteres)${part.length < x.t.length ? " — cortado" : ""} ===\n${part}`);
     budget -= part.length;
   }
+  // V59.3: a cor que a cena troca (ex.: --ink da caneta): elemento novo de destaque usa ela para mudar junto
+  const themeVars = [...new Set([...original].filter(([fl]) => /\.(m?js|html?)$/i.test(fl)).flatMap(([, t]) => [...t.matchAll(/(?:documentElement|:root|body)[^;\n]{0,40}\.style\.setProperty\(\s*['"`](--[\w-]+)/g)].map((m) => m[1])))];
   const imgs = listFiles(WORK).filter((f) => /\.(png|jpe?g|webp|avif)$/i.test(f) && !/node_modules|dist/.test(f));
   const SYS = [
     "Você faz um AJUSTE CIRÚRGICO num site pronto: mude SÓ o que o dono pediu e mais NADA (nada de trocar cores, fontes, textos, layout ou animações que ele não citou).",
     "Para cada mudança devolva o arquivo, o trecho EXATO que existe hoje (copiado do código, único no arquivo) e o trecho novo.",
     `NUNCA apague nem renomeie elementos com estes ids, porque o JavaScript do site usa e o script inteiro (animações, 3D, menus) para de funcionar: #${anchors.join(", #") || "(nenhum)"}.`,
     "Para TIRAR algo que tem um desses ids (ex.: botão Menu): mantenha o elemento e o id e ponha style=\"display:none\" nele (o atributo hidden sozinho NÃO esconde quando o CSS do site define display). Para TROCAR um botão por ícones: mantenha o elemento com o id (pode ficar escondido) e adicione os ícones ao lado, ou ponha os ícones DENTRO dele.",
+    themeVars.length
+      ? `A COR DA CENA muda pelo JavaScript em ${themeVars.map((v) => `var(${v})`).join(", ")} (ex.: trocar a cor da caneta). Todo elemento NOVO de destaque (ícones, botões, bordas, sublinhados) usa color/background/fill ${themeVars.map((v) => `var(${v})`).join(" ou ")} para mudar junto — nunca cor fixa. Ícone SVG: fill="currentColor" e color:var(...) no link.`
+      : "Elemento novo usa as variáveis de cor do site (var(--...)) que já existem no CSS, não cor fixa.",
+    "Responsividade: título grande em vw tem que caber no texto MAIS LONGO: fonte ≤ largura útil ÷ largura do texto em em (meça: se 'ESCREVA' ocupa 4 em, em 411px com 20px de margem a fonte máxima é (411-40)/4 ≈ 92px ≈ 22vw). Cabeçalho no celular fica numa linha só: logo com clamp() e white-space:nowrap, ícones com espaço menor.",
+    "NUNCA apague código JavaScript que faz um botão funcionar (onclick, addEventListener, toggle de menu). Botão escondido continua com o código.",
     "Ícones: use SVG inline (sem biblioteca externa) com aria-label; links que o dono não passou ficam com href=\"#\" e você avisa em 'fora'.",
     "Se o pedido envolver imagens (foto vazia, trocar foto), liste os arquivos de imagem e descreva a foto nova do negócio do cliente.",
     "Se não der para fazer algo do pedido, diga em 'fora'.",
     'Responda SÓ JSON: {"edits":[{"file":"caminho","find":"trecho exato atual","replace":"trecho novo"}],"imagens":{"caminho/da/imagem.webp":{"gerar":"prompt em inglês de foto realista","busca":"2 a 4 palavras em inglês"}},"fora":""}',
   ].join("\n");
-  const ctx = `PEDIDO DO DONO:\n${job.changes}\n\nNEGÓCIO:\n${String(job.brief ?? "").slice(0, 1200)}\n\nIMAGENS DO SITE:\n${imgs.slice(0, 80).join("\n")}\n\nCÓDIGO:\n${shown.join("\n\n")}`;
+  const ctx = `${opts.layout ? "CONSERTO DE RESPONSIVIDADE (pedido pela conferência, não pelo dono)" : "PEDIDO DO DONO"}:\n${request}\n\nNEGÓCIO:\n${String(job.brief ?? "").slice(0, 1200)}\n\nIMAGENS DO SITE:\n${imgs.slice(0, 80).join("\n")}\n\nCÓDIGO:\n${shown.join("\n\n")}`;
 
   await stage("conferindo o site antes do ajuste");
-  const before = new Set(await staticPageErrors());
+  const st0 = {};
+  const before = new Set(await staticPageErrors(st0));
+  const aliveBefore = st0.alive ?? new Set();
+  const isLayout = (e) => /^(Texto cortado|Cabeçalho quebrou)/.test(e);
   // V59.2 — versão anterior já quebrada (ex.: um ajuste antigo apagou um id): a IA recebe o erro e o id que sumiu para consertar junto
   const html = [...original].filter(([f]) => /\.html?$/i.test(f)).map(([, t]) => t).join("\n");
   const lost = anchors.filter((id) => !new RegExp(`id\\s*=\\s*["']?${id}(?=["'\\s>])`).test(html) && !new RegExp(`id\\s*=\\s*['"\`]${id}['"\`]|\\.id\\s*=\\s*['"\`]${id}['"\`]`).test([...original].map(([, t]) => t).join("\n")));
-  const broken = before.size || lost.length
-    ? `\n\nO SITE JÁ ESTÁ QUEBRADO (um ajuste anterior estragou): ${[...before].map((e) => `erro de JavaScript: ${e}`).concat(lost.map((id) => `o JavaScript usa #${id} mas esse elemento sumiu do HTML`)).join(" · ")}. Isso faz animações e o 3D pararem. CONSERTE junto com o pedido: devolva cada elemento que sumiu com o mesmo id no lugar certo (pode ficar com style="display:none" se o dono pediu para tirar).`
-    : "";
-  if (broken) await event("info", `A versão anterior estava com erro no navegador${lost.length ? ` (sumiu #${lost.join(", #")})` : ""} — o ajuste conserta junto`);
+  const jsBefore = [...before].filter((e) => !isLayout(e));
+  const layoutBefore = [...before].filter(isLayout);
+  const broken = (jsBefore.length || lost.length
+    ? `\n\nO SITE JÁ ESTÁ QUEBRADO (um ajuste anterior estragou): ${jsBefore.map((e) => `erro de JavaScript: ${e}`).concat(lost.map((id) => `o JavaScript usa #${id} mas esse elemento sumiu do HTML`)).join(" · ")}. Isso faz animações e o 3D pararem. CONSERTE junto com o pedido: devolva cada elemento que sumiu com o mesmo id no lugar certo (pode ficar com style="display:none" se o dono pediu para tirar).`
+    : "") + (layoutBefore.length ? `\n\nRESPONSIVIDADE MEDIDA NO NAVEGADOR (conserte${opts.layout ? "" : " junto, só CSS"}):\n${layoutBefore.join("\n")}` : "");
+  if (jsBefore.length || lost.length) await event("info", `A versão anterior estava com erro no navegador${lost.length ? ` (sumiu #${lost.join(", #")})` : ""} — o ajuste conserta junto`);
   let out = null;
   let result = { n: 0, missed: [] };
   let newErrors = [];
@@ -2532,24 +2633,32 @@ async function surgicalAdjust(job) {
     for (let i = 0; i < 2 && !out; i++) out = parseJson(await askText(job, SYS, ctx + broken + feedback, "claude"));
     if (!out) break;
     result = applyEdits(WORK, out.edits, anchors, original);
-    const after = result.n ? await staticPageErrors() : [...before];
-    newErrors = after.filter((e) => !before.has(e));
-    if (!newErrors.length && after.length && round < 2) newErrors = after.map((e) => `continua quebrado: ${e}`);
+    const st1 = {};
+    const after = result.n ? await staticPageErrors(st1) : [...before];
+    const aliveAfter = result.n ? st1.alive ?? new Set() : aliveBefore;
+    newErrors = after.filter((e) => !before.has(e)).concat([...aliveBefore].filter((k) => !aliveAfter.has(k)).map((k) => `o botão ${k} respondia antes e parou de responder (o código dele foi apagado ou quebrado)`));
+    const still = after.filter((e) => before.has(e) && (opts.layout || !isLayout(e)));
+    if (!newErrors.length && still.length && round < 2) newErrors = still.map((e) => `continua quebrado: ${e}`);
     if (!newErrors.length && !result.missed.length) break;
     await event("fix", `Ajuste cirúrgico, tentativa ${round + 1}: ${[...result.missed, ...newErrors.map((e) => `erro no navegador: ${e}`)].join(" · ").slice(0, 280)} — corrigindo`);
-    feedback = `\n\nSUA TENTATIVA ANTERIOR (NÃO foi aplicada, o código acima é o original):\n${JSON.stringify(out.edits ?? []).slice(0, 6000)}\n\nPROBLEMAS:\n${[...result.missed, ...newErrors.map((e) => `Depois das trocas o navegador deu erro de JavaScript: ${e}`)].join("\n")}\n\nRefaça TODAS as trocas (inclusive as que estavam certas) corrigindo esses problemas.`;
+    feedback = `\n\nSUA TENTATIVA ANTERIOR (NÃO foi aplicada, o código acima é o original):\n${JSON.stringify(out.edits ?? []).slice(0, 6000)}\n\nPROBLEMAS:\n${[...result.missed, ...newErrors.map((e) => `Depois das trocas, no navegador: ${e}`)].join("\n")}\n\nRefaça TODAS as trocas (inclusive as que estavam certas) corrigindo esses problemas.`;
   }
   // sem ajuste limpo: o site volta exatamente para a versão anterior (nada quebrado vai para o dono)
   if (!out || newErrors.length) {
     applyEdits(WORK, [], anchors, original);
-    job.surgicalFailed = !out ? "a IA não devolveu as trocas" : `as trocas quebravam o site (${newErrors[0]})`;
+    const why = !out ? "a IA não devolveu as trocas" : `as trocas quebravam o site (${newErrors[0]})`;
+    if (opts.layout) {
+      await event("info", `Designer: não consegui consertar a responsividade sem quebrar nada (${why.slice(0, 160)}); o site ficou como estava`);
+      return 0;
+    }
+    job.surgicalFailed = why;
     await event("fix", `Ajuste cirúrgico NÃO aplicado: ${job.surgicalFailed}. O site ficou exatamente como estava — peça de novo.`);
     return 0;
   }
   const toMake = Object.entries(out.imagens ?? {}).filter(([img, v]) => v && typeof v === "object" && fs.existsSync(path.join(WORK, String(img).replace(/^\/+/, "")))).slice(0, 12);
   const made = toMake.length ? await buildImages(job, toMake) : 0;
-  setAgent("Ajuste cirúrgico");
-  if (!result.n && !made) job.surgicalFailed = `nenhuma troca entrou (${result.missed[0] ?? "a IA não achou onde mudar"})`;
+  setAgent(opts.layout ? "Designer" : "Ajuste cirúrgico");
+  if (!result.n && !made && !opts.layout) job.surgicalFailed = `nenhuma troca entrou (${result.missed[0] ?? "a IA não achou onde mudar"})`;
   await event("file", `Ajuste cirúrgico: ${result.n} troca(s) no código${made ? ` e ${made} imagem(ns) nova(s)` : ""}${result.missed.length ? `; ${result.missed.length} não entrou(aram): ${result.missed[0].slice(0, 120)}` : ""} — sem erro no navegador, o resto do site ficou igual`, {
     path: "ajuste.json",
     code: JSON.stringify({ edits: (out.edits ?? []).slice(0, 20), imagens: out.imagens ?? {}, fora: out.fora ?? "" }, null, 2).slice(0, 2500),
@@ -2660,16 +2769,24 @@ async function remixGate(job, res) {
   const kept = before.filter((c) => now.has(c));
   if (before.length && kept.length) event("fix", `Ainda sobrou a cor de marca da referência: ${kept.join(", ")} (o Diretor de arte não trocou)`);
   else if (before.length) event("test", "Identidade trocada: nenhuma cor de marca da referência ficou");
-  let issues = (await visualIssues(job)).filter((x) => /estoura|Erro|Recurso quebrado|não carregou/i.test(x));
+  let issues = (await visualIssues(job)).filter((x) => /estoura|Erro|Recurso quebrado|não carregou|Texto cortado|Cabeçalho quebrou/i.test(x));
+  // V59.3: texto cortado / cabeçalho quebrado num site estático → o Designer conserta com a conta da fonte, conferindo no navegador
+  if (issues.some((x) => /Texto cortado|Cabeçalho quebrou|estoura/i.test(x)) && fs.existsSync(path.join(WORK, "static-build.mjs"))) {
+    const fixed = await surgicalAdjust(job, `Conserte só a responsividade, sem mudar textos, cores nem animações:\n${issues.filter((x) => /Texto cortado|Cabeçalho quebrou|estoura/i.test(x)).slice(0, 8).join("\n")}`, { layout: true });
+    setAgent("Conferente");
+    // a conferência abre o build: monta de novo com o conserto antes de olhar
+    if (fixed) await sh("node", ["static-build.mjs"], { timeout: 120_000 });
+    if (fixed) issues = (await visualIssues(job)).filter((x) => /estoura|Erro|Recurso quebrado|não carregou|Texto cortado|Cabeçalho quebrou/i.test(x));
+  }
   // objeto novo quebrou a página → volta o objeto da referência (já com as cores novas)
   if (job.remixed.model && issues.some((x) => /Erro/i.test(x))) {
     fs.writeFileSync(path.join(WORK, job.remixed.model.file), job.remixed.model.before);
     job.remixed.model = null;
     event("fix", "Modelador 3D: o objeto novo deu erro na página; voltei o objeto da referência para o site não quebrar");
-    issues = (await visualIssues(job)).filter((x) => /estoura|Erro|Recurso quebrado|não carregou/i.test(x));
+    issues = (await visualIssues(job)).filter((x) => /estoura|Erro|Recurso quebrado|não carregou|Texto cortado|Cabeçalho quebrou/i.test(x));
   }
   if (issues.length) event("info", `Conferência no navegador: ${issues.slice(0, 5).join(" · ").slice(0, 700)}`);
-  else event("test", "Abriu no navegador sem erro, sem recurso quebrado e sem estourar para o lado (celular e computador)");
+  else event("test", "Abriu no navegador sem erro, sem recurso quebrado, sem texto cortado e sem estourar para o lado (celular e computador)");
   return res;
 }
 

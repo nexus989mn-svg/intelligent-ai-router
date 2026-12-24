@@ -404,5 +404,6 @@ export const DESIGN_LOGIC = [
   "7. Faixa infinita com pausa: frase da marca correndo, com botão de pausar (acessibilidade).",
   "8. Galeria em tambor 3D: fotos girando num cilindro, arrastar para girar, tocar para ampliar.",
   "9. Fechamento grande: frase da marca enorme + um CTA + voltar ao início.",
+  "RACIOCÍNIO DE DESIGNER (V59.3): 1) todo elemento novo de destaque (ícone, botão, borda) usa a MESMA variável de cor que a cena troca (ex.: var(--ink) da caneta) — nada de cor fixa; 2) título grande em vw é calculado pelo texto mais longo: fonte ≤ largura útil ÷ largura do texto em em (trocou a palavra ou a fonte, recalcula); 3) no celular o cabeçalho fica numa linha: logo com clamp() e nowrap, ícones mais juntos; 4) nunca apague o JavaScript que faz um botão funcionar.",
   "Regras: o objeto e as cenas são do NEGÓCIO do cliente; cada site escolhe 4 a 6 dessas ideias e muda a ordem, o ritmo e o jeito de mostrar; reduz animação em prefers-reduced-motion; no celular o objeto encolhe e sai da frente do texto.",
 ].join("\n");

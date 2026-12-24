@@ -34,3 +34,9 @@ test("V59.2: aplica sobre o original, recusa trecho repetido e o que quebra o JS
   applyEdits(dir, [], ["menu"], original);
   assert.equal(fs.readFileSync(path.join(dir, "index.html"), "utf8"), html);
 });
+
+test("V59.3: apagar o código que faz o botão funcionar também é recusado", () => {
+  const anchors = ["menu"];
+  assert.deepEqual(editDropsAnchor({ find: "const menu=$('#menu'),nav=$('nav');", replace: "const nav=$('nav');" }, anchors), ["menu"]);
+  assert.deepEqual(editDropsAnchor({ find: "header{gap:20px}", replace: "header{gap:10px}" }, anchors), []);
+});
