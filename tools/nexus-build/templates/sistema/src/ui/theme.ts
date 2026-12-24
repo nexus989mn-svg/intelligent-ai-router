@@ -25,10 +25,20 @@ export function useTheme() {
     root.dataset.style = t.style;
     root.dataset.density = t.density;
     root.dataset.layout = t.layout;
+    if (t.copied) root.dataset.copied = "1";
     root.style.setProperty("--accent", t.accent);
     root.style.setProperty("--on-accent", lum(t.accent) > 0.45 ? "#0b0b0f" : "#ffffff");
     root.style.setProperty("--radius", `${Math.max(0, Math.min(24, t.radius))}px`);
     root.style.setProperty("--font", `"${t.font}", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`);
+    // V59.4: cópia pelo link — as cores medidas no original valem no modo em que o original foi feito
+    const vars: Record<string, string> = { bg: "--bg", surface: "--surface", text: "--text", muted: "--muted", line: "--line", side: "--side", sideText: "--side-text" };
+    for (const [k, v] of Object.entries(vars)) {
+      const c = mode === t.mode ? t.palette?.[k as keyof NonNullable<typeof t.palette>] : undefined;
+      if (c) root.style.setProperty(v, c);
+      else root.style.removeProperty(v);
+    }
+    if (t.palette?.bg && mode === t.mode) root.style.setProperty("--bg-2", t.palette.bg);
+    else root.style.removeProperty("--bg-2");
     try {
       localStorage.setItem(KEY, mode);
     } catch {

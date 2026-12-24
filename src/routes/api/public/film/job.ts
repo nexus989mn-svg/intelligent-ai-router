@@ -40,7 +40,7 @@ async function load(request: Request) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: json({ error: "id inválido" }, 400) };
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as any;
-  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep", "sec_deep", "build"]).maybeSingle();
+  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep", "sec_deep", "build", "app_android"]).maybeSingle();
   const header = request.headers.get("authorization");
   const ok = filmAuthorized(header, process.env.NEXUS_GATEWAY_TOKEN) || (job && (await jobTokenOk(header, job)));
   if (!ok) return { error: json({ error: "unauthorized" }, 401) };
@@ -83,6 +83,15 @@ export const Route = createFileRoute("/api/public/film/job")({
           if (dl.error || !dl.data) return json({ error: "arquivo indisponível" }, 502);
           return new Response(dl.data, { headers: { "Content-Type": "application/octet-stream" } });
         }
+        // V59.8: app Android — o ZIP do projeto entregue que vira app
+        if (r.job.kind === "app_android" && asset === "source") {
+          const { data: src } = await r.db.from("mq_jobs").select("kind, meta").eq("id", r.job.meta?.source_id).maybeSingle();
+          const zip = src?.kind === "build" ? (src.meta?.zip_path as string | undefined) : undefined;
+          if (!zip) return json({ error: "projeto sem ZIP" }, 404);
+          const dl = await r.db.storage.from(BUCKET).download(zip);
+          if (dl.error || !dl.data) return json({ error: "ZIP indisponível" }, 502);
+          return new Response(dl.data, { headers: { "Content-Type": "application/zip" } });
+        }
         // ZIP do projeto auditado (varredura profunda)
         if (new URL(request.url).searchParams.get("asset") === "zip") {
           if (r.job.kind !== "sec_deep" || !r.job.meta?.zip_path) return json({ error: "sem ZIP" }, 404);
@@ -104,6 +113,12 @@ export const Route = createFileRoute("/api/public/film/job")({
           .update({ status: "running", started_at: new Date().toISOString(), meta: { ...r.job.meta, stage: "começando" } })
           .eq("id", r.job.id);
         if (r.job.kind === "voice_prep") return json({ id: r.job.id, mode: "prep" });
+        if (r.job.kind === "app_android") {
+          const { gatewayAccessForOwner } = await import("@/lib/nexus/access.server");
+          const own = await gatewayAccessForOwner(r.db, (r.job as any).created_by ?? null);
+          const { androidSigning } = await import("@/lib/nexus/app-android.server");
+          return json({ id: r.job.id, kind: "app_android", name: r.job.meta?.name, package: r.job.meta?.package, version: r.job.meta?.version ?? 1, type: r.job.meta?.type, signing: androidSigning(own.isAdmin) });
+        }
         if (r.job.kind === "build") {
           const { lessonsFor, buildSkills, allStudies, kitComponents, agentSkills, techniqueNotes } = await import("@/lib/nexus/build.server");
           // chave da prévia (o endereço da prévia não dá para adivinhar)
@@ -156,7 +171,7 @@ export const Route = createFileRoute("/api/public/film/job")({
             // V55: equipe por trás (cada agente com as skills da sua função) e as técnicas de todos os estudos
             agent_skills: type === "landing" ? await agentSkills(r.db).catch(() => null) : null,
             // V58: "no estilo do X" / "copia o site X" → a construção parte do código inteiro de X (remix)
-            remix: type === "landing" ? (await import("@/lib/nexus/build.server")).remixRefFor(all as any, `${r.job.meta?.brief ?? r.job.prompt ?? ""}\n${r.job.meta?.changes ?? ""}`) : null,
+            remix: (await import("@/lib/nexus/build.server")).remixRefFor(all as any, `${r.job.meta?.brief ?? r.job.prompt ?? ""}\n${r.job.meta?.changes ?? ""}`),
             technique_notes: type === "landing" ? techniqueNotes(all) : "",
             // V55: o programador de cena pode estudar o CÓDIGO de qualquer referência (estilo/montagem, não informação)
             study_code: type === "landing" ? all.filter((st) => (st.techniques ?? "").length > 200).slice(0, 12).map((st) => ({ name: st.name, code: st.techniques.slice(0, 6000) })) : [],
@@ -321,7 +336,7 @@ export const Route = createFileRoute("/api/public/film/job")({
           await r.db.from("mq_jobs").update({ meta: { ...(fresh?.meta ?? r.job.meta), layout } }).eq("id", r.job.id);
           return json({ ok: true });
         }
-        if (r.job.kind === "build" && b.op === "event") {
+        if ((r.job.kind === "build" || r.job.kind === "app_android") && b.op === "event") {
           const e = b as any;
           const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
           const m0 = fresh?.meta ?? r.job.meta;
@@ -354,6 +369,20 @@ export const Route = createFileRoute("/api/public/film/job")({
             { specialty: "vision" as any, access: own.access },
           );
           return res.ok ? json({ content: res.text, model: `${res.provider_slug} · ${res.model}` }) : json({ error: res.error ?? "IA de imagem indisponível" }, 502);
+        }
+        // V59.7: copiadora 3D — o motor de construção usa o MESMO gerador 3D da Nexus (painel 3D): foto limpa, motores grátis, revisão
+        if (r.job.kind === "build" && b.op === "mesh3d") {
+          if (!own.isAdmin) return json({ error: "Gerador 3D ainda não liberado para esta conta (fica a foto no lugar)." }, 403);
+          const e = b as any;
+          const mime = String(e.mime ?? "image/png");
+          if (!/^image\/(png|jpeg|webp)$/.test(mime) || typeof e.imageBase64 !== "string" || e.imageBase64.length < 100 || e.imageBase64.length > 14_000_000) return json({ error: "foto inválida" }, 400);
+          const { mesh3dPrepareCore, mesh3dGenerateCore } = await import("@/lib/nexus/mesh3d.functions");
+          const prep = await mesh3dPrepareCore({ imageBase64: e.imageBase64, mime: mime as any }, (r.job as any).created_by ?? null).catch(() => null);
+          const res: any = await mesh3dGenerateCore(
+            { mode: "texture", ...(prep ? { imagePath: prep.imagePath, enginePath: prep.enginePath, label: prep.label } : { imageBase64: e.imageBase64, mime: mime as any }), name: String(e.name ?? "modelo").slice(0, 120), steps: 30, octree: 256, removeBackground: true, seed: 0, freeOnly: true },
+            (r.job as any).created_by ?? null,
+          );
+          return res.ok ? json({ url: res.url, model: res.model, textured: res.textured, id: res.id }) : json({ error: String(res.error ?? "falhou").slice(0, 600), retryable: Boolean(res.retryable) }, 502);
         }
         if (r.job.kind === "build" && b.op === "image") {
           // a fila de mídia usa as contas do admin: membro só quando "Imagem, voz e vídeo" for adaptada e liberada
@@ -546,6 +575,33 @@ export const Route = createFileRoute("/api/public/film/job")({
         const bytes = new Uint8Array(await request.arrayBuffer());
         if (bytes.length < 1000) return json({ error: "arquivo vazio" }, 400);
         if (bytes.length > MAX_BYTES) return json({ error: "arquivo grande demais" }, 413);
+        // V59.8: arquivos do app Android (apk grátis; aab e artes da loja quando houver chave); o apk fecha o pedido
+        if (r.job.kind === "app_android") {
+          const part = new URL(request.url).searchParams.get("part") ?? "";
+          if (!["apk", "aab", "loja"].includes(part)) return json({ error: "parte inválida" }, 400);
+          const { assertFileKind } = await import("@/lib/nexus/file-validation");
+          assertFileKind(bytes, ["zip"]); // apk, aab e o pacote da loja são todos ZIP por dentro
+          const ext = part === "loja" ? "zip" : part;
+          const file = `${String(r.job.meta?.name ?? "app").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "") || "app"}-v${r.job.meta?.version ?? 1}${part === "loja" ? "-play-store" : ""}.${ext}`;
+          const path = `apps/${r.job.id}/${file}`;
+          const up = await r.db.storage.from(BUCKET).upload(path, bytes, { contentType: part === "loja" ? "application/zip" : "application/vnd.android.package-archive", upsert: true });
+          if (up.error) return json({ error: up.error.message }, 500);
+          const signed = await r.db.storage.from(BUCKET).createSignedUrl(path, SIGNED_TTL, { download: file });
+          const { data: fresh } = await r.db.from("mq_jobs").select("meta, started_at").eq("id", r.job.id).single();
+          const files = { ...((fresh?.meta ?? r.job.meta)?.files ?? {}), [part]: signed.data?.signedUrl ?? null };
+          const meta = { ...(fresh?.meta ?? r.job.meta), files };
+          if (part !== "apk") { await r.db.from("mq_jobs").update({ meta }).eq("id", r.job.id); return json({ ok: true }); }
+          const started = fresh?.started_at ? new Date(fresh.started_at).getTime() : Date.now();
+          await r.db.from("mq_jobs").update({ status: "succeeded", output_url: files.apk, output_mime: "application/vnd.android.package-archive", finished_at: new Date().toISOString(), latency_ms: Math.min(2_000_000_000, Date.now() - started), meta: { ...meta, stage: "pronto" } }).eq("id", r.job.id);
+          if (meta.conversation_id) {
+            const lines = [`O app Android de **${meta.name}** está pronto.`, `- [Baixar o APK](${files.apk}) — instale no celular (Android pede para permitir "instalar de fontes desconhecidas" na primeira vez).`];
+            if (files.aab) lines.push(`- [AAB para a Play Store](${files.aab}) — já assinado com a sua chave; é o arquivo que você sobe no Play Console.`);
+            if (files.loja) lines.push(`- [Artes e textos da loja](${files.loja}) — ícone 512, imagem de destaque, prints e política de privacidade (revise antes de publicar).`);
+            if (!files.aab) lines.push("Para a Play Store: quando criar a conta de desenvolvedor (taxa do Google, paga por você lá), coloque a chave de assinatura nos Secrets e me peça o app de novo que sai o AAB.");
+            await r.db.from("nexus_messages").insert({ conversation_id: meta.conversation_id, role: "assistant", content: lines.join("\n"), meta: { tool: "project", phase: "info", app: files } });
+          }
+          return json({ ok: true });
+        }
         if (r.job.kind === "build") {
           const part = new URL(request.url).searchParams.get("part");
           const { data: fresh } = await r.db.from("mq_jobs").select("meta, started_at").eq("id", r.job.id).single();

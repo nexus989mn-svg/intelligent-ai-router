@@ -303,7 +303,7 @@ export function wantsExactCopy(text: string) {
   return /\b(copi(a|e|ar|ando)|clon(e|a|ar)|igualzinho|id[eê]ntico|exatamente igual|cópia (fiel|exata|inteira)|mesmo site)\b/i.test(text);
 }
 
-export function remixRefFor(all: { id: string; name: string; source: string; source_url?: string | null; source_zip?: string | null }[], text: string) {
+export function remixRefFor(all: { id: string; name: string; source: string; source_url?: string | null; source_zip?: string | null }[], text: string): { id: string | null; name: string; url: string | null; zip: boolean } | null {
   const low = text.toLowerCase();
   if (!low.trim()) return null;
   // V59: referência é ESTUDO (técnica e inspiração). Cópia inteira só quando o dono pede com essas palavras.
@@ -315,6 +315,16 @@ export function remixRefFor(all: { id: string; name: string; source: string; sou
       .map((k) => k.toLowerCase().trim())
       .filter((k) => k.length >= 4);
     if (keys.some((k) => low.includes(k))) return { id: s.id, name: s.name, url: s.source_url ?? null, zip: Boolean(s.source_zip) };
+  }
+  // V59.4: "copia esse sistema/site/jogo: https://..." — pelo link direto, sem precisar cadastrar como referência
+  const link = /\bhttps?:\/\/[^\s"'<>]+/i.exec(text)?.[0]?.replace(/[).,;!?]+$/, "");
+  if (link) {
+    try {
+      const u = new URL(link);
+      return { id: null, name: u.hostname.replace(/^www\./, ""), url: u.toString(), zip: false };
+    } catch {
+      return null;
+    }
   }
   return null;
 }

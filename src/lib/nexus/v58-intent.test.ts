@@ -28,3 +28,20 @@ describe("V59.1: conversa sobre o site", () => {
     expect(isYes("arruma")).toBe(true);
   });
 });
+
+describe("V59.4: copiar pelo link direto", () => {
+  it("pega o link quando a pessoa pede cópia", async () => {
+    const { remixRefFor } = await import("./build.server");
+    expect(remixRefFor([], "copia esse sistema https://painel.exemplo.com/admin pra minha oficina")).toEqual({ id: null, name: "painel.exemplo.com", url: "https://painel.exemplo.com/admin", zip: false });
+    expect(remixRefFor([], "faz um sistema inspirado em https://painel.exemplo.com")).toBeNull();
+  });
+});
+
+describe("V59.8: pedido de app Android", () => {
+  it("pede app de verdade, não pergunta nem pedido comum", async () => {
+    const { wantsAndroid, packageId } = await import("./app-android.server");
+    for (const t of ["gera o APK", "transforma em app", "quero na play store", "faz o app android desse site"]) expect(wantsAndroid(t)).toBe(true);
+    for (const t of ["dá pra virar app?", "troca o botão do WhatsApp", "o app do sistema tem que mostrar o estoque"]) expect(wantsAndroid(t)).toBe(false);
+    expect(packageId("Traço & Papel", "a1b2c3d4-0000")).toBe("com.nexus.tracopapela1b2c3");
+  });
+});

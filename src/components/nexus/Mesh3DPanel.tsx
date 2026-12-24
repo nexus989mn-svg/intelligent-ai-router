@@ -44,7 +44,9 @@ import {
   mesh3dReview,
   mesh3dEngines,
   mesh3dSavePainted,
+  mesh3dViews,
 } from "@/lib/nexus/mesh3d.functions";
+import { bakeMultiView, type View as BakeView, type ViewSide } from "@/lib/nexus/mesh3d/multiview-bake";
 import {
   guessSide,
   objectBoxInImage,
@@ -400,6 +402,65 @@ async function paintWithPhoto(
   const { GLTFExporter } = await import("three/examples/jsm/exporters/GLTFExporter.js");
   const out = await new GLTFExporter().parseAsync(obj, { binary: true });
   return { glb: new Uint8Array(out as ArrayBuffer), side: useSide };
+}
+
+// V59.9 — textura de várias vistas (sem GPU): frente = foto real; costas e laterais = vistas geradas grátis.
+async function imageView(src: string | Blob, side: ViewSide, weight: number): Promise<BakeView> {
+  const blob = typeof src === "string" ? await (await fetch(src)).blob() : src;
+  const bmp = await createImageBitmap(blob);
+  const scale = Math.min(1, 1536 / Math.max(bmp.width, bmp.height));
+  const cv = document.createElement("canvas");
+  cv.width = Math.max(1, Math.round(bmp.width * scale));
+  cv.height = Math.max(1, Math.round(bmp.height * scale));
+  const ctx = cv.getContext("2d")!;
+  ctx.drawImage(bmp, 0, 0, cv.width, cv.height);
+  const rgba = ctx.getImageData(0, 0, cv.width, cv.height).data;
+  return { side, rgba: rgba as unknown as Uint8ClampedArray, w: cv.width, h: cv.height, box: objectBoxInImage(rgba as unknown as Uint8ClampedArray, cv.width, cv.height), weight };
+}
+
+async function paintMultiView(model: Model, frontUrl: string, extra: { side: 1 | 2 | 3; mime: string; base64: string }[]) {
+  const THREE = await import("three");
+  const { mergeGeometries } = await import("three/examples/jsm/utils/BufferGeometryUtils.js");
+  const obj = await loadObject(model);
+  await lighten(obj);
+  obj.updateMatrixWorld(true);
+  // junta todas as partes num só objeto, no espaço do mundo (a pintura vê o objeto inteiro)
+  const geos: any[] = [];
+  obj.traverse((c: any) => {
+    if (!c.isMesh || !c.geometry?.attributes?.position) return;
+    const g = c.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (k !== "position") g.deleteAttribute(k);
+    g.applyMatrix4(c.matrixWorld);
+    geos.push(g.index ? g : g);
+  });
+  if (!geos.length) throw new Error("modelo sem malha");
+  const merged = geos.length === 1 ? geos[0] : mergeGeometries(geos.map((g) => (g.index ? g.toNonIndexed() : g)), false);
+  const views: BakeView[] = [await imageView(frontUrl, 0, 1.6)];
+  for (const v of extra) {
+    const bin = atob(v.base64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    views.push(await imageView(new Blob([bytes], { type: v.mime }), v.side, 1));
+  }
+  const out = bakeMultiView({ positions: merged.attributes.position.array as Float32Array, indices: merged.index ? (Uint32Array.from(merged.index.array as ArrayLike<number>)) : null, views, cell: 768 });
+  const cv = document.createElement("canvas");
+  cv.width = out.aw;
+  cv.height = out.ah;
+  cv.getContext("2d")!.putImageData(new ImageData(out.atlas as any, out.aw, out.ah), 0, 0);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.flipY = true;
+  tex.anisotropy = 8;
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(out.positions, 3));
+  geo.setAttribute("normal", new THREE.BufferAttribute(out.normals, 3));
+  geo.setAttribute("uv", new THREE.BufferAttribute(out.uvs, 2));
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, metalness: 0 }));
+  const group = new THREE.Group();
+  group.add(mesh);
+  const { GLTFExporter } = await import("three/examples/jsm/exporters/GLTFExporter.js");
+  const glb = await new GLTFExporter().parseAsync(group, { binary: true });
+  return { glb: new Uint8Array(glb as ArrayBuffer), coverage: out.coverage, used: views.length };
 }
 
 // 4 vistas (frente, direita, costas, esquerda) numa imagem 2×2 para o agente revisor.
@@ -783,6 +844,7 @@ function Generator({
   const gen = useServerFn(mesh3dGenerate);
   const ask = useServerFn(mesh3dAssistant);
   const prepare = useServerFn(mesh3dPrepare);
+  const views = useServerFn(mesh3dViews);
   const savePreview = useServerFn(mesh3dSavePreview);
   const reviewFn = useServerFn(mesh3dReview);
   const savePainted = useServerFn(mesh3dSavePainted);
@@ -999,6 +1061,23 @@ function Generator({
     if (!url) return toast.error("Não achei a foto deste modelo.");
     setPainting(true);
     try {
+      // V59.9: primeiro a textura de várias vistas (cada lado com a foto daquele lado); se as vistas grátis
+      // não vierem, cai na pintura simples pela foto da frente
+      if (side === undefined) {
+        try {
+          toast.message("Gerando as vistas de costas e laterais (IA grátis) para pintar cada lado com a cor certa…");
+          const v = await views({ data: { modelId: from.id } });
+          if (v.views.length) {
+            const m = await paintMultiView(from, url, v.views);
+            setPaint({ from, side: 0, glb: m.glb });
+            setModel({ ...from, id: undefined, bytes: m.glb, name: "textura-vistas.glb", textured: true, info: `textura de ${m.used} vistas · ${Math.round(m.coverage * 100)}% pintado direto pelas fotos (rascunho)`, fresh: 0 });
+            return;
+          }
+          toast.message(`Sem vistas grátis agora (${(v.errors[0] ?? "fila cheia").slice(0, 80)}); pinto pela foto da frente.`);
+        } catch (e: any) {
+          toast.message(`Vistas grátis indisponíveis (${String(e?.message ?? e).slice(0, 80)}); pinto pela foto da frente.`);
+        }
+      }
       const r = await paintWithPhoto(from, url, side);
       setPaint({ from, side: r.side, glb: r.glb });
       setModel({

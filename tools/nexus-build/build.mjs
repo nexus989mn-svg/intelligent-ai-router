@@ -9,6 +9,10 @@ import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { CLIENT_LESSONS, ensureScenes, learnGuide, makeSpec, parseJson, parseReview, parseScenes, readSceneFiles, reviewerGuide, sceneDirectorGuide, sceneGuide, setSiteRules, usesEngine, writeComponents, writeSpec } from "./engine.mjs";
 import { cutoutImmersionTools } from "./cutout.mjs";
+import { compareTokens, copiedTheme, studyBrief, studySystem, tokenProbe } from "./copy-app.mjs";
+import { checkGlb, generate3D, optimizeGlb } from "./gen3d.mjs";
+import { CAP_VERSION, apkHasSite, appIcon, run as runIn, setVersion, storeAssets, webDirOf, writeIcons } from "./android.mjs";
+import { MECHANICS_SYSTEM, makeGame, playtest, readGame, usesGameEngine, wantsGame3D, writeGame } from "./engine-game.mjs";
 import { DESIGN_LOGIC, IDENTITY_SYSTEM, MODEL3D_SYSTEM, collectFonts, collectPalette, isVivid, REMIX_SYSTEM, collectContacts, collectImages, collectTexts, flattenRoot, leftovers, makeStaticProject, mirrorSite, replaceColors, replaceEverywhere } from "./remix.mjs";
 import { LOGO_PROMPT, optimizeAssets, parseLogoAnswer, parsePhotoCaptions, rewriteRefs, thumbnails } from "./media.mjs";
 import { makeBlueprint, pieceComponent, pieceGuide, similarLearned, usesFreeEngine, writeFreeBase } from "./engine-free.mjs";
@@ -1604,6 +1608,7 @@ async function engineSite(job, plan) {
   const spec = ensureScenes(made.spec, projectScenes(job));
   writeSpec(WORK, spec);
   await immersionTools(spec);
+  await models3D(job, spec);
   // V51: guarda a "cara" deste site para o próximo não sair igual
   api("POST", { op: "layout", layout: { types: spec.sections.map((x) => (x.type === "custom" ? `custom:${x.component}` : x.type)), fonts: [spec.theme?.fontDisplay, spec.theme?.fontBody].filter(Boolean), palette: `${spec.theme?.mode ?? ""} ${spec.theme?.bg ?? ""} ${spec.theme?.accent ?? ""}` } }).catch(() => undefined);
   const kinds = spec.sections.map((x) => x.type).join(" → ");
@@ -1616,6 +1621,76 @@ async function engineSite(job, plan) {
 }
 
 /** V59 — as fotos que viram "ferramenta" na imersão saem recortadas (sem fundo) ou a etapa fica sem ferramenta. */
+/** V59.5 — Modelador 3D: foto do produto (gerada pela Nexus) → modelo 3D com IA grátis → conferido e otimizado. */
+async function models3D(job, spec) {
+  const want = (spec?.sections ?? []).filter((s) => s.type === "model3d" && !s.model?.src && s.model?.gerar);
+  if (!want.length) return;
+  const prev = AGENT;
+  setAgent("Modelador 3D");
+  job.models3d ??= {};
+  for (const sec of want) {
+    const m = sec.model;
+    if (job.models3d[m.gerar]) { Object.assign(m, job.models3d[m.gerar]); continue; }
+    await stage(`modelo 3D: ${sec.title}`);
+    const name = slugName(sec.id || "produto");
+    const dir = path.join(WORK, "public", "models");
+    fs.mkdirSync(dir, { recursive: true });
+    // 1) a foto do objeto sozinho, fundo liso (é o que os modelos de imagem→3D entendem melhor)
+    let photo = null;
+    try {
+      const r = await api("POST", { op: "image", name: `${name}-3d`, prompt: `${m.gerar}, single object centered, full object visible, three-quarter view, plain white background, soft studio light, product photo, no text`, kind: "image" });
+      if (r?.base64) { photo = path.join(dir, `${name}-foto.${/png$/i.test(r.file) ? "png" : "jpg"}`); fs.writeFileSync(photo, Buffer.from(r.base64, "base64")); }
+    } catch (e) {
+      event("info", `Modelador 3D: não consegui a foto do objeto (${String(e.message ?? e).slice(0, 100)})`);
+    }
+    if (!photo) { event("info", `Modelador 3D: sem foto do objeto, a seção "${sec.title}" fica sem 3D`); continue; }
+    const poster = `models/${path.basename(photo)}`;
+    // 2) foto → 3D na fila grátis do Hugging Face (se um modelo estiver cheio, vai o próximo)
+    const raw = path.join(dir, `${name}-bruto.glb`);
+    const got = await copy3D(photo, raw, name);
+    let ok = false;
+    if (got) {
+      const chk = await checkGlb(raw).catch((e) => ({ issues: [String(e.message ?? e)] }));
+      if (chk.issues.length) event("fix", `Modelador 3D: o modelo do ${got.space} saiu com defeito (${chk.issues.join(", ")}); fica a foto no lugar`);
+      else {
+        const out = path.join(dir, `${name}.glb`);
+        const o = await optimizeGlb(raw, out).catch(() => null);
+        if (o) {
+          ok = true;
+          Object.assign(m, { src: `models/${name}.glb`, poster });
+          event("file", `Modelador 3D: ${sec.title} em 3D (${got.space}) — ${o.before.toLocaleString("pt-BR")} → ${o.after.toLocaleString("pt-BR")} triângulos, ${Math.round(o.bytes / 1024)} KB, conferido`, { files: [`public/models/${name}.glb`] });
+        }
+      }
+      fs.rmSync(raw, { force: true });
+    } else event("info", "Modelador 3D: as filas grátis do Hugging Face estavam cheias ou fora do ar; a seção mostra a foto do produto (peça de novo mais tarde para sair em 3D)");
+    if (!ok) m.poster = poster;
+    job.models3d[m.gerar] = { ...(m.src ? { src: m.src } : {}), poster: m.poster };
+  }
+  writeSpec(WORK, spec);
+  setAgent(prev);
+}
+/** V59.7 — copiadora 3D: primeiro o gerador 3D da própria Nexus (painel 3D: foto limpa, motores grátis com cota
+ *  controlada, revisão); se ele não estiver liberado ou sem cota, a máquina tenta direto nas filas grátis. */
+async function copy3D(photo, out, name) {
+  const log = (x) => event("info", `Modelador 3D: ${x}`);
+  try {
+    const r = await api("POST", { op: "mesh3d", name, mime: /\.png$/i.test(photo) ? "image/png" : "image/jpeg", imageBase64: fs.readFileSync(photo).toString("base64") });
+    if (r?.url) {
+      const dl = await fetch(r.url);
+      if (dl.ok) {
+        fs.writeFileSync(out, Buffer.from(await dl.arrayBuffer()));
+        log(`gerado pelo gerador 3D da Nexus (${r.model ?? "motor grátis"})`);
+        return { space: `gerador 3D da Nexus · ${r.model ?? ""}`.trim(), file: out };
+      }
+    }
+    if (r?.error) log(`gerador 3D da Nexus: ${String(r.error).slice(0, 160)}`);
+  } catch (e) {
+    log(`gerador 3D da Nexus indisponível (${String(e.message ?? e).slice(0, 120)}); tento direto nas filas grátis`);
+  }
+  return generate3D(photo, out, { log });
+}
+const slugName = (t) => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "produto";
+
 async function immersionTools(spec) {
   if (!spec?.sections?.some((s) => s.type === "immersion" && s.stages?.some((st) => st.tool?.src && !/-recorte\.png$/.test(st.tool.src)))) return;
   const prev = AGENT;
@@ -1642,6 +1717,7 @@ async function engineGate(job, plan, res, fixes) {
     const again = ensureScenes(spec, projectScenes(job));
     writeSpec(WORK, again);
     await immersionTools(again);
+    await models3D(job, again);
     res = await fixLoop(job, "pós-ajuste do plano");
     fixes.push(...res.fixes);
   }
@@ -1665,7 +1741,9 @@ async function engineApp(job, plan) {
   await stage("montando a estrutura do sistema");
   event("step", "A Nexus monta o sistema com telas testadas (painel, listas, formulários) e gera o banco com segurança; a IA só descreve os dados");
   const ctx = { brief: job.brief, plan, library: job.library, current: job.base ? readApp() : null, changes: job.changes };
+  if (job.systemCopy) await studyCopy(job, ctx);
   const { spec, errors } = await makeApp(ctx, engineDeps(job));
+  if (job.copyTheme) spec.theme = { ...spec.theme, ...job.copyTheme };
   writeApp(WORK, spec);
   event("file", `Sistema: ${spec.entities.map((e) => `${e.label} (${e.fields.length} campos)`).join(", ")}${errors.length ? ` — a Nexus corrigiu ${errors.length} ponto(s)` : ""}`, {
     files: ["src/app/app.json", "supabase/migrations/002_app.sql"],
@@ -1674,6 +1752,136 @@ async function engineApp(job, plan) {
   });
   await publishPreview(job, "estrutura montada");
   await customPages(job, spec);
+}
+
+/** V59.6 — jogo 3D: o Analista estuda a mecânica da referência; a IA descreve o jogo novo; a Nexus monta. */
+async function engineGame(job, plan) {
+  setAgent("Analista de jogo");
+  await stage("estudando a mecânica do jogo de referência");
+  event("step", "Analista de jogo: aprende COMO o jogo de referência funciona (combate, equipe, mundo, missões) para criar um jogo novo — nome, história e personagens saem originais");
+  let mechanics = "";
+  try {
+    mechanics = String(await askText(job, MECHANICS_SYSTEM, `Pedido do cliente:\n${job.brief}\n\nPlano:\n${String(plan).slice(0, 3000)}${job.library ? `\n\nO que a Biblioteca sabe:\n${String(job.library).slice(0, 3000)}` : ""}`, "claude") ?? "").slice(0, 6000);
+    if (mechanics.length > 80) event("file", "Analista de jogo: documento de mecânicas pronto", { path: "mecanicas.md", code: mechanics.slice(0, 2500) });
+  } catch (e) {
+    event("info", `Analista de jogo: sem documento (${String(e.message ?? e).slice(0, 100)}); sigo pelo pedido`);
+  }
+  if (mechanics.length > 80) fs.writeFileSync(path.join(WORK, "MECANICAS.md"), mechanics);
+  setAgent("Diretor de jogo");
+  await stage("descrevendo o mundo, a equipe e as missões");
+  const { spec, errors } = await makeGame({ brief: job.brief, plan, mechanics, current: job.base ? readGame(WORK) : null, changes: job.changes }, engineDeps(job));
+  writeGame(WORK, spec);
+  event("file", `Jogo: ${spec.title} — equipe ${spec.party.map((p) => `${p.name} (${p.role})`).join(", ")}; ${spec.enemies.length} tipo(s) de inimigo; ${spec.quests.length} missões${errors.length ? ` — a Nexus corrigiu ${errors.length} ponto(s)` : ""}`, { path: "src/game/game.json", code: JSON.stringify(spec, null, 2).slice(0, 2500) });
+  await publishPreview(job, "jogo montado");
+  setAgent("");
+}
+
+/** V59.6 — a Nexus joga sozinha (andar, trocar, golpe, ultimate, NPC, carro, cidade) no computador e confere o celular. */
+async function gameIssues() {
+  const port = 4300 + Math.floor(Math.random() * 600);
+  const server = spawn("npx", ["vite", "preview", "--port", String(port), "--strictPort", "--host", "127.0.0.1"], { cwd: WORK, stdio: "ignore", detached: true });
+  const out = [];
+  try {
+    for (let i = 0; i < 30; i++) {
+      if (await fetch(`http://127.0.0.1:${port}/`).then((r) => r.ok, () => false)) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    const { chromium } = await import("playwright-core");
+    const browser = await chromium.launch({ ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}), args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    const errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    await page.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" }).catch(() => {});
+    await page.waitForTimeout(1500);
+    out.push(...(await playtest(page).catch((e) => [`A conferência não conseguiu jogar: ${String(e.message ?? e).slice(0, 160)}`])));
+    await page.screenshot({ path: path.join(WORK, "shots", "jogo-computador.jpg"), type: "jpeg", quality: 70 }).catch(() => {});
+    const m = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    m.on("pageerror", (e) => errors.push(e.message));
+    await m.goto(`http://127.0.0.1:${port}/`, { waitUntil: "load" }).catch(() => {});
+    await m.waitForTimeout(1200);
+    await m.tap("#start").catch(() => {});
+    await m.waitForTimeout(800);
+    if (!(await m.isVisible("#joy").catch(() => false))) out.push("No celular o joystick não aparece.");
+    if ((await m.locator("#skills button:visible").count().catch(() => 0)) < 6) out.push("No celular faltam botões de ação.");
+    await m.screenshot({ path: path.join(WORK, "shots", "jogo-celular.jpg"), type: "jpeg", quality: 70 }).catch(() => {});
+    for (const e of [...new Set(errors)].slice(0, 3)) out.push(`Erro no navegador: ${e.slice(0, 200)}`);
+    await browser.close();
+  } catch (e) {
+    out.push(`Conferência do jogo não rodou: ${String(e?.message ?? e).slice(0, 200)}`);
+  } finally {
+    killTree(server);
+  }
+  return out;
+}
+
+async function gameGate(job, plan, res, fixes) {
+  setAgent("Conferente");
+  fs.mkdirSync(path.join(WORK, "shots"), { recursive: true });
+  for (let round = 1; round <= 2 && res.ok; round++) {
+    await stage(`a Nexus está jogando para conferir (${round})`);
+    const issues = await gameIssues();
+    if (!issues.length) {
+      event("test", "Conferência do jogo: andou, trocou de personagem, acertou o combo, carregou a ultimate, falou com o NPC, dirigiu o carro e a cidade carregou; celular com joystick e botões", { files: ["shots/jogo-computador.jpg", "shots/jogo-celular.jpg"] });
+      return res;
+    }
+    event("fix", `Conferência do jogo: ${issues.length} ponto(s); a Nexus ajusta a descrição (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 2000), path: "jogo" });
+    const { spec } = await makeGame({ brief: job.brief, plan, current: readGame(WORK), issues }, engineDeps(job));
+    writeGame(WORK, spec);
+    res = await fixLoop(job, "pós-ajuste do jogo");
+    fixes.push(...res.fixes);
+  }
+  const left = res.ok ? await gameIssues() : [];
+  if (left.length) { job.qualityLeft = true; event("info", `Ainda ficou fora do padrão: ${left.join(" · ").slice(0, 600)}`); }
+  return res;
+}
+
+/** V59.4 — cópia de sistema: estuda as telas abertas do original e mede o visual (cores, fonte, cantos, menu). */
+async function studyCopy(job, ctx) {
+  setAgent("Analista de sistema");
+  await stage(`estudando as telas de ${job.systemCopy.name}`);
+  event("step", `Copiando o sistema ${job.systemCopy.url}: a Nexus anda pelas telas abertas, guarda a estrutura e mede o visual (o servidor do original não dá para copiar; o banco é o da Nexus)`);
+  try {
+    const st = await studySystem(job.systemCopy.url, { chromiumPath: process.env.CHROMIUM_PATH, outDir: path.join(WORK, ".copia"), log: (m) => event("info", `Analista: ${m}`) });
+    if (!st.screens.length) {
+      event("info", st.login ? "O sistema abre direto numa tela de login: a Nexus não entra com senha. Mande prints ou o ZIP das telas que ela replica por eles." : "Não consegui abrir nenhuma tela do sistema; sigo pelo pedido.");
+      return;
+    }
+    job.systemStudy = st;
+    if (st.tokens) job.copyTheme = copiedTheme(st.tokens);
+    ctx.brief = `${ctx.brief}\n\n${studyBrief(st)}`;
+    event("file", `Analista: ${st.screens.length} tela(s) estudada(s); visual medido — fundo ${st.tokens?.bg}, cartões ${st.tokens?.surface}, destaque ${st.tokens?.accent ?? "?"}, fonte ${st.tokens?.font}, cantos ${st.tokens?.radius}px, menu ${st.tokens?.layout === "sidebar" ? "lateral" : "no topo"}`, { path: "estudo-do-sistema.txt", code: studyBrief(st).slice(0, 2500) });
+  } catch (e) {
+    event("info", `Não consegui estudar o sistema (${String(e.message ?? e).slice(0, 160)}); sigo pelo pedido.`);
+  } finally {
+    setAgent("");
+  }
+}
+
+/** V59.4 — mede o visual da cópia pronta e compara com o original (mesma régua dos dois lados). */
+async function copyVisualCheck(job) {
+  if (!job.systemStudy?.tokens) return [];
+  const port = 4300 + Math.floor(Math.random() * 600);
+  const server = spawn("npx", ["vite", "preview", "--port", String(port), "--strictPort", "--host", "127.0.0.1"], { cwd: WORK, stdio: "ignore", detached: true });
+  try {
+    for (let i = 0; i < 30; i++) {
+      if (await fetch(`http://127.0.0.1:${port}/`).then((r) => r.ok, () => false)) break;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    const { chromium } = await import("playwright-core");
+    const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(`http://127.0.0.1:${port}/login`, { waitUntil: "networkidle" }).catch(() => {});
+    await page.getByRole("button", { name: /demonstra/i }).first().click().catch(() => {});
+    await page.waitForTimeout(1500);
+    await page.getByRole("button", { name: /Ver com exemplos/ }).first().click().catch(() => {});
+    await page.waitForTimeout(800);
+    const mine = await page.evaluate(tokenProbe).catch(() => null);
+    await page.screenshot({ path: path.join(WORK, ".copia", "copia-1.jpg"), type: "jpeg", quality: 75 }).catch(() => {});
+    await browser.close();
+    return mine ? compareTokens(job.systemStudy.tokens, mine) : ["não consegui medir a cópia"];
+  } finally {
+    killTree(server);
+  }
 }
 
 /** Telas que o kit não tem: a IA mais forte escreve uma por vez; o que não compilar sai sem derrubar o resto. */
@@ -1886,6 +2094,11 @@ async function engineAppGate(job, plan, res, fixes) {
     const issues = await appIssues();
     if (!issues.length) {
       event("test", "Conferência do sistema: entrou, cadastrou em todas as telas, celular e computador ok");
+      if (job.systemStudy) {
+        const diffs = await copyVisualCheck(job);
+        if (diffs.length) event("info", `Comparação com o original: ${diffs.join(" · ")}`, { files: [".copia/original-1.jpg", ".copia/copia-1.jpg"] });
+        else event("test", "Comparação com o original: fundo, cartões, destaque, menu, fonte e cantos iguais (medidos nos dois)");
+      }
       return res;
     }
     // tela sob medida com defeito no navegador: sai (o kit testado continua); não gasta rodada da descrição
@@ -1901,6 +2114,7 @@ async function engineAppGate(job, plan, res, fixes) {
     event("fix", `Conferência: ${issues.length} ponto(s); a Nexus ajusta a estrutura (rodada ${round})`, { code: issues.map((x) => `- ${x}`).join("\n").slice(0, 2000), path: "sistema" });
     const before = readApp();
     const { spec } = await makeApp({ brief: job.brief, plan, library: job.library, current: before, issues }, engineDeps(job));
+    if (job.copyTheme) spec.theme = { ...spec.theme, ...job.copyTheme };
     // telas sob medida já escritas e testadas continuam (a descrição nova não apaga código pronto)
     spec.pages = (before?.pages ?? []).filter((p) => fs.existsSync(path.join(WORK, "src", "custom", `${p.component}.tsx`)));
     writeApp(WORK, spec);
@@ -2785,24 +2999,100 @@ async function remixGate(job, res) {
     event("fix", "Modelador 3D: o objeto novo deu erro na página; voltei o objeto da referência para o site não quebrar");
     issues = (await visualIssues(job)).filter((x) => /estoura|Erro|Recurso quebrado|não carregou|Texto cortado|Cabeçalho quebrou/i.test(x));
   }
-  if (issues.length) event("info", `Conferência no navegador: ${issues.slice(0, 5).join(" · ").slice(0, 700)}`);
+  if (issues.some((x) => /Erro no navegador|Recurso quebrado|não carregou/i.test(x))) {
+    job.qualityLeft = true;
+    event("fix", `Conferência no navegador: a cópia abriu com defeito — ${issues.slice(0, 5).join(" · ").slice(0, 650)}`);
+  } else if (issues.length) event("info", `Conferência no navegador: ${issues.slice(0, 5).join(" · ").slice(0, 700)}`);
   else event("test", "Abriu no navegador sem erro, sem recurso quebrado, sem texto cortado e sem estourar para o lado (celular e computador)");
   return res;
 }
 
+/** V59.8 — app Android do projeto entregue: APK grátis (e AAB + artes da loja quando houver a chave do dono). */
+async function androidApp(job) {
+  setAgent("App Android");
+  const root = path.join(path.dirname(WORK), "android-app");
+  fs.rmSync(root, { recursive: true, force: true });
+  const src = path.join(root, "projeto"), app = path.join(root, "app");
+  fs.mkdirSync(app, { recursive: true });
+  await stage("abrindo o projeto");
+  event("step", `Transformando ${job.name} em app Android (Capacitor: o mesmo código roda dentro do app)`);
+  await unzipTo(await api("GET", null, "&asset=source"), src);
+  await stage("montando a versão final do projeto");
+  if (fs.existsSync(path.join(src, "package.json"))) {
+    const i = await runIn("npm", ["install", "--no-audit", "--no-fund"], src);
+    const b = i.ok ? await runIn("npm", ["run", "build"], src) : i;
+    if (!b.ok) throw new Error(`o projeto não montou: ${b.out.slice(-300)}`);
+  }
+  const web = webDirOf(src);
+  if (!web) throw new Error("o projeto não tem página inicial (index.html) para virar app");
+  fs.cpSync(web, path.join(app, "www"), { recursive: true });
+  fs.writeFileSync(path.join(app, "package.json"), JSON.stringify({ name: "app-android", private: true, dependencies: { "@capacitor/core": CAP_VERSION, "@capacitor/cli": CAP_VERSION, "@capacitor/android": CAP_VERSION } }, null, 2));
+  fs.writeFileSync(path.join(app, "capacitor.config.json"), JSON.stringify({ appId: job.package, appName: String(job.name).replace(/&/g, "e").replace(/[<>"]/g, ""), webDir: "www", android: { allowMixedContent: false } }, null, 2));
+  await stage("preparando o projeto Android");
+  for (const [cmd, args] of [["npm", ["install", "--no-audit", "--no-fund"]], ["npx", ["cap", "add", "android"]], ["npx", ["cap", "sync", "android"]]]) {
+    const r = await runIn(cmd, args, app);
+    if (!r.ok) throw new Error(`${cmd} ${args.join(" ")} falhou: ${r.out.slice(-400)}`);
+  }
+  const accent = (() => { try { const t = fs.readFileSync(path.join(web, "index.html"), "utf8"); return /--accent\s*:\s*(#[0-9a-f]{6})/i.exec(t)?.[1] ?? "#6d5efc"; } catch { return "#6d5efc"; } })();
+  const icon = await appIcon(web, job.name, accent);
+  await writeIcons(path.join(app, "android"), icon);
+  setVersion(path.join(app, "android"), Number(job.version) || 1);
+  const env = { JAVA_HOME: process.env.JAVA_HOME_21_X64 || process.env.JAVA_HOME || "" };
+  const gradle = path.join(app, "android", "gradlew");
+  fs.chmodSync(gradle, 0o755);
+  const outs = path.join(app, "android", "app", "build", "outputs");
+  let apk = null, aab = null;
+  if (job.signing) {
+    await stage("gerando APK e AAB assinados (Play Store)");
+    for (const v of [job.signing.storePassword, job.signing.keyPassword]) if (v) console.log(`::add-mask::${v}`);
+    const ks = path.join(root, "chave.jks");
+    fs.writeFileSync(ks, Buffer.from(job.signing.keystore, "base64"));
+    const sign = [`-Pandroid.injected.signing.store.file=${ks}`, `-Pandroid.injected.signing.store.password=${job.signing.storePassword}`, `-Pandroid.injected.signing.key.alias=${job.signing.alias}`, `-Pandroid.injected.signing.key.password=${job.signing.keyPassword}`];
+    const r = await runIn(gradle, ["assembleRelease", "bundleRelease", "--no-daemon", ...sign], path.join(app, "android"), env, 2_400_000);
+    fs.rmSync(ks, { force: true });
+    if (r.ok) { apk = path.join(outs, "apk", "release", "app-release.apk"); aab = path.join(outs, "bundle", "release", "app-release.aab"); }
+    else event("info", `A assinatura da Play Store falhou (confira a chave e as senhas nos Secrets); sigo com o APK de teste. ${r.out.slice(-200)}`);
+  }
+  if (!apk || !fs.existsSync(apk)) {
+    await stage("gerando o APK (grátis)");
+    const r = await runIn(gradle, ["assembleDebug", "--no-daemon"], path.join(app, "android"), env, 2_400_000);
+    if (!r.ok) throw new Error(`o Android não montou o APK: ${r.out.slice(-500)}`);
+    apk = path.join(outs, "apk", "debug", "app-debug.apk");
+  }
+  if (!fs.existsSync(apk) || !(await apkHasSite(apk))) throw new Error("o APK saiu sem o projeto dentro");
+  event("test", `APK conferido: ${Math.round(fs.statSync(apk).size / 1024 / 1024 * 10) / 10} MB, com o projeto dentro e o ícone do app${job.signing ? " (assinado com a sua chave)" : " (versão de teste, instala direto no celular)"}`);
+  await stage("artes da Play Store");
+  const loja = path.join(root, "loja");
+  const st = await storeAssets(web, loja, { name: job.name, accent, icon, chromiumPath: process.env.CHROMIUM_PATH });
+  const zipLoja = path.join(root, "loja.zip");
+  if ((await runIn("zip", ["-qr", zipLoja, "."], loja)).ok) await api("PUT", fs.readFileSync(zipLoja), "&part=loja", { "Content-Type": "application/zip" });
+  event("file", `Play Store: ícone 512, imagem de destaque, ${st.shots} print(s) de celular, textos e modelo de política de privacidade`);
+  if (aab && fs.existsSync(aab)) await api("PUT", fs.readFileSync(aab), "&part=aab", { "Content-Type": "application/octet-stream" });
+  await api("PUT", fs.readFileSync(apk), "&part=apk", { "Content-Type": "application/vnd.android.package-archive" });
+  event("done", job.signing ? "Pronto: APK e AAB assinados para a Play Store" : "Pronto: APK para baixar e instalar");
+  console.log("=== App Android pronto");
+}
+
 async function main() {
   const job = await api("GET");
+  if (job.kind === "app_android") return androidApp(job);
   console.log(`=== Projeto ${job.id} (${job.type}) ${job.base ? "a partir de projeto aprovado" : "a partir do modelo base"}`);
   fs.rmSync(WORK, { recursive: true, force: true });
   if (job.base) {
     await stage("abrindo projeto aprovado");
     await unzipTo(await api("GET", null, "&asset=base"), WORK);
-  } else fs.cpSync(path.join(HERE, "templates", job.type), WORK, { recursive: true });
+  } else {
+    // V59.6: jogo 3D de mundo aberto → motor de jogo da Nexus (as mecânicas vêm prontas e testadas)
+    // jogo 3D: desligado até o visual de verdade (Godot + modelos reais) ser aprovado — nada de jogo de bonequinho
+    const game3d = process.env.NEXUS_GAME3D === "1" && job.type === "livre" && wantsGame3D(`${job.brief ?? ""}\n${typeof job.plan === "string" ? job.plan : JSON.stringify(job.plan ?? "")}`);
+    fs.cpSync(path.join(HERE, "templates", game3d ? "jogo3d" : job.type), WORK, { recursive: true });
+  }
   // V58: "no estilo do X" → parte do código inteiro de X (o conteúdo é trocado depois)
   // V59.1: ajuste num site que já foi copiado → parte da VERSÃO ANTERIOR e muda só o que foi pedido
   // (antes: cada ajuste baixava a referência de novo e refazia textos, cores, fontes e o objeto 3D)
   const staticBase = job.base && fs.existsSync(path.join(WORK, "static-build.mjs"));
   if (staticBase) job.remixed = { kind: "static", name: "versão anterior", url: "", contacts: [], palette: [], surgical: true };
+  else if (job.remix && job.type === "sistema" && job.remix.url) job.systemCopy = job.remix; // V59.4: sistema → estuda as telas e remonta no motor
   else if (job.remix) await remixLoad(job);
   for (const name of job.remixed ? [] : (job.assets ?? [])) {
     const bytes = await api("GET", null, `&asset=file&name=${encodeURIComponent(name)}`);
@@ -2837,7 +3127,8 @@ async function main() {
   }
   if (job.type !== "livre" && !quick && !remix) await artDirection(job, plan);
   const appEngine = job.type === "sistema" && usesAppEngine(WORK);
-  const freeEngine = job.type === "livre" && usesFreeEngine(WORK);
+  const gameEngine = job.type === "livre" && !remix && usesGameEngine(WORK);
+  const freeEngine = job.type === "livre" && !gameEngine && usesFreeEngine(WORK);
   let freeStart = null;
   if (freeEngine) freeStart = await freeBuild(job, plan);
   if (engine) {
@@ -2849,7 +3140,8 @@ async function main() {
   }
   if (engine && !quick) await engineSite(job, plan);
   if (appEngine) await engineApp(job, plan);
-  const steps = engine || appEngine || freeEngine || remix
+  if (gameEngine) await engineGame(job, plan);
+  const steps = engine || appEngine || freeEngine || gameEngine || remix
     ? []
     : job.changes
     ? [{ title: "Ajustes pedidos", detail: job.changes }]
@@ -2893,7 +3185,7 @@ async function main() {
   }
 
   if (engine && res.ok && projectScenes(job).length) res = await sceneGate(job, res, fixes);
-  res = remix ? await remixGate(job, res) : quick ? res : engine ? await engineGate(job, plan, res, fixes) : appEngine ? await engineAppGate(job, plan, res, fixes) : freeEngine ? await freeGate(job, res, fixes) : await qualityGate(job, res, fixes);
+  res = remix ? await remixGate(job, res) : quick ? res : engine ? await engineGate(job, plan, res, fixes) : appEngine ? await engineAppGate(job, plan, res, fixes) : gameEngine ? await gameGate(job, plan, res, fixes) : freeEngine ? await freeGate(job, res, fixes) : await qualityGate(job, res, fixes);
 
   if (res.ok && !job.base && !remix && job.fingerprint?.length) {
     const basePrints = printsOf(path.join(HERE, "templates", job.type));

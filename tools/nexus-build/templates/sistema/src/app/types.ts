@@ -46,6 +46,9 @@ export type Design = {
   style: "solid" | "glass" | "minimal" | "vivid";
   layout: "sidebar" | "topbar";
   form: "drawer" | "modal" | "page";
+  /** V59.4: sistema copiado pelo link — cores medidas no original */
+  copied?: boolean;
+  palette?: Partial<Record<"bg" | "surface" | "text" | "muted" | "line" | "side" | "sideText", string>>;
 };
 export type CustomPage = { key: string; label: string; icon?: IconName; component: string };
 export type AppSpec = {

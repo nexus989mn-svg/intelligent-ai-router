@@ -412,6 +412,18 @@ export async function projectChatTurn(
 
   // V58.3: a atendente lê o que o dono quer. Pergunta ela RESPONDE (com o projeto em mente); comentário ela
   // pergunta se pode corrigir; só pedido (ou o "sim" depois da pergunta) vira correção, na hora.
+  // V59.8: "gera o APK" / "transforma em app" → app Android do projeto entregue (opcional, grátis)
+  if (prev?.phase === "build" && prev.jobId && !newAssets.length) {
+    const { wantsAndroid, startAndroidApp } = await import("./app-android.server");
+    if (wantsAndroid(p.message)) {
+      const r = await startAndroidApp(db, { sourceId: prev.jobId, conversationId: p.conversationId, userId: p.userId }).catch((e: any) => ({ ok: false as const, message: `Não consegui começar o app: ${String(e?.message ?? e).slice(0, 200)}` }));
+      if (!r.ok) return { content: r.message, meta: { tool: "project", phase: "info" } };
+      return {
+        content: `Gerando o app Android de **${r.name}** (grátis). Quando ficar pronto, eu mando aqui o APK para baixar e instalar no celular${process.env.ANDROID_KEYSTORE_B64 ? " e o AAB assinado para a Play Store" : ". Para a Play Store, quando você tiver a conta de desenvolvedor, coloque a chave de assinatura nos Secrets que eu passo a gerar o AAB também"}.`,
+        meta: { tool: "project", phase: "info", appJobId: r.id } as any,
+      };
+    }
+  }
   if (prev?.phase === "build" && prev.jobId) {
     const latest = ((last ?? []) as any[])[0]?.meta as ProjectMeta | undefined;
     if (latest?.pendingChange && isYes(p.message) && !isQuestion(p.message)) {

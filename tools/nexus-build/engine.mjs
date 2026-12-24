@@ -26,6 +26,7 @@ const SECTION_DOC = {
   "contact": "Formulário que monta a mensagem e abre o WhatsApp (sem servidor). Props: eyebrow?, title, text?, options? [assuntos].",
   "location": "Endereço e horário com botão para o mapa. Props: title, address, hours?, mapsUrl?.",
   "immersion": "IMERSÃO (V59): o RESULTADO do negócio se constrói na rolagem, etapa por etapa, com os materiais e produtos DO CLIENTE. Invente o RITUAL do nicho (não copie a cena de site nenhum). Cada etapa escolhe como constrói: 'linhas' (o resultado se desenha, traçado da foto), 'cor' (o resultado se pinta), 'camada' (uma foto do cliente entra por cima da anterior: camadas de bolo, ingredientes, peças, roupa) ou 'revelar' (foto nova varre a anterior: antes e depois de corte, reforma, pele, carro). 'tool' é uma FOTO do cliente do objeto que trabalha naquela etapa (bico de confeitar, máquina, pincel, ferramenta, o próprio produto); sem foto adequada, deixe sem tool. Props: eyebrow?, title, subtitle?, result {src, alt} (foto do resultado pronto), stages [3-6 {title, text, label (anotação curta escrita à mão), kind ('linhas'|'cor'|'camada'|'revelar'), media? {src, alt} (obrigatório em camada/revelar), tool? {src, alt}}], items? [até 6 {label, media {src, alt}}] (produtos usados, aparecem no fim).",
+  "model3d": "MODELO 3D do produto (V59.5): o produto do cliente em 3D, gira com a rolagem e o visitante arrasta para girar. Use quando o produto é um OBJETO (caneta, tênis, perfume, bolo, móvel, peça). A Nexus gera o .glb com IA grátis a partir de model.gerar; se o dono mandou um .glb, use em model.src. Props: eyebrow?, title, text?, model {gerar (descrição EM INGLÊS do objeto sozinho, ex. 'a red felt-tip marker pen, chisel tip, matte body'), alt, src? (assets/x.glb)}, points? [0-4 {title, text?}].",
   "shop": "LOJA na página (V59): cards dos produtos com botão Adicionar, carrinho e envio do pedido pelo WhatsApp do cliente. Preço só se o cliente informou (senão fica 'Sob consulta'). Props: eyebrow?, title, intro?, items [2-12 {name, text?, price? (como o cliente passou, ex. 'R$ 24,90'), media {src, alt}}].",
 };
 export const SECTION_TYPES = Object.keys(SECTION_DOC);
@@ -276,6 +277,18 @@ export function validateSpec(raw, ctx = {}) {
         });
         s.items = (Array.isArray(s0.items) ? s0.items : []).slice(0, 6).map((x, j) => ({ label: str(x?.label, 40), media: pic(x?.media, `${where}.items[${j}].media`) })).filter((x) => x.label);
         break;
+      case "model3d": {
+        Object.assign(s, { eyebrow: opt("eyebrow", 50), title: need("title", 90), text: opt("text", 260) });
+        const m0 = s0.model ?? {};
+        const m = { alt: str(m0.alt, 120) || s.title || "Produto em 3D" };
+        if (/^(assets|models)\/[\w\-./]+\.glb$/i.test(String(m0.src ?? ""))) m.src = String(m0.src);
+        if (str(m0.gerar, 400)) m.gerar = str(m0.gerar, 400);
+        if (/^(assets|models)\/[\w\-./]+\.(png|jpe?g|webp)$/i.test(String(m0.poster ?? ""))) m.poster = String(m0.poster);
+        if (!m.src && !m.gerar) errors.push(`${where}: model3d precisa de model.gerar (descrição do objeto) ou model.src (.glb).`);
+        s.model = m;
+        s.points = (Array.isArray(s0.points) ? s0.points : []).slice(0, 4).map((p) => ({ title: str(p?.title, 60), ...(str(p?.text, 140) ? { text: str(p.text, 140) } : {}) })).filter((p) => p.title);
+        break;
+      }
       case "shop":
         Object.assign(s, { eyebrow: opt("eyebrow", 50), title: need("title", 90), intro: opt("intro", 240) });
         s.items = arr("items", 2, 12, (x, w) => {

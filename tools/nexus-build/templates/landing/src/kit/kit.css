@@ -276,3 +276,12 @@
 .kit-shop__demo { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgb(0 0 0 / .55); padding: 1.5rem; }
 .kit-shop__demo > div { background: var(--bg); color: var(--text); border-radius: 18px; padding: 1.6rem; max-width: 420px; }
 @media (max-width: 700px) { .kit-shop__grid { grid-template-columns: 1fr 1fr; gap: 1.4rem .8rem; } .kit-shop__card { padding: .6rem; } .kit-shop__card h3 { font-size: 1rem; } .kit-shop__card p { font-size: .8rem; } .kit-shop__buy .kit-btn { width: 100%; } }
+
+/* V59.5 — modelo 3D do produto */
+.kit-model3d{display:grid;grid-template-columns:1.15fr 1fr;gap:clamp(24px,5vw,72px);align-items:center}
+.kit-model3d__stage{position:relative;aspect-ratio:1/1;border-radius:var(--radius);background:radial-gradient(60% 60% at 50% 45%,color-mix(in oklab,var(--accent) 22%,transparent),transparent 70%)}
+.kit-model3d__viewer,.kit-model3d__poster{width:100%;height:100%;display:block;object-fit:contain;--poster-color:transparent;background:transparent}
+.kit-model3d__hint{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);font-size:13px;opacity:.6;letter-spacing:.06em;text-transform:uppercase}
+.kit-model3d__points{list-style:none;padding:0;margin:24px 0 0;display:grid;gap:14px}
+.kit-model3d__points li{display:grid;gap:4px;padding-left:16px;border-left:2px solid var(--accent)}
+@media (max-width:820px){.kit-model3d{grid-template-columns:1fr}}

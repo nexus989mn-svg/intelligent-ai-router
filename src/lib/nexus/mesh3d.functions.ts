@@ -72,6 +72,8 @@ const GenInput = z.object({
     .optional(),
   label: z.string().max(80).optional(),
   seed: z.number().int().min(0).max(1_000_000).default(0),
+  // V59.7: copiadora 3D do motor de construção — só motores grátis, nunca Meshy/Tripo
+  freeOnly: z.boolean().optional(),
 });
 
 async function download(admin: any, path: string) {
@@ -96,9 +98,6 @@ export async function mesh3dPrepareCore(data: z.infer<typeof mesh3dPrepareInput>
     bytes: b64ToBytes(data.imageBase64),
     mime: data.mime === "image/jpg" ? "image/jpeg" : data.mime,
   };
-  const { assertFileKind } = await import("./file-validation");
-  const imageKind = assertFileKind(original.bytes, ["png", "jpeg", "webp"]);
-  original.mime = `image/${imageKind}`;
   const ext = (original.mime.split("/")[1] ?? "png").replace("jpeg", "jpg");
   const imagePath = `photos/${crypto.randomUUID()}.${ext}`;
   const up = await supabaseAdmin.storage
@@ -228,9 +227,7 @@ export async function mesh3dGenerateCore(data: z.infer<typeof mesh3dGenerateInpu
   const engineRemoveBg = data.removeBackground;
   const ext = (mime.split("/")[1] ?? "png").replace("jpeg", "jpg");
   const inBytes = engine?.bytes ?? bytes;
-  const { assertFileKind } = await import("./file-validation");
-  const inputKind = assertFileKind(inBytes, ["png", "jpeg", "webp"]);
-  const inMime = `image/${inputKind}`;
+  const inMime = engine?.mime ?? mime;
   const inExt = (inMime.split("/")[1] ?? "png").replace("jpeg", "jpg");
   if (!imagePath) {
     imagePath = `photos/${crypto.randomUUID()}.${ext}`;
@@ -445,7 +442,7 @@ export async function mesh3dGenerateCore(data: z.infer<typeof mesh3dGenerateInpu
   if (data.mode === "shape") {
     const { extraEngineConfig, runExtraEngine } = await import("./mesh3d/extra-engines.server");
     const cfg = extraEngineConfig();
-    if (cfg.active) {
+    if (cfg.active && !data.freeOnly) {
       const started = Date.now();
       try {
         const isig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(imagePath, 3600);
@@ -559,7 +556,7 @@ export const mesh3dList = createServerFn({ method: "GET" })
       ),
     );
     const { data: signed } = paths.length
-      ? await context.supabase.storage.from("mesh3d").createSignedUrls(paths, 300)
+      ? await context.supabase.storage.from("mesh3d").createSignedUrls(paths, 3600)
       : { data: [] as any[] };
     const map = new Map((signed ?? []).map((x: any) => [x.path, x.signedUrl]));
     return rows.map((r: any) => ({
@@ -664,12 +661,9 @@ export const mesh3dSavePreview = createServerFn({ method: "POST" })
     await ensureAdmin(context);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const path = `previews/${data.id}.glb`;
-    const bytes = b64ToBytes(data.glbBase64);
-    const { assertFileKind } = await import("./file-validation");
-    assertFileKind(bytes, ["glb"]);
     const up = await supabaseAdmin.storage
       .from("mesh3d")
-      .upload(path, bytes, { contentType: "model/gltf-binary", upsert: true });
+      .upload(path, b64ToBytes(data.glbBase64), { contentType: "model/gltf-binary", upsert: true });
     if (up.error) throw new Error(up.error.message);
     await mergeSettings(supabaseAdmin, data.id, { preview_path: path });
     const sig = await supabaseAdmin.storage.from("mesh3d").createSignedUrl(path, 3600);
@@ -696,12 +690,9 @@ export const mesh3dSavePainted = createServerFn({ method: "POST" })
     if (!src) throw new Error("model_not_found");
     const fileName = "textura-foto.glb";
     const modelPath = `models/${crypto.randomUUID()}/${fileName}`;
-    const bytes = b64ToBytes(data.glbBase64);
-    const { assertFileKind } = await import("./file-validation");
-    assertFileKind(bytes, ["glb"]);
     const up = await supabaseAdmin.storage
       .from("mesh3d")
-      .upload(modelPath, bytes, { contentType: "model/gltf-binary" });
+      .upload(modelPath, b64ToBytes(data.glbBase64), { contentType: "model/gltf-binary" });
     if (up.error) throw new Error(`save_model: ${up.error.message}`);
     const { data: row, error } = await supabaseAdmin
       .from("mesh3d_models")
@@ -783,3 +774,58 @@ async function refBar(admin: any) {
     return "";
   }
 }
+
+// V59.9 — vistas do mesmo objeto (costas, direita, esquerda) pela IA de imagem grátis (Kontext no Hugging Face),
+// para a textura de várias vistas feita no aparelho (sem GPU). A frente continua sendo a foto real.
+const VIEW_PROMPTS: Record<1 | 2 | 3, string> = {
+  2: "Show this exact same object from directly behind (rotated 180 degrees), orthographic straight-on back view, same shape, proportions, colors, materials, symbols and fine details on the back side; whole object centered and fully visible on a plain pure white background, soft even light, no shadows, nothing added.",
+  1: "Show this exact same object from its right side (rotated 90 degrees), orthographic straight-on side view, same shape, proportions, colors, materials and fine details; whole object centered and fully visible on a plain pure white background, soft even light, no shadows, nothing added.",
+  3: "Show this exact same object from its left side (rotated 90 degrees the other way), orthographic straight-on side view, same shape, proportions, colors, materials and fine details; whole object centered and fully visible on a plain pure white background, soft even light, no shadows, nothing added.",
+};
+
+export const mesh3dViews = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ modelId: z.string().uuid() }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { GradioSession, pickFiles } = await import("./mesh3d/gradio.server");
+    const { KONTEXT_SPACE } = await import("./mesh3d/prepare.server");
+    const { data: row } = await (supabaseAdmin as any).from("mesh3d_models").select("image_path, settings, parent_id").eq("id", data.modelId).single();
+    const enginePath = (row?.settings?.engine_path as string | undefined) ?? row?.image_path;
+    if (!enginePath) throw new Error("photo_not_found");
+    const photo = await download(supabaseAdmin, enginePath);
+    const tokens = await hfTokens(supabaseAdmin);
+    const one = async (side: 1 | 2 | 3, t: { label: string; tok: string | null }) => {
+      const g = new GradioSession(KONTEXT_SPACE, t.tok);
+      await g.init();
+      const up = { ...(await g.upload(photo.bytes, photo.mime, "in.jpg")), meta: { _type: "gradio.FileData" } };
+      const out = await g.run("infer", [up, VIEW_PROMPTS[side], 0, true, 2.5, 28], 150_000);
+      const f = pickFiles(out)[0];
+      if (!f) throw new Error("no_image");
+      const r = await fetch(g.fileUrl(f.path), { headers: t.tok ? { Authorization: `Bearer ${t.tok}` } : {} });
+      if (!r.ok) throw new Error(`download_${r.status}`);
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      let bin = "";
+      for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return { side, mime: r.headers.get("content-type")?.split(";")[0] || "image/webp", base64: btoa(bin) };
+    };
+    // uma vista por token em paralelo (cota grátis de cada um); quem falhar tenta o próximo token
+    const sides: (1 | 2 | 3)[] = [2, 1, 3];
+    const results = await Promise.all(
+      sides.map(async (side, i) => {
+        const order = [...tokens.slice(i % Math.max(1, tokens.length)), ...tokens.slice(0, i % Math.max(1, tokens.length))];
+        const errs: string[] = [];
+        for (const t of order.length ? order : [{ label: "anônimo", tok: null }]) {
+          try {
+            return await one(side, t);
+          } catch (e: any) {
+            errs.push(`${t.label}: ${String(e?.message ?? e).slice(0, 100)}`);
+          }
+        }
+        return { side, error: errs.join(" | ") };
+      }),
+    );
+    const views = results.filter((r): r is { side: 1 | 2 | 3; mime: string; base64: string } => "base64" in r);
+    return { views, errors: results.filter((r) => "error" in r).map((r: any) => `${r.side}: ${r.error}`) };
+  });

@@ -7,6 +7,7 @@ import { Media } from "./Media";
 import { CustomSection } from "./Custom";
 import Immersion from "./Immersion";
 import Shop from "./Shop";
+import Model3D from "./Model3D";
 import { gsap, ScrollTrigger, useScene } from "./motion";
 import type { Section, SiteSpec } from "./types";
 
@@ -423,6 +424,7 @@ export function RenderSection({ s, spec }: { s: Section; spec: SiteSpec }): Reac
     case "contact": return <Contact s={s} spec={spec} />;
     case "location": return <Location s={s} />;
     case "immersion": return <Immersion id={s.id} eyebrow={s.eyebrow} title={s.title} subtitle={s.subtitle} result={s.result} stages={s.stages} items={s.items} />;
+    case "model3d": return <Model3D id={s.id} eyebrow={s.eyebrow} title={s.title} text={s.text} model={s.model} points={s.points} />;
     case "shop": return <Shop id={s.id} eyebrow={s.eyebrow} title={s.title} intro={s.intro} items={s.items} brand={spec.brand.name} />;
     case "custom": return <CustomSection id={s.id} component={s.component} props={s.props} />;
     default: return null;

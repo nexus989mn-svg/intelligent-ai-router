@@ -98,7 +98,8 @@ export function makeStaticProject(dir) {
 }
 
 /** Baixa o site no ar (mesmo endereço): página, CSS, JS, imagens, fontes, modelos 3D e quadros citados no código. */
-export async function mirrorSite(url, dir, { maxFiles = 400, maxBytes = 90_000_000, log = () => {} } = {}) {
+export async function mirrorSite(url, dir, options = {}) {
+  const { maxFiles = 400, maxBytes = 90_000_000, log = () => {} } = options;
   const origin = new URL(url).origin;
   const seen = new Set();
   const queue = [new URL(url).toString()];
@@ -160,6 +161,42 @@ export async function mirrorSite(url, dir, { maxFiles = 400, maxBytes = 90_000_0
     count++;
     const type = r.headers.get("content-type") || "";
     if (/html|css|javascript|json|svg/i.test(type) || TEXT_EXT.test(rel)) for (const ref of refsIn(buf.toString("utf8"), u)) if (!seen.has(ref)) queue.push(ref);
+  }
+  // V59.4: o que o código carrega rodando (jogo que monta "img/" + nome + ".png", fase em JSON, áudio, sprites):
+  // abre a página no navegador, mexe (rola, aperta teclas, toca na tela) e baixa tudo do mesmo endereço que foi pedido
+  if (options.browser !== false) {
+    try {
+      const { chromium } = await import("playwright-core");
+      const exe = options.browser || process.env.CHROMIUM_PATH;
+      const browser = await chromium.launch(exe ? { executablePath: exe } : {});
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      const asked = new Set();
+      page.on("request", (q) => { try { const x = new URL(q.url()); if (x.origin === origin) asked.add(x.origin + x.pathname); } catch {} });
+      page.on("dialog", (d) => d.dismiss().catch(() => {}));
+      await page.goto(pageUrl, { waitUntil: "networkidle", timeout: 30_000 }).catch(() => {});
+      await page.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 600) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 80)); } scrollTo(0, 0); }).catch(() => {});
+      await page.mouse.click(640, 400).catch(() => {});
+      for (const k of ["Enter", "Space", "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "KeyW", "KeyA", "KeyS", "KeyD"]) { await page.keyboard.down(k).catch(() => {}); await page.waitForTimeout(120); await page.keyboard.up(k).catch(() => {}); }
+      await page.waitForTimeout(2500);
+      await browser.close();
+      let extra = 0;
+      for (const u of asked) {
+        if (seen.has(u) || count >= maxFiles || bytes >= maxBytes) continue;
+        seen.add(u);
+        const r = await fetch(u, { redirect: "follow", headers: { "User-Agent": "Mozilla/5.0 (Nexus IA remix)" } }).catch(() => null);
+        if (!r?.ok) continue;
+        const buf = Buffer.from(await r.arrayBuffer());
+        const rel = local(u).replace(/^\/+/, "") || "index.html";
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(dir, rel), buf);
+        bytes += buf.length;
+        count++;
+        extra++;
+      }
+      if (extra) log(`o navegador achou mais ${extra} arquivo(s) que o código carrega rodando (imagens, fases, sons)`);
+    } catch (e) {
+      log(`não consegui abrir no navegador para achar os arquivos carregados pelo código (${String(e.message ?? e).slice(0, 80)})`);
+    }
   }
   log(`baixou ${count} arquivo(s) do site (${Math.round(bytes / 1024)} KB)`);
   return { count, bytes };

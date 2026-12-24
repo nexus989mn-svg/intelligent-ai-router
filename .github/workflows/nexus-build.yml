@@ -38,6 +38,8 @@ jobs:
         env:
           JOB_TOKEN: ${{ inputs.job_token }}
           JOB_ID: ${{ inputs.job_id }}
+          # opcional: conta grátis do Hugging Face aumenta a fila do gerador 3D (sem ela também funciona, com menos cota)
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: node tools/nexus-build/build.mjs
       - name: Avisar a Nexus se algo falhou antes do fim
         if: failure()

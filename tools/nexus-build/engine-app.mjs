@@ -57,7 +57,16 @@ export function validateApp(raw) {
     layout: t0.layout === "topbar" ? "topbar" : "sidebar",
     form: ["drawer", "modal", "page"].includes(t0.form) ? t0.form : "drawer",
   };
-  if (t0.font && !APP_FONTS.includes(t0.font)) errors.push(`theme.font "${t0.font}" não existe. Use: ${APP_FONTS.join(", ")}.`);
+  // V59.4: cópia de um sistema pelo link — a fonte e as cores medidas no original (qualquer fonte do Google)
+  const hex = (v) => (/^#[0-9a-f]{6}$/i.test(String(v ?? "")) ? String(v).toLowerCase() : null);
+  if (t0.copied === true) {
+    theme.copied = true;
+    if (/^[A-Za-z0-9][\w\s-]{1,39}$/.test(String(t0.font ?? ""))) theme.font = String(t0.font).trim();
+    const pal = {};
+    for (const k of ["bg", "surface", "text", "muted", "line", "side", "sideText"]) if (hex(t0.palette?.[k])) pal[k] = hex(t0.palette[k]);
+    if (Object.keys(pal).length) theme.palette = pal;
+  }
+  if (t0.font && !APP_FONTS.includes(t0.font) && !theme.copied) errors.push(`theme.font "${t0.font}" não existe. Use: ${APP_FONTS.join(", ")}.`);
   const entities = [];
   const keys = new Set();
   for (const [i, e0] of (Array.isArray(raw.entities) ? raw.entities : []).slice(0, 12).entries()) {

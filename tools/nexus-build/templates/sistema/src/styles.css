@@ -97,7 +97,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 /* casca */
 .shell { min-height: 100dvh; }
 .shell-side { display: grid; grid-template-columns: 252px minmax(0, 1fr); }
-.side { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: 1.2rem; padding: 1.2rem 0.9rem; border-right: 1px solid var(--line); background: var(--surface); }
+.side { position: sticky; top: 0; height: 100dvh; display: flex; flex-direction: column; gap: 1.2rem; padding: 1.2rem 0.9rem; border-right: 1px solid var(--line); background: var(--side, var(--surface)); color: var(--side-text, inherit); }
 .brand { display: flex; align-items: center; gap: 0.65rem; font-weight: 700; letter-spacing: -0.01em; }
 .brand-mark { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, var(--accent), color-mix(in oklab, var(--accent) 50%, #000)); color: var(--on-accent); font-weight: 800; box-shadow: 0 8px 18px -8px var(--accent); }
 .brand-mark.big { width: 56px; height: 56px; border-radius: 16px; font-size: 1.5rem; }
@@ -107,6 +107,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .nav-link:hover { color: var(--text); background: var(--surface-2); }
 .nav-link.active { color: var(--text); background: color-mix(in oklab, var(--accent) 14%, transparent); }
 .nav-link.active .ico { color: var(--accent); }
+/* V59.4: menu com a cor do sistema copiado (menu escuro em painel claro, por exemplo) */
+[data-copied] .side .nav-link { color: color-mix(in oklab, var(--side-text, var(--muted)) 78%, transparent); }
+[data-copied] .side .nav-link:hover, [data-copied] .side .nav-link.active { color: var(--side-text, var(--text)); }
 .shell-side .side-nav .nav-link.active::before { content: ""; position: absolute; left: -0.9rem; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
 .side-foot { margin-top: auto; display: grid; gap: 0.8rem; }
 .tools { display: flex; gap: 0.5rem; }
