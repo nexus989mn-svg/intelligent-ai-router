@@ -9,8 +9,8 @@ const VERSOES: { v: string; itens: Item[] }[] = [
   {
     v: "V61.3",
     itens: [
-      { titulo: "Barreira contra modelo achatado", oque: "Se o 3D sair sem volume (uma folha, um plano), não é aceito: a Nexus gera de novo com outra semente (até 3 vezes) e avisa se não der.", onde: "Gerador 3D (automático)", abrir: "mesh3d" },
-      { titulo: "Quando a IA de imagem recusa a foto", oque: "Se o filtro da IA grátis recusar, a Nexus tenta um pedido neutro e depois a imagem do Gemini; o painel diz qual etapa recusou e por quê.", onde: "Gerador 3D → notas do preparo", abrir: "mesh3d" },
+      { titulo: "Barreira contra modelo achatado", oque: "Se o 3D sair sem volume (uma folha, um plano), a Nexus gera de novo sozinha (até 5 vezes) e sempre entrega um modelo: o mais encorpado das tentativas.", onde: "Gerador 3D (automático)", abrir: "mesh3d" },
+      { titulo: "Quando a IA de imagem recusa a foto", oque: "Se o filtro da IA grátis recusar, a Nexus pula essa rota e segue: pedido neutro, depois imagem do Gemini, e gera o 3D de qualquer jeito.", onde: "Gerador 3D → notas do preparo", abrir: "mesh3d" },
     ],
   },
   {

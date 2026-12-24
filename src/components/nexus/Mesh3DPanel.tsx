@@ -1034,17 +1034,27 @@ function Generator({
         raf = requestAnimationFrame(loop);
       };
       loop();
-      // V61.3: barreira de modelo achatado (uma folha, um plano): não serve como 3D, gera de novo com outra semente
+      // V61.3: barreira de modelo achatado (uma folha, um plano): gera de novo sozinha; no fim fica com o mais encorpado
       {
         const d = box.getSize(new THREE.Vector3()).toArray().sort((x, y) => x - y);
-        const flat = d[2]! > 0 && d[0]! / d[2]! < 0.06;
-        if (flat && model.fresh && model.id && !animated) {
-          processed.current.add(model.id);
-          if (model.fresh < 3) {
-            toast.error(`O modelo saiu achatado (sem volume, ${Math.round((d[0]! / d[2]!) * 100)}% de espessura): não serve. Gerando de novo com outra semente (tentativa ${model.fresh + 1} de 3)…`);
+        const thick = d[2]! > 0 ? d[0]! / d[2]! : 1;
+        if (model.fresh && model.id && !animated && !processed.current.has(model.id)) {
+          const best = bestRef.current;
+          if (!best || thick > best.thick) bestRef.current = { thick, model: { ...model, fresh: 0 } };
+          if (thick < 0.06 && model.fresh < 5) {
+            processed.current.add(model.id);
+            toast.message(`Saiu achatado (${Math.round(thick * 100)}% de espessura). Gerando de novo sozinha (tentativa ${model.fresh + 1} de 5)…`);
             void run("shape", settings, model.fresh + 1);
-          } else {
-            toast.error("O modelo saiu achatado nas 3 tentativas. A IA 3D grátis não entendeu esta foto: tente uma foto com o corpo inteiro, de frente e com fundo limpo.");
+          } else if (thick < 0.06 && bestRef.current && bestRef.current.model.id !== model.id) {
+            toast.message("Fiquei com a tentativa mais encorpada de todas.");
+            const b = bestRef.current.model;
+            bestRef.current = null;
+            setModel(b);
+          } else if (thick >= 0.06) bestRef.current = null;
+          if (thick >= 0.06 || model.fresh >= 5) {
+            toast.success(model.textured ? "Modelo 3D com textura pronto e salvo." : "Modelo 3D pronto e salvo (sem textura — toque em Aplicar textura).");
+            if (prepRef.current?.kind === "character")
+              toast.message("É um personagem: toque em “Esqueleto + movimentos” para ele andar, correr e atacar.");
           }
         }
       }
@@ -1093,6 +1103,7 @@ function Generator({
 
   // V61.2: foto vinda da aba Personagem (cópia fiel): carrega e começa sozinho
   const pendingFiel = useRef(false);
+  const bestRef = useRef<{ thick: number; model: Model } | null>(null);
   useEffect(() => {
     if (!incoming) return;
     pendingFiel.current = true;
@@ -1329,8 +1340,8 @@ function Generator({
         fresh: mode === "shape" ? attempt : 0,
       });
       qc.invalidateQueries({ queryKey: ["mesh3d-list"] });
-      if (mode === "shape" && prepRef.current?.kind === "character")
-        toast.message("É um personagem: quando a forma estiver boa, toque em “Esqueleto + movimentos” para ele andar, correr e atacar.");
+      // o "pronto" de modelo novo só sai depois da conferência de volume (no visualizador)
+      if (mode === "shape") return;
       toast.success(
         r.textured
           ? "Modelo 3D com textura gerado e salvo."
