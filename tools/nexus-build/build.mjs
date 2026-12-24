@@ -1687,7 +1687,6 @@ async function copy3D(photo, out, name) {
   } catch (e) {
     log(`gerador 3D da Nexus indisponível (${String(e.message ?? e).slice(0, 120)}); tento direto nas filas grátis`);
   }
-  if (!process.env.HF_TOKEN) log("aviso: falta o segredo HF_TOKEN no GitHub (Settings → Secrets → Actions); sem ele a fila grátis direta tem limite bem menor e pode recusar");
   return generate3D(photo, out, { log });
 }
 const slugName = (t) => String(t).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 30) || "produto";
@@ -3076,6 +3075,12 @@ async function androidApp(job) {
 
 async function main() {
   const job = await api("GET");
+  // V61.1: chave do Hugging Face vinda da Nexus (aba Provedores); escondida no log do GitHub
+  if (job?.hf_token && !process.env.HF_TOKEN) {
+    console.log(`::add-mask::${job.hf_token}`);
+    process.env.HF_TOKEN = job.hf_token;
+  }
+  if (job) delete job.hf_token;
   if (job.kind === "app_android") return androidApp(job);
   console.log(`=== Projeto ${job.id} (${job.type}) ${job.base ? "a partir de projeto aprovado" : "a partir do modelo base"}`);
   fs.rmSync(WORK, { recursive: true, force: true });

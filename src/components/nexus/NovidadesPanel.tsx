@@ -21,7 +21,7 @@ const VERSOES: { v: string; itens: Item[] }[] = [
     itens: [
       { titulo: "Copiar sistema, jogo ou modo livre pelo link", oque: "A Nexus abre o link, estuda as telas e copia cores, fonte, barra lateral e layout.", onde: "Chat de criação", comando: "Copia esse sistema pelo link, com o mesmo visual (cores, fonte, telas): https://" },
       { titulo: "App Android (APK grátis)", oque: "Gera o APK pela máquina do GitHub e manda o link de baixar no chat. A versão para Play Store (AAB assinado) sai quando a chave de assinatura estiver nos Secrets.", onde: "Chat de um projeto já criado", comando: "Transforma esse projeto em app Android e me manda o APK", requer: "Play Store: chave de assinatura nos Secrets do GitHub." },
-      { titulo: "Copiadora 3D grátis em sites", oque: "Ao pedir um modelo 3D num site, a Nexus gera grátis (usa o gerador 3D que você já tem) e coloca numa seção 3D que gira com a rolagem.", onde: "Chat de criação de site", comando: "Coloca um modelo 3D do produto girando na seção principal", requer: "Chaves Hugging Face em Provedores; na máquina do GitHub, o segredo HF_TOKEN é a reserva." },
+      { titulo: "Copiadora 3D grátis em sites", oque: "Ao pedir um modelo 3D num site, a Nexus gera grátis (usa o gerador 3D que você já tem) e coloca numa seção 3D que gira com a rolagem.", onde: "Chat de criação de site", comando: "Coloca um modelo 3D do produto girando na seção principal", requer: "Chaves Hugging Face na aba Provedores (a máquina do GitHub usa as mesmas, não precisa de segredo lá)." },
       { titulo: "Textura de várias vistas", oque: "Gera as vistas de lado e costas grátis e pinta cada lado com a foto daquele lado.", onde: "Gerador 3D → Visualizador → Repintar textura", abrir: "mesh3d" },
     ],
   },

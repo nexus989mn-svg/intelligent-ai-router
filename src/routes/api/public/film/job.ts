@@ -133,7 +133,14 @@ export const Route = createFileRoute("/api/public/film/job")({
           const ids: string[] = r.job.meta?.study_ids ?? [];
           const fp = new Set<string>();
           for (const st of all) for (const h of st.fingerprint) if (fp.size < 20_000) fp.add(h);
+          // V61.1: a chave do Hugging Face vem da aba Provedores da Nexus (não precisa de segredo no GitHub);
+          // só para pedido do dono, e a máquina esconde a chave no log
+          const { hfTokens } = await import("@/lib/nexus/mesh3d.functions");
+          const { gatewayAccessForOwner } = await import("@/lib/nexus/access.server");
+          const owner = await gatewayAccessForOwner(r.db, (r.job as any).created_by ?? null);
+          const hfToken = owner.isAdmin ? ((await hfTokens(r.db).catch(() => [])).find((t) => t.tok)?.tok ?? null) : null;
           return json({
+            hf_token: hfToken,
             preview_base: `/api/public/preview/${r.job.id}/${previewKey}/`,
             // V51: composições já usadas em outros sites (o novo site tem que ser diferente, não a mesma "cara")
             recent_layouts: r.job.meta?.base_job_id

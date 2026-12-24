@@ -11,7 +11,7 @@ async function ensureAdmin(context: any) {
 }
 
 // Fila de provedores 3D: junta todas as chaves Hugging Face cadastradas em Provedores (e env), sem pagos.
-async function hfTokens(admin: any): Promise<{ label: string; tok: string | null }[]> {
+export async function hfTokens(admin: any): Promise<{ label: string; tok: string | null }[]> {
   const out: { label: string; tok: string | null }[] = [];
   const seen = new Set<string>();
   const add = (label: string, t?: string | null) => {
