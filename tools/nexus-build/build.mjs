@@ -1048,19 +1048,56 @@ async function generateImages(job) {
   for (const im of list) {
     const label = im.kind === "video" ? "vídeo" : im.kind === "audio" ? "narração" : "imagem";
     await stage(`gerando ${label}: ${im.name}`);
+    let done = false;
     try {
       const r = await api("POST", { op: "image", name: im.name, prompt: im.prompt, kind: im.kind ?? "image" });
-      if (!r?.base64) continue;
-      const dest = path.join(WORK, "public", "assets", r.file);
-      fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, Buffer.from(r.base64, "base64"));
-      out.push(r.file);
-      event("image", `${label[0].toUpperCase()}${label.slice(1)} criada pela Nexus: ${r.file}`, { files: [`public/assets/${r.file}`] });
+      if (r?.base64) {
+        const dest = path.join(WORK, "public", "assets", r.file);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        fs.writeFileSync(dest, Buffer.from(r.base64, "base64"));
+        out.push(r.file);
+        event("image", `${label[0].toUpperCase()}${label.slice(1)} criada pela Nexus: ${r.file}`, { files: [`public/assets/${r.file}`] });
+        done = true;
+      }
     } catch (e) {
-      event("info", `Não consegui gerar ${im.name} (${String(e.message).slice(0, 80)}); sigo sem ela.`);
+      event("info", `Não consegui gerar ${im.name} (${String(e.message).slice(0, 80)})`);
     }
+    // RESERVA: gerador de imagem fora do ar (ou sem resultado) → busca uma foto livre (CC0) na internet pelo tema,
+    // em vez de entregar o site sem imagem. Vídeo/áudio não têm essa reserva.
+    if (!done && (im.kind ?? "image") === "image") {
+      const file = await fetchFreeImage(job, im).catch(() => null);
+      if (file) { out.push(file); done = true; }
+    }
+    if (!done && (im.kind ?? "image") === "image") event("info", `Não gerei nem achei foto livre para ${im.name}; sigo sem ela.`);
   }
   return out;
+}
+
+/** Reserva quando o gerador de imagem cai: pega uma foto livre (CC0/domínio público/BY) na internet, pelo tema do pedido. */
+async function fetchFreeImage(job, im) {
+  const clean = (s) => String(s || "").replace(/[^a-zA-Zà-úÀ-Ú0-9 ]/g, " ").split(/\s+/).filter(Boolean);
+  const subject = clean(im.prompt).slice(0, 6).join(" "); // prompt é em inglês: ótimo para buscar
+  const niche = clean(job.plan?.name || job.plan?.summary || job.brief).slice(0, 4).join(" ");
+  for (const terms of [subject, `${niche} ${subject}`.trim(), niche].filter(Boolean)) {
+    const q = encodeURIComponent(terms);
+    try {
+      const res = await (await fetch(`https://api.openverse.org/v1/images/?q=${q}&license=cc0,pdm,by&page_size=12&mature=false`, { headers: { "User-Agent": "Nexus IA (site builder)" } })).json();
+      const hit = (res?.results ?? []).find((x) => (x.width ?? 0) >= 800 && /^https?:/.test(x.url ?? ""));
+      if (!hit) continue;
+      const got = await fetch(hit.url, { headers: { "User-Agent": "Nexus IA (site builder)" } });
+      if (!got.ok) continue;
+      const ext = (hit.url.match(/\.(jpe?g|png|webp)(?:\?|$)/i)?.[1] || "jpg").toLowerCase();
+      const file = `${String(im.name).toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 40)}.${ext}`;
+      const dest = path.join(WORK, "public", "assets", file);
+      fs.mkdirSync(path.dirname(dest), { recursive: true });
+      fs.writeFileSync(dest, Buffer.from(await got.arrayBuffer()));
+      event("image", `${im.name}: gerador de imagem fora do ar → usei uma foto livre da internet (${String(hit.license).toUpperCase()}): "${String(hit.title || "foto").slice(0, 60)}"`, { files: [`public/assets/${file}`] });
+      return file;
+    } catch {
+      /* tenta o próximo conjunto de termos */
+    }
+  }
+  return null;
 }
 
 // ---------- V39: motor de sites ----------
