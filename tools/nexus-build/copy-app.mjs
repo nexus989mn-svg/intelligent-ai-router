@@ -126,8 +126,20 @@ export async function studySystem(url, { chromiumPath, outDir, maxScreens = 8, l
       const ok = await page.goto(u, { waitUntil: "networkidle", timeout: 30_000 }).then((r) => !r || r.status() < 400, () => false);
       if (!ok) continue;
       await page.waitForTimeout(700);
-      // tela de login: não entra (a Nexus não digita senha)
-      if (await page.locator("input[type=password]").count().catch(() => 0)) { log(`${u}: tela de login, não entro`); if (!out.screens.length) out.login = true; continue; }
+      // tela de login: não entra (a Nexus não digita senha), MAS copia o visual público dela
+      // (paleta, fonte, cantos, layout e um print de referência) — antes o visual do original era perdido.
+      if (await page.locator("input[type=password]").count().catch(() => 0)) {
+        log(`${u}: tela de login, não entro — mas copio o visual público dela`);
+        if (!out.tokens) out.tokens = await page.evaluate(tokenProbe).catch(() => null);
+        if (outDir && !out.loginShot) {
+          const sh = path.join(outDir, "original-login.jpg");
+          await page.screenshot({ path: sh, type: "jpeg", quality: 75 }).catch(() => {});
+          out.loginShot = sh;
+          out.shots.push(sh);
+        }
+        if (!out.screens.length) out.login = true;
+        continue;
+      }
       const s = await page.evaluate(screenProbe).catch(() => null);
       if (!s) continue;
       if (!out.tokens) out.tokens = await page.evaluate(tokenProbe).catch(() => null);

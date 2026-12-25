@@ -1860,7 +1860,16 @@ async function studyCopy(job, ctx) {
   try {
     const st = await studySystem(job.systemCopy.url, { chromiumPath: process.env.CHROMIUM_PATH, outDir: path.join(WORK, ".copia"), log: (m) => event("info", `Analista: ${m}`) });
     if (!st.screens.length) {
-      event("info", st.login ? "O sistema abre direto numa tela de login: a Nexus não entra com senha. Mande prints ou o ZIP das telas que ela replica por eles." : "Não consegui abrir nenhuma tela do sistema; sigo pelo pedido.");
+      // V62.2: não entrou (login), mas mediu o visual PÚBLICO da tela de login → copia a identidade dela
+      // (paleta, fonte, cantos, layout) em vez de inventar do zero.
+      if (st.login && st.tokens) {
+        job.systemStudy = st;
+        job.copyTheme = copiedTheme(st.tokens);
+        ctx.brief = `${ctx.brief}\n\nNão deu para entrar no sistema (tela de login), mas COPIE o visual da página PÚBLICA de login do original: paleta (fundo ${st.tokens.bg}, cartões ${st.tokens.surface}, destaque ${st.tokens.accent ?? "?"}), fonte ${st.tokens.font}, cantos ${st.tokens.radius}px, menu ${st.tokens.layout === "sidebar" ? "lateral" : "no topo"}. Reproduza a MESMA identidade e clima (inclusive um logo no mesmo estilo do original — se for um mascote/ícone, faça um parecido, não as iniciais do nome).`;
+        event("file", `Analista: não entrei (login), mas copiei o visual público — fundo ${st.tokens.bg}, cartões ${st.tokens.surface}, destaque ${st.tokens.accent ?? "?"}, fonte ${st.tokens.font}, cantos ${st.tokens.radius}px. A cópia vai seguir essa identidade.`, st.loginShot ? { files: [".copia/original-login.jpg"] } : undefined);
+        return;
+      }
+      event("info", st.login ? "O sistema abre numa tela de login e não consegui medir o visual; mande prints ou o ZIP das telas que ela replica por eles." : "Não consegui abrir nenhuma tela do sistema; sigo pelo pedido.");
       return;
     }
     job.systemStudy = st;
