@@ -2513,7 +2513,7 @@ async function remixLoad(job) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   try {
-    if (r.zip) await unzipTo(await api("GET", null, `&asset=remix&id=${r.id}`), dir);
+    if (r.zip) await unzipTo(await api("GET", null, `&asset=remix&ref=${r.id}`), dir);
     else if (r.url) await mirrorSite(r.url, dir, { log: (m) => event("info", `Remix: ${m}`) });
     else throw new Error("o estudo não tem o código guardado");
     flattenRoot(dir);

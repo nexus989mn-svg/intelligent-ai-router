@@ -58,7 +58,8 @@ export const Route = createFileRoute("/api/public/film/job")({
         const asset = new URL(request.url).searchParams.get("asset");
         // V58: remix — o código inteiro do site estudado (ZIP/GitHub guardado no estudo)
         if (r.job.kind === "build" && asset === "remix") {
-          const refId = new URL(request.url).searchParams.get("id") ?? "";
+          // V62.7: o id do ESTUDO vem em "ref" (o "id" da URL é sempre o do job; dois "id" colidiam e davam 404)
+          const refId = new URL(request.url).searchParams.get("ref") ?? new URL(request.url).searchParams.get("id") ?? "";
           const { data: ref } = await r.db.from("mq_jobs").select("kind, meta").eq("id", refId).maybeSingle();
           const zip = ref?.kind === "build_ref" ? (ref.meta?.source_zip as string | undefined) : undefined;
           if (!zip) return json({ error: "estudo sem o código inteiro" }, 404);
