@@ -300,7 +300,9 @@ export function techniqueNotes(all: Study[], max = 8, each = 550) {
  * Então a construção parte do código inteiro dele (remix): só o conteúdo muda.
  */
 export function wantsExactCopy(text: string) {
-  return /\b(copi(a|e|ar|ando)|clon(e|a|ar)|igualzinho|id[eê]ntico|exatamente igual|cópia (fiel|exata|inteira)|mesmo site)\b/i.test(text);
+  // normaliza acentos para "Cópia", "cópia", "copia" caírem no mesmo teste
+  const t = text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  return /\b(copi(a|e|ar|ando)|clon(e|a|ar)|igualzinho|identico|exatamente igual|copia (fiel|exata|inteira|inteiro)|mesmo site)\b/.test(t) || /\bigual a(o)? \w/.test(t);
 }
 
 export function remixRefFor(all: { id: string; name: string; source: string; source_url?: string | null; source_zip?: string | null }[], text: string): { id: string | null; name: string; url: string | null; zip: boolean } | null {
@@ -308,13 +310,28 @@ export function remixRefFor(all: { id: string; name: string; source: string; sou
   if (!low.trim()) return null;
   // V59: referência é ESTUDO (técnica e inspiração). Cópia inteira só quando o dono pede com essas palavras.
   if (!wantsExactCopy(low)) return null;
-  const norm = (x: string) => x.toLowerCase().replace(/^https?:\/\//, "").replace(/^www\./, "").replace(/\/.*$/, "");
+  // normaliza nome e texto: tira acento, troca -/_ por espaço e remove sufixos (codigo, site, projeto…)
+  // assim "cacau show" casa com o estudo "cacau-show-codigo".
+  const simplify = (x: string) =>
+    x
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/^https?:\/\//, "")
+      .replace(/^www\./, "")
+      .replace(/\/.*$/, "")
+      .replace(/\.(site|com|app|com\.br|net)\b/g, " ")
+      .replace(/[-_]+/g, " ")
+      .replace(/\b(codigo|code|site|projeto|clone)\b/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const lowS = simplify(text);
   for (const s of all) {
     if (s.source !== "referencia" || (!s.source_url && !s.source_zip)) continue;
-    const keys = [s.name, s.source_url ? norm(s.source_url) : "", s.name.replace(/\.(site|com|app|com\.br|net)$/i, "")]
-      .map((k) => k.toLowerCase().trim())
+    const keys = [simplify(s.name), s.source_url ? simplify(s.source_url) : ""]
+      .map((k) => k.trim())
       .filter((k) => k.length >= 4);
-    if (keys.some((k) => low.includes(k))) return { id: s.id, name: s.name, url: s.source_url ?? null, zip: Boolean(s.source_zip) };
+    if (keys.some((k) => lowS.includes(k))) return { id: s.id, name: s.name, url: s.source_url ?? null, zip: Boolean(s.source_zip) };
   }
   // V59.4: "copia esse sistema/site/jogo: https://..." — pelo link direto, sem precisar cadastrar como referência
   const link = /\bhttps?:\/\/[^\s"'<>]+/i.exec(text)?.[0]?.replace(/[).,;!?]+$/, "");

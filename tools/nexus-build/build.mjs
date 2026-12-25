@@ -1042,8 +1042,19 @@ export async function qualityGate(job, res, fixes, options = {}) {
   return res;
 }
 
+/** No AJUSTE: precisa (re)gerar/buscar imagem? Sim se o dono falou de imagem/foto, ou se o site está sem nenhuma. */
+function imagesNeeded(job) {
+  if (/imag|foto|bombom|gener|banner|visual/i.test(String(job.changes || ""))) return true;
+  try {
+    const dir = path.join(WORK, "public", "assets");
+    return !(fs.existsSync(dir) && fs.readdirSync(dir).some((f) => /\.(png|jpe?g|webp|gif|avif)$/i.test(f)));
+  } catch {
+    return false;
+  }
+}
+
 async function generateImages(job) {
-  const list = (job.images ?? []).slice(0, 6);
+  const list = (job.images?.length ? job.images : job.plan?.images ?? []).slice(0, 6);
   const out = [];
   for (const im of list) {
     const label = im.kind === "video" ? "vídeo" : im.kind === "audio" ? "narração" : "imagem";
@@ -3159,7 +3170,9 @@ async function main() {
   // V58: "no estilo do X" → parte do código inteiro de X (o conteúdo é trocado depois)
   // V59.1: ajuste num site que já foi copiado → parte da VERSÃO ANTERIOR e muda só o que foi pedido
   // (antes: cada ajuste baixava a referência de novo e refazia textos, cores, fontes e o objeto 3D)
-  const staticBase = job.base && fs.existsSync(path.join(WORK, "static-build.mjs"));
+  // V62.5: num ajuste, se o dono pediu explicitamente pra copiar uma referência (job.remix),
+  // o remix VENCE o ajuste simples — antes o ajuste ficava preso na "versão anterior" e ignorava a cópia.
+  const staticBase = job.base && !job.remix && fs.existsSync(path.join(WORK, "static-build.mjs"));
   if (staticBase) job.remixed = { kind: "static", name: "versão anterior", url: "", contacts: [], palette: [], surgical: true };
   else if (job.remix && job.type === "sistema" && job.remix.url) job.systemCopy = job.remix; // V59.4: sistema → estuda as telas e remonta no motor
   else if (job.remix) await remixLoad(job);
@@ -3174,11 +3187,18 @@ async function main() {
   if (job.type !== "livre" && !job.remixed) ensureBrandIcons(job);
   event("step", job.base ? "Abrindo o projeto anterior para ajustar" : `Começando: ${job.plan?.name ?? "projeto"}`);
   if (job.studies?.length || job.library) event("info", `Aprendendo com: ${[...(job.studies ?? []).map((st) => st.name), ...(job.library ? ["documentos da Biblioteca"] : [])].join(", ")}`);
-  if (!job.remixed && !job.base && job.images?.length && !job.assets?.length) {
-    event("step", `Criando ${job.images.length} mídia(s) com as ferramentas da Nexus${job.references?.length ? " (guiadas pelas suas fotos de referência)" : ""}`);
+  const planImgs = job.images?.length ? job.images : job.plan?.images ?? [];
+  if (!job.remixed && !job.base && planImgs.length && !job.assets?.length) {
+    event("step", `Criando ${planImgs.length} mídia(s) com as ferramentas da Nexus${job.references?.length ? " (guiadas pelas suas fotos de referência)" : ""}`);
     job.generated = await generateImages(job);
     await describeGenerated(job);
-  } else if (!job.base && job.images?.length && job.assets?.length) {
+  } else if (job.base && !job.assets?.length && planImgs.length && imagesNeeded(job)) {
+    // V62.4: no AJUSTE também gera/busca imagem quando o dono pede (trocar/arrumar foto) ou quando o site está
+    // sem nenhuma imagem — antes era preciso refazer o site todo só pra mexer numa foto.
+    event("step", "Ajuste: gerando/buscando as imagens que você pediu ou que estavam faltando (gerador caído → foto livre da internet).");
+    job.generated = await generateImages(job);
+    await describeGenerated(job);
+  } else if (!job.base && planImgs.length && job.assets?.length) {
     event("info", "Vou usar as fotos enviadas no site e pulei a geração de imagens para evitar substituí-las.");
   }
   const assetNote = job.assets?.length ? `\nFotos fornecidas pelo cliente para usar no site sem recriá-las, em public/assets/ (use com \`\${import.meta.env.BASE_URL}assets/nome\`): ${job.assets.join(", ")}. Use estas fotos como os elementos visuais solicitados; não gere imagens substitutas para elas.` : "";
