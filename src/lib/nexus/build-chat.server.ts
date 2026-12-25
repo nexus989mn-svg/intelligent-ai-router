@@ -267,6 +267,20 @@ function isComplaint(text: string) {
   return /\b(falt(ou|a|ando)|sem (as? |os? )?\w+|n[ãa]o (tem|apareceu|aparece|carregou|carrega|funciona|abriu|abre)|quebr\w*|erro|bug|feio|ruim|cortad\w*|torto|errad\w*|sumiu|alterou|mudou|mexeu|inventou|estragou|apagou|bagun[çc]ou|n[ãa]o pedi)\b/i.test(text);
 }
 
+/** Problema claro de renderização (tela branca, não abre, não aparece nada). A Nexus não pergunta detalhe: reconstrói. */
+export function isBrokenRender(text: string) {
+  const t = text.toLowerCase();
+  return /\btela\s+(t[aá]|est[aá])?\s*(em\s+)?branc[ao]\b/.test(t)
+    || /\btudo\s+(em\s+)?branc[ao]\b/.test(t)
+    || /\b(em|no)\s+branco\b/.test(t)
+    || /\bficou\s+branc[ao]\b/.test(t)
+    || /\bp[áa]gina\s+(em\s+)?branc/.test(t)
+    || /\btela\s+vazia\b/.test(t)
+    || /\bn[ãa]o\s+(aparece|apareceu|carrega|carregou|abre|abriu|renderiz|mostra)\w*\b/.test(t)
+    || /\bnada\s+(ali|na\s+tela|aparece|apareceu|ali\b)/.test(t)
+    || /\bn[ãa]o\s+tem\s+nada\s+ali\b/.test(t);
+}
+
 /** V35: quando uma versão termina, os pedidos anotados durante a construção viram um ajuste automático. */
 export async function startQueuedAdjust(db: any, jobId: string) {
   const { data: job } = await db.from("mq_jobs").select("id, status, meta").eq("id", jobId).maybeSingle();
@@ -431,7 +445,7 @@ export async function projectChatTurn(
     } else if (latest?.pendingChange && latest.askedDetail && !isQuestion(p.message) && p.message.trim().length <= 80) {
       // V59.1: resposta curta à pergunta da Nexus ("Violeta") completa o pedido anterior
       p = { ...p, message: `${latest.pendingChange}\nDetalhe: ${p.message.trim()}` };
-    } else if (!newAssets.length) {
+    } else if (!newAssets.length && !isBrokenRender(p.message)) {
       const { data: pj } = await db.from("mq_jobs").select("status, meta").eq("id", prev.jobId).maybeSingle();
       const name = pj?.meta?.plan?.name ?? prev.plan?.name ?? "projeto";
       const read: any = await readIntent(db, p.message, name);
@@ -478,6 +492,10 @@ export async function projectChatTurn(
       };
     }
     if (job?.status === "succeeded") {
+      const broken = isBrokenRender(p.message);
+      const changes = broken
+        ? `${p.message}\n\n(A tela está abrindo em branco / não aparece nada. Reconstrua para renderizar de verdade: a rota tem que bater com o endereço servido (basename no BrowserRouter), o app.json tem que estar completo e nenhuma tela pode quebrar ao abrir. Não entregue em branco.)`
+        : p.message;
       const F = await import("./build.functions");
       const r = await F.buildStartCore(
         F.buildStartInput.parse({
@@ -485,14 +503,16 @@ export async function projectChatTurn(
           brief: job.meta?.brief,
           plan: job.meta?.plan,
           adjustOf: job.id,
-          changes: p.message,
+          changes,
           assets: promoteRefs(mergeAssets((job.meta?.assets ?? []) as ChatAsset[], await conversationAssets(db, p.conversationId), newAssets), `${p.message}\n${job.meta?.brief ?? ""}`),
           visual: job.meta?.visual ?? "",
         }),
         p.userId,
       );
       return {
-        content: `Ajustando em cima da versão entregue: "${p.message.slice(0, 140)}". Acompanhe abaixo.`,
+        content: broken
+          ? "Vi que estava abrindo em branco. Reconstruindo para renderizar de verdade — acompanhe abaixo."
+          : `Ajustando em cima da versão entregue: "${p.message.slice(0, 140)}". Acompanhe abaixo.`,
         meta: { tool: "project", phase: "build", jobId: r.id, rootId: (job.meta?.root_id as string | undefined) ?? job.id, type: job.meta?.type, plan: job.meta?.plan, ok: true },
       };
     }

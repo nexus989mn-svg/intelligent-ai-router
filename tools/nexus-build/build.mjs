@@ -628,7 +628,7 @@ function add(s){s=String(s||"Erro desconhecido").slice(0,500);if(errors.length<l
 window.addEventListener("error",function(e){var target=e.target;if(target&&target!==window){add("Falha ao carregar recurso: "+(target.src||target.href||target.tagName));return}add((e.message||"Erro JavaScript")+(e.filename?"\\n"+e.filename+":"+e.lineno+":"+e.colno:""))},true);
 window.addEventListener("unhandledrejection",function(e){var r=e.reason;add("Promise rejeitada: "+(r&&r.stack||r&&r.message||r))});
 window.addEventListener("securitypolicyviolation",function(e){add("Bloqueio de segurança: "+e.violatedDirective+" ("+e.blockedURI+")")});
-window.addEventListener("load",function(){setTimeout(function(){var root=document.getElementById("root");if(root&&!root.children.length)add("A página carregou, mas o aplicativo não apareceu em #root. Verifique os módulos e os recursos do site.")},5000)});
+window.addEventListener("load",function(){setTimeout(function(){var root=document.getElementById("root");var vazio=root&&!(root.innerText||"").replace(/\\s+/g,"")&&!root.querySelector("img,svg,canvas,input,button,a");if(vazio)add("A página carregou, mas nada apareceu na tela. Pode ser a rota que não bate com o endereço servido (basename), o app.json incompleto, ou um erro de JavaScript ao iniciar.")},5000)});
 })();</script>`;
 
 /** Prévia em página única (como na V28), sem o erro "Unexpected token '<'".
@@ -812,6 +812,23 @@ export async function visualIssues(job) {
       for (const src of broken) failedResources.add(`Imagem não carregou: ${src}`);
       return { ctx, page, errors, failedResources };
     };
+
+    // 0) tela vazia / quebrada ao iniciar: o app montou mas nada visível apareceu (rota que não bate com o
+    // endereço servido, app.json incompleto, erro de JavaScript no boot). Nunca pode ser entregue assim.
+    {
+      const { ctx, page, errors } = await open({ width: 1280, height: 800 });
+      await page.waitForTimeout(800);
+      const vazio = await page
+        .evaluate(() => {
+          const r = document.getElementById("root");
+          const visivel = (document.body.innerText || "").trim().length > 0 || !!document.querySelector("#root img, #root svg, #root canvas, #root input, #root button, #root a");
+          return !visivel && (!r || r.children.length <= 1);
+        })
+        .catch(() => true);
+      if (vazio) out.push("A página abriu em branco (nada visível na tela). Verifique se a rota bate com o endereço servido (basename no BrowserRouter), se o app.json está completo e se não há erro de JavaScript ao iniciar.");
+      for (const e of errors.slice(0, 2)) out.push(`Erro de JavaScript ao iniciar: ${e.slice(0, 220)}`);
+      await ctx.close();
+    }
 
     // 1) responsividade: nada pode estourar para o lado
     for (const w of [360, 390, 768, 1440]) {

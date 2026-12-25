@@ -5,9 +5,12 @@ const DESIGN: Design = { mode: "dark", accent: "#6d5efc", font: "Inter", radius:
 const raw = data as unknown as AppSpec & { theme?: Partial<Design>; dashboard?: { widgets?: AppSpec["dashboard"]["widgets"] } };
 export const spec: AppSpec = {
   ...raw,
+  // Padrões para não quebrar a tela (branca) quando o app.json vier incompleto ou em formato antigo.
+  app: { name: raw.app?.name ?? "Sistema", tagline: raw.app?.tagline ?? "" },
+  entities: Array.isArray(raw.entities) ? raw.entities : [],
   theme: { ...DESIGN, ...(raw.theme ?? {}) },
-  dashboard: { widgets: raw.dashboard?.widgets ?? [] },
-  pages: raw.pages ?? [],
+  dashboard: { widgets: Array.isArray(raw.dashboard?.widgets) ? raw.dashboard.widgets : [] },
+  pages: Array.isArray(raw.pages) ? raw.pages : [],
 };
 export const entityOf = (key: string | undefined): Entity | undefined => spec.entities.find((e) => e.key === key);
 
