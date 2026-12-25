@@ -3150,6 +3150,21 @@ async function main() {
   }
   if (job.type !== "livre" && !quick && !remix) await artDirection(job, plan);
   const appEngine = job.type === "sistema" && usesAppEngine(WORK);
+  // Ajuste de sistema parte do projeto anterior (job.base): atualiza os arquivos-base do app
+  // (roteador/boot/ErrorBoundary/spec) com a versão corrigida do modelo, para que correções
+  // (basename em tempo real, rede de segurança contra tela branca) cheguem também aos projetos
+  // JÁ existentes no ajuste seguinte. Não mexe em app.json, telas sob medida nem imagens.
+  if (appEngine && job.base) {
+    for (const rel of ["src/App.tsx", "src/main.tsx", "src/ErrorBoundary.tsx", "src/app/spec.ts"]) {
+      const from = path.join(HERE, "templates", "sistema", rel);
+      const to = path.join(WORK, rel);
+      if (fs.existsSync(from)) {
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.copyFileSync(from, to);
+      }
+    }
+    event("info", "Atualizei o roteador e a base do app com as correções mais recentes (tela em branco não acontece mais).");
+  }
   const gameEngine = job.type === "livre" && !remix && usesGameEngine(WORK);
   const freeEngine = job.type === "livre" && !gameEngine && usesFreeEngine(WORK);
   let freeStart = null;
