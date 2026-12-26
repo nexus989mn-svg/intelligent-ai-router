@@ -688,6 +688,8 @@ export function LearnedComponents() {
 function PreviewFrame({ url, name, version }: { url: string; name: string; version: number }) {
   const [device, setDevice] = useState<"desktop" | "celular">("desktop");
   const [open, setOpen] = useState(true);
+  // V62.9: tela cheia com botão Voltar (no app instalado não há barra do navegador para sair)
+  const [full, setFull] = useState(false);
   return (
     <div className="mt-2 rounded-lg border border-white/10 bg-black/30 p-2">
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -703,8 +705,11 @@ function PreviewFrame({ url, name, version }: { url: string; name: string; versi
             ))}
           </>
         )}
-        <a href={url} target="_blank" rel="noopener noreferrer" className="ml-auto text-primary">
-          Abrir em nova aba
+        <button onClick={() => setFull(true)} className="ml-auto font-semibold text-primary">
+          Tela cheia
+        </button>
+        <a href={url} target="_blank" rel="noopener noreferrer" className="text-muted-foreground">
+          nova aba
         </a>
       </div>
       {open && (
@@ -717,6 +722,29 @@ function PreviewFrame({ url, name, version }: { url: string; name: string; versi
             loading="eager"
             className="block border-0"
             style={device === "desktop" ? { width: "100%", height: 560 } : { width: 390, maxWidth: "100%", height: 720 }}
+          />
+        </div>
+      )}
+      {full && (
+        <div className="fixed inset-0 z-[100] flex flex-col bg-black" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+          <div
+            className="flex items-center gap-2 border-b border-white/10 bg-black px-3 text-xs text-white"
+            style={{ paddingTop: "calc(0.5rem + env(safe-area-inset-top))", paddingBottom: "0.5rem" }}
+          >
+            <button onClick={() => setFull(false)} className="rounded-full bg-white/10 px-3 py-1.5 font-semibold">
+              ✕ Voltar
+            </button>
+            <span className="truncate text-white/60">{name}</span>
+            <a href={url} target="_blank" rel="noopener noreferrer" className="ml-auto text-primary">
+              nova aba
+            </a>
+          </div>
+          <iframe
+            key={`full-${url}:${version}`}
+            src={url + '?v=' + version}
+            title={`Prévia de ${name}`}
+            sandbox="allow-scripts allow-forms allow-popups allow-modals"
+            className="min-h-0 flex-1 border-0 bg-white"
           />
         </div>
       )}

@@ -14,10 +14,12 @@ import {
   Loader2,
   Monitor,
   PencilLine,
+  Maximize2,
   ShieldCheck,
   Smartphone,
   ThumbsUp,
   Wrench,
+  X,
 } from "lucide-react";
 import { projectApprove, projectRetry, projectStatus } from "@/lib/nexus/build-chat.functions";
 import { buildApprove } from "@/lib/nexus/build.functions";
@@ -119,6 +121,8 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
     },
   });
   const [device, setDevice] = useState<"desktop" | "celular">("desktop");
+  // V62.9: prévia em tela cheia DENTRO do app (com botão Voltar) — no app instalado não tem a barra do navegador pra sair
+  const [full, setFull] = useState(false);
   const [openCode, setOpenCode] = useState<number | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [approved, setApproved] = useState(false);
@@ -264,8 +268,11 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
             <button onClick={() => setDevice("celular")} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${device === "celular" ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}>
               <Smartphone className="size-3" /> Celular
             </button>
-            <a href={d.preview} target="_blank" rel="noopener noreferrer" className="ml-auto text-primary">
-              Abrir em nova aba
+            <button onClick={() => setFull(true)} className="ml-auto inline-flex items-center gap-1 text-primary">
+              <Maximize2 className="size-3" /> Tela cheia
+            </button>
+            <a href={d.preview} target="_blank" rel="noopener noreferrer" className="text-muted-foreground">
+              nova aba
             </a>
           </div>
           <div className="flex justify-center overflow-hidden rounded-lg bg-white">
@@ -281,6 +288,31 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
         </div>
       ) : running ? (
         <p className="border-t border-white/[0.07] px-3 py-2 text-[11px] text-muted-foreground">A prévia aparece aqui assim que a primeira etapa ficar pronta.</p>
+      ) : null}
+
+      {/* V62.9: prévia em tela cheia com botão Voltar (no app instalado não há barra do navegador para sair) */}
+      {full && d.preview ? (
+        <div className="fixed inset-0 z-[100] flex flex-col bg-black" style={{ paddingBottom: "env(safe-area-inset-bottom)" }}>
+          <div
+            className="flex items-center gap-2 border-b border-white/10 bg-black px-3 text-xs text-white"
+            style={{ paddingTop: "calc(0.5rem + env(safe-area-inset-top))", paddingBottom: "0.5rem" }}
+          >
+            <button onClick={() => setFull(false)} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 font-semibold">
+              <X className="size-4" /> Voltar
+            </button>
+            <span className="truncate text-white/60">{d.name}</span>
+            <a href={d.preview} target="_blank" rel="noopener noreferrer" className="ml-auto text-primary">
+              nova aba
+            </a>
+          </div>
+          <iframe
+            key={`full-${d.previewVersion}`}
+            src={`${d.preview}?v=${d.previewVersion}`}
+            title={`Prévia de ${d.name}`}
+            sandbox="allow-scripts allow-forms allow-popups allow-modals"
+            className="min-h-0 flex-1 border-0 bg-white"
+          />
+        </div>
       ) : null}
 
       {!running && (
