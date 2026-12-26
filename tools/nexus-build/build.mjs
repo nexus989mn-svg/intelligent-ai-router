@@ -2709,7 +2709,8 @@ async function remixContent(job, plan) {
 export function layoutProbe() {
   const vw = document.documentElement.clientWidth;
   const out = [];
-  const skipSel = '[aria-hidden="true"],.track,.band,marquee,[class*="marquee"],[class*="ticker"],[class*="Marquee"]';
+  // V63.0: links/textos escondidos de acessibilidade (pular para conteúdo, leitor de tela) não são overflow visível
+  const skipSel = '[aria-hidden="true"],.track,.band,marquee,[class*="marquee"],[class*="ticker"],[class*="Marquee"],.skip,[class*="skip" i],[class*="sr-only" i],[class*="visually-hidden" i],[class*="visuallyhidden" i],[class*="screen-reader" i]';
   const scrolls = (e) => {
     for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) {
       const st = getComputedStyle(p);
@@ -2729,6 +2730,8 @@ export function layoutProbe() {
     const b = r.getBoundingClientRect();
     if (!b.width || b.bottom < 0 || b.top > innerHeight) continue;
     if (b.right <= vw + 2 && b.left >= -2) continue;
+    // V63.0: texto INTEIRO fora da tela (link escondido posicionado em left:-9999px etc.) não é overflow visível
+    if (b.right <= 2 || b.left >= vw - 2) continue;
     const cs = getComputedStyle(el);
     if (cs.visibility === "hidden" || Number(cs.opacity) < 0.35 || scrolls(el)) continue;
     seen.add(el);
