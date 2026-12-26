@@ -1,6 +1,9 @@
 // Construção e correção: Claude/Codex do Puter quando ativo; depois só modelos com tier gratuito explícito.
 export type Target = { provider_slug: string; model_id: string };
 export const STRONG_FALLBACK: Target[] = [
+  // V63.3: Nemotron 3 Ultra (550B) pela chave NVIDIA do dono — modelo forte e grátis, primeiro da reserva
+  // quando o Puter cai (antes caía no codestral/mistral fraco e as cenas saíam ruins).
+  { provider_slug: "nvidia", model_id: "nvidia/nemotron-3-ultra-550b-a55b" },
   // V49: só modelos que estão respondendo hoje (os antigos saíram do ar e derrubavam o provedor inteiro na fila)
   // V57: o 2.5 Flash vive sobrecarregado (503); antes dele entram os Gemini novos que a chave enxerga (bestGeminiTargets)
   { provider_slug: "gemini", model_id: "gemini-2.5-flash" },
