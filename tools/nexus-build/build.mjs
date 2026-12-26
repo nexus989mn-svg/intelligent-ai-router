@@ -560,6 +560,10 @@ async function publishPreview(job, label) {
       let decoded = ref;
       try { decoded = decodeURIComponent(ref); } catch { /* fica como está */ }
       if (decoded.startsWith("#")) continue;
+      // V63.1: site copiado traz JS minificado embutido; o regex pesca fragmentos de código
+      // (ex.: `+i+`, `+tn(e)+`, `+tn(n.imageSrcSet)+`) como se fossem caminho. Caminho real não tem
+      // +, (, ), $, crase, <, >, barra invertida, chaves nem espaço — ignora esses falsos positivos.
+      if (/[+()$<>\\{}\s\u0060]/.test(decoded)) continue;
       if (!localPreviewResourceExists(ref, from, dir, previewBase)) {
         missing.push(ref);
       }
