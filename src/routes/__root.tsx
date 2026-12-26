@@ -147,9 +147,35 @@ function RootComponent() {
   // PWA: registra o service worker para a Nexus poder ser instalada como app (celular e notebook)
   // e abrir sempre a versão publicada mais nova (atualiza sozinha, sem reinstalar).
   useEffect(() => {
-    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/sw.js").catch(() => {});
-    }
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    // V63.2: app instalado atualiza sozinho — quando o SW novo assume, recarrega a página uma vez
+    let reloaded = false;
+    const onController = () => {
+      if (reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", onController);
+    navigator.serviceWorker
+      .register("/sw.js")
+      .then((reg) => {
+        reg.update().catch(() => {});
+        // ao voltar pro app, checa se tem versão nova
+        const onVis = () => {
+          if (document.visibilityState === "visible") reg.update().catch(() => {});
+        };
+        document.addEventListener("visibilitychange", onVis);
+        // versão nova baixada → pede pra assumir na hora
+        reg.addEventListener("updatefound", () => {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener("statechange", () => {
+            if (nw.state === "installed" && navigator.serviceWorker.controller) nw.postMessage({ type: "SKIP_WAITING" });
+          });
+        });
+      })
+      .catch(() => {});
+    return () => navigator.serviceWorker.removeEventListener("controllerchange", onController);
   }, []);
 
   useEffect(() => {
