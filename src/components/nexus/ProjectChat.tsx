@@ -103,7 +103,8 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
   const fn = useServerFn(projectStatus);
   const retryFn = useServerFn(projectRetry);
   const retry = useMutation({
-    mutationFn: () => retryFn({ data: { jobId, conversationId: conversationId! } }),
+    // V62.8: refaz o build que está NA TELA (o mais novo, que falhou) — não o raiz, que pode estar "succeeded"
+    mutationFn: (rid: string) => retryFn({ data: { jobId: rid, conversationId: conversationId! } }),
     onSuccess: (r) => onMessage?.(r.message),
     onError: (e: any) => toast.error(e?.message ?? "Falhou"),
   });
@@ -289,7 +290,7 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
               <p className="text-destructive">{d.error ?? "A construção falhou."}</p>
               {conversationId && (
                 <button
-                  onClick={() => retry.mutate()}
+                  onClick={() => retry.mutate(d.id)}
                   disabled={retry.isPending}
                   className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3 py-1.5 font-semibold text-primary-foreground disabled:opacity-60"
                 >

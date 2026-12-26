@@ -337,7 +337,11 @@ async function check() {
   if (!inst.ok) return { ok: false, log: `npm install falhou:\n${inst.out.slice(-4000)}` };
   const b = await sh("npm", ["run", "build"]);
   if (!b.ok) return { ok: false, log: `npm run build falhou:\n${b.out.slice(-6000)}` };
-  if (pkg.scripts?.test) {
+  // V62.8: o script "test" padrão do npm é um placeholder que SEMPRE falha (echo "no test specified" && exit 1).
+  // Um site copiado/remixado vem com ele; rodar isso reprovava a cópia à toa. Só roda teste de verdade.
+  const testScript = String(pkg.scripts?.test ?? "");
+  const hasRealTest = testScript && !/no test specified/i.test(testScript);
+  if (hasRealTest) {
     const t = await sh("npm", ["test"]);
     if (!t.ok) return { ok: false, log: `npm test falhou:\n${t.out.slice(-6000)}` };
   }
