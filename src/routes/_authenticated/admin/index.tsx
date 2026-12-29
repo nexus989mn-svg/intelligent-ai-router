@@ -327,7 +327,7 @@ function AdminApp() {
   );
 
   return (
-    <div className="relative min-h-dvh lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
+    <div className="relative min-h-dvh overflow-x-clip lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
       <NexusBackdrop intensity={0.75} offsetX={0.55} offsetY={-0.35} zoom={0.9} shade={0.62} />
 
       {/* menu de funções (computador) */}

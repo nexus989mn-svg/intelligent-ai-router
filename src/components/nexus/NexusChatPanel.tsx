@@ -928,7 +928,7 @@ export function NexusChatPanel() {
           onClick={() => setFunctionsOpen(false)}
         >
           <div
-            className="max-h-[88dvh] w-full overflow-y-auto rounded-t-3xl border border-white/10 bg-[oklch(0.13_0.005_250/0.97)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur-xl sm:max-w-3xl sm:rounded-3xl sm:p-6"
+            className="h-[92dvh] w-full overflow-y-auto rounded-t-3xl border border-white/10 bg-[oklch(0.13_0.005_250/0.97)] p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] backdrop-blur-xl sm:h-auto sm:max-h-[88dvh] sm:max-w-3xl sm:rounded-3xl sm:p-6"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-label="Funções da Nexus"
