@@ -387,7 +387,7 @@ export async function pingProvider(p: ProviderRow): Promise<AdapterResult> {
 // Só para provedores com endpoint OpenAI-compatível (Gemini usa a superfície /openai).
 export function supportsNativeStream(p: ProviderRow, req: ChatRequest) {
   if (hasToolContext(req)) return false; // tool calling segue pelo caminho validado sem streaming
-  return p.slug !== "cloudflare" && p.slug !== "puter";
+  return p.slug !== "cloudflare" && p.slug !== "puter" && p.slug !== "devai";
 }
 
 export async function openProviderStream(
