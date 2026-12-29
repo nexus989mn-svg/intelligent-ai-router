@@ -76,6 +76,25 @@ export const projectStatus = createServerFn({ method: "GET" })
       .maybeSingle();
     const j = newest && (acc.isAdmin || newest.created_by === acc.userId) ? newest : first;
     const m = j.meta ?? {};
+    // V63.6: rota de segurança (vigia). Se a máquina do GitHub não começa ou trava, o job ficava preso
+    // "na fila"/"running" pra sempre e entupia a fila. Aqui, quando passa do tempo sem sinal de vida,
+    // o job vira "falhou" sozinho — a fila destrava e o "tentar de novo" funciona na hora.
+    if (["queued", "running"].includes(j.status as string)) {
+      const evs = Array.isArray(m.events) ? m.events : [];
+      const createdMs = new Date(j.created_at as string).getTime();
+      const lastMs = evs.length ? new Date(evs[evs.length - 1].at).getTime() : createdMs;
+      const silentMin = (Date.now() - Math.max(lastMs, createdMs)) / 60000;
+      const totalMin = (Date.now() - createdMs) / 60000;
+      // na fila sem começar por 10 min = máquina não pegou; rodando e mudo por 20 min, ou passando de 100 min = travou
+      const stale = j.status === "queued" ? totalMin > 10 : silentMin > 20 || totalMin > 100;
+      if (stale) {
+        const motivo = "A máquina do GitHub não respondeu a tempo (vigia de segurança). Confira se o Actions está liberado e clique em Tentar de novo.";
+        await (await db()).from("mq_jobs").update({ status: "failed", error: motivo, finished_at: new Date().toISOString(), meta: { ...m, stage: "falhou" } }).eq("id", j.id);
+        j.status = "failed";
+        (j as any).error = motivo;
+        (j as any).finished_at = new Date().toISOString();
+      }
+    }
     // V35: pedido anotado durante a construção já virou o próximo ajuste → a tela mostra a mensagem nova
     let nextMessage: any = null;
     if (m.queued_message_id) {
