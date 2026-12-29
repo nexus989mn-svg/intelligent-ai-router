@@ -1,0 +1,7 @@
+services:
+  - type: web
+    name: intelligent-ai-router
+    runtime: node
+    plan: free
+    buildCommand: bun install --frozen-lockfile && NITRO_PRESET=node-server bun run build
+    startCommand: node .output/server/index.mjs
