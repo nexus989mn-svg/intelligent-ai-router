@@ -1,16 +1,17 @@
 // Construção e correção: Claude/Codex do Puter quando ativo; depois só modelos com tier gratuito explícito.
 export type Target = { provider_slug: string; model_id: string };
 export const STRONG_FALLBACK: Target[] = [
-  // V63.3: Nemotron 3 Ultra (550B) pela chave NVIDIA do dono — modelo forte e grátis, primeiro da reserva
-  // quando o Puter cai (antes caía no codestral/mistral fraco e as cenas saíam ruins).
-  { provider_slug: "nvidia", model_id: "nvidia/nemotron-3-ultra-550b-a55b" },
+  // V63.9: Nemotron 3 Ultra (550B) — o mais forte. Rota grátis é o OpenRouter (a NVIDIA direta dá 404 nesse id).
+  // Só roda quando a chave OPENROUTER_API_KEY estiver correta (hoje está 401/antiga); depois disso é o primeiro.
+  { provider_slug: "openrouter", model_id: "nvidia/nemotron-3-ultra-550b-a55b:free" },
+  // reserva do Nemotron pela chave NVIDIA do dono (id que responde 200): super-vl-120b.
+  { provider_slug: "nvidia", model_id: "nvidia/nemotron-3.5-super-vl-120b-a12b" },
   // V49: só modelos que estão respondendo hoje (os antigos saíram do ar e derrubavam o provedor inteiro na fila)
   // V57: o 2.5 Flash vive sobrecarregado (503); antes dele entram os Gemini novos que a chave enxerga (bestGeminiTargets)
   { provider_slug: "gemini", model_id: "gemini-2.5-flash" },
   { provider_slug: "cerebras", model_id: "gpt-oss-120b" },
   { provider_slug: "mistral", model_id: "codestral-latest" },
   { provider_slug: "groq", model_id: "qwen/qwen3.8-27b" },
-  { provider_slug: "openrouter", model_id: "nvidia/nemotron-3-ultra-550b-a55b:free" },
 ];
 
 /** Versão "3.8" de um id do Gemini (para escolher o mais novo). */
@@ -36,7 +37,7 @@ export async function bestGeminiTargets(db: any) {
 }
 // V38: "\\." dentro da regex procurava uma barra invertida, então o Gemini 2.5 Flash era marcado como fraco por engano.
 // Claude/Codex/GPT-5 (Puter) também contam como fortes.
-const STRONG = /claude|codex|gpt-5|qwen.*coder|deepseek|qwen3|nemotron-3-ultra|gemini-2\.5-(flash|pro)|gemini-[34]|gemini-pro-latest|gpt-oss-120b|codestral/i;
+const STRONG = /claude|codex|gpt-5|qwen.*coder|deepseek|qwen3|nemotron-3|gemini-2\.5-(flash|pro)|gemini-[34]|gemini-pro-latest|gpt-oss-120b|codestral/i;
 export function isWeakModel(model: string) { return !STRONG.test(model); }
 
 // =====================================================================================================
