@@ -37,6 +37,25 @@ export function flattenRoot(dir) {
   }
 }
 
+// V66 — a referência pode vir com backend/testes que guardam SEGREDO (ex.: chave PEM dentro de um
+// *.test.js). Um site/landing não precisa disso, e a auditoria reprova por "chave privada exposta".
+// Então, antes de construir, removemos arquivos de teste e qualquer arquivo com bloco de chave privada.
+const SECRET_BLOCK = /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY-----/;
+const TEST_FILE = /(^|\/)(tests?|__tests__|__mocks__|e2e|cypress|\.storybook)(\/|$)|\.(test|spec)\.[cm]?[jt]sx?$/i;
+const SECRET_FILE = /(^|\/)\.env(\.|$)|\.(pem|key|p12|pfx)$|(^|\/)(service[-_]?account|credentials)[^/]*\.json$/i;
+export function stripSecretsAndTests(dir) {
+  const removed = [];
+  for (const rel of walk(dir)) {
+    const full = path.join(dir, rel);
+    let drop = TEST_FILE.test(rel) || SECRET_FILE.test(rel);
+    if (!drop && TEXT_EXT.test(rel)) {
+      try { if (SECRET_BLOCK.test(fs.readFileSync(full, "utf8"))) drop = true; } catch { /* binário/ilegível: ignora */ }
+    }
+    if (drop) { try { fs.rmSync(full, { force: true }); removed.push(rel); } catch { /* já sumiu */ } }
+  }
+  return removed;
+}
+
 /**
  * Site estático (index.html + css + js, sem package.json) vira um projeto Vite que só copia os arquivos:
  * tudo vai para public/ (o Vite copia sem mexer) e o index.html fica na raiz. Assim a prévia e o ZIP funcionam igual.

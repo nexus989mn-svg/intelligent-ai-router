@@ -13,7 +13,7 @@ import { compareTokens, copiedTheme, studyBrief, studySystem, tokenProbe } from 
 import { checkGlb, generate3D, optimizeGlb } from "./gen3d.mjs";
 import { CAP_VERSION, apkHasSite, appIcon, run as runIn, setVersion, storeAssets, webDirOf, writeIcons } from "./android.mjs";
 import { MECHANICS_SYSTEM, makeGame, playtest, readGame, usesGameEngine, wantsGame3D, writeGame } from "./engine-game.mjs";
-import { DESIGN_LOGIC, IDENTITY_SYSTEM, MODEL3D_SYSTEM, collectFonts, collectPalette, isVivid, REMIX_SYSTEM, collectContacts, collectImages, collectTexts, flattenRoot, leftovers, makeStaticProject, mirrorSite, replaceColors, replaceEverywhere } from "./remix.mjs";
+import { DESIGN_LOGIC, IDENTITY_SYSTEM, MODEL3D_SYSTEM, collectFonts, collectPalette, isVivid, REMIX_SYSTEM, collectContacts, collectImages, collectTexts, flattenRoot, leftovers, makeStaticProject, mirrorSite, replaceColors, replaceEverywhere, stripSecretsAndTests } from "./remix.mjs";
 import { LOGO_PROMPT, optimizeAssets, parseLogoAnswer, parsePhotoCaptions, rewriteRefs, thumbnails } from "./media.mjs";
 import { makeBlueprint, pieceComponent, pieceGuide, similarLearned, usesFreeEngine, writeFreeBase } from "./engine-free.mjs";
 import { customPageGuide, dropCustomPage, fillOrder, makeApp, sampleValue, usesAppEngine, writeApp, writeCustomRegistry } from "./engine-app.mjs";
@@ -2525,6 +2525,9 @@ async function remixLoad(job) {
     else if (r.url) await mirrorSite(r.url, dir, { log: (m) => event("info", `Remix: ${m}`) });
     else throw new Error("o estudo não tem o código guardado");
     flattenRoot(dir);
+    // V66: tira testes e arquivos com chave privada (PEM) da referência — a auditoria reprovava por "chave exposta"
+    const stripped = stripSecretsAndTests(dir);
+    if (stripped.length) event("info", `Remix: removi ${stripped.length} arquivo(s) de teste/segredo da referência (ex.: chave privada em teste) — não entram no site.`);
     const kind = makeStaticProject(dir);
     // ajuste de um projeto que já existia: o conteúdo dele vai junto para o novo visual
     job.remixOld = readSpec();
