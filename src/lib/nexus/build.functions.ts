@@ -44,6 +44,7 @@ const PLAN_SYSTEM = (type: "landing" | "sistema" | "livre") => `Você planeja pr
 Tipo: ${type === "landing" ? "landing page (Vite + React + TypeScript, CSS puro, gsap)" : type === "livre" ? "projeto livre: app, jogo, ferramenta, editor ou simulador (Vite + React + TypeScript, canvas para jogos, sem servidor; guarda no navegador se precisar). Na construção a Nexus divide em peças e testa cada uma" : "sistema com login e painel (Vite + React + TypeScript + react-router-dom + Supabase com RLS)"}.
 Regras:
 - Use só o que o cliente pediu. Não invente preços, avaliações, endereços, telefones ou números.
+- CONSTRUA PARA ESTE NEGÓCIO, não um molde fixo. As seções, a ordem e a cena principal têm de refletir o que foi pedido e o nicho — NÃO repita sempre o mesmo esqueleto (hero + sobre + serviços + contato) nem a mesma cara de outros sites. Uma confeitaria, uma oficina, um streaming de anime e uma barbearia têm páginas diferentes. Se o dono pediu para copiar/imitar uma referência, siga a estrutura, as seções e o clima DELA.
 - Siga a skill grill-me: toda decisão que ficou em aberto vira uma pergunta em "questions" no formato "Pergunta? → resposta recomendada" (no máximo 5). O que não entra vai em "outOfScope".
 - "steps": de 2 a 6 etapas de construção, cada uma pequena o bastante para uma IA fazer de uma vez (uma seção, uma tela ou uma função), na ordem certa.
 - Cada etapa tem "who": "design" (visual, texto, animação, layout) ou "logic" (dados, banco, formulários, regras, integrações). Duas IAs dividem o trabalho por isso.

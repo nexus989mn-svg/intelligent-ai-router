@@ -21,7 +21,7 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import { projectApprove, projectRetry, projectStatus } from "@/lib/nexus/build-chat.functions";
+import { projectApprove, projectCancel, projectRetry, projectStatus } from "@/lib/nexus/build-chat.functions";
 import { buildApprove } from "@/lib/nexus/build.functions";
 
 export function ProjectPlanActions({
@@ -111,6 +111,13 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
     onError: (e: any) => toast.error(e?.message ?? "Falhou"),
   });
   const approveFn = useServerFn(buildApprove);
+  // V63.7: cancelar o pedido em andamento (na fila ou construindo)
+  const cancelFn = useServerFn(projectCancel);
+  const cancel = useMutation({
+    mutationFn: (jid: string) => cancelFn({ data: { jobId: jid } }),
+    onSuccess: () => q.refetch(),
+    onError: (e: any) => toast.error(e?.message ?? "Falhou"),
+  });
   const q = useQuery({
     queryKey: ["project-live", jobId],
     queryFn: () => fn({ data: { id: jobId } }),
@@ -199,6 +206,15 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
         <span className="text-muted-foreground">
           {running ? d.stage ?? "na fila" : d.status === "failed" ? "falhou" : d.buildOk ? "pronto" : "entregue com erro de build"} · {Math.floor(secs / 60)}min {secs % 60}s
         </span>
+        {running && (
+          <button
+            onClick={() => cancel.mutate(d.id)}
+            disabled={cancel.isPending}
+            className="ml-auto inline-flex items-center gap-1 rounded-full border border-white/15 px-2.5 py-1 text-[11px] text-muted-foreground hover:bg-white/[0.06] hover:text-foreground disabled:opacity-60"
+          >
+            {cancel.isPending ? <Loader2 className="size-3 animate-spin" /> : <X className="size-3" />} Cancelar
+          </button>
+        )}
       </div>
 
       {running && d.queuedCount > 0 && (

@@ -170,3 +170,23 @@ export const projectRetry = createServerFn({ method: "POST" })
     return { message: msg };
   });
   });
+
+/** V63.7: cancelar um pedido em andamento (na fila ou construindo). Marca como falho na hora;
+ * a máquina do GitHub, se ainda estiver rodando, é ignorada (o resultado dela não é aplicado). */
+export const projectCancel = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ jobId: z.string().uuid() }).parse(d))
+  .handler(async ({ context, data }) => {
+    const { asUser } = await import("./access.server");
+    return asUser(context as any, "build", async (acc) => {
+      const admin = await db();
+      const { data: j } = await admin.from("mq_jobs").select("kind, status, meta, created_by").eq("id", data.jobId).single();
+      if (j?.kind !== "build" || (!acc.isAdmin && j.created_by !== acc.userId)) throw new Error("Projeto não encontrado.");
+      if (!["queued", "running"].includes(j.status as string)) throw new Error("Esse pedido já terminou.");
+      await admin
+        .from("mq_jobs")
+        .update({ status: "failed", error: "Cancelado por você.", finished_at: new Date().toISOString(), meta: { ...(j.meta ?? {}), stage: "cancelado", queued: [], queued_message_id: null } })
+        .eq("id", data.jobId);
+      return { ok: true };
+    });
+  });

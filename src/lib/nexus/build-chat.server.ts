@@ -423,6 +423,9 @@ export async function projectChatTurn(
     .limit(20);
   const prev = ((last ?? []) as any[]).find((m) => m.meta?.tool === "project" && ["plan", "build", "interview"].includes(m.meta.phase))?.meta as ProjectMeta | undefined;
   const newAssets = markLogo(p.message, await saveChatImages(db, p.attachments));
+  // V63.8: pedido de PROJETO NOVO ("faz um sistema de ponto", "quero um site de X") não é ajuste do projeto
+  // anterior — nasce do zero. (Tweak usa artigo definido: "muda O site"; aqui exigimos "um/uma" = coisa nova.)
+  const startingNew = /\b(cria|crie|criar|monta|monte|montar|fa[çc]a|faz|fazer|desenvolv\w+|gera|gere|gerar|quero|preciso de|preciso)\s+(um|uma|outro|outra)\s+(site|landing|p[aá]gina|sistema|painel|dashboard|app|aplicativo|loja|portal|jogo|ferramenta|calculadora|plataforma)\b/i.test(p.message);
 
   // V58.3: a atendente lê o que o dono quer. Pergunta ela RESPONDE (com o projeto em mente); comentário ela
   // pergunta se pode corrigir; só pedido (ou o "sim" depois da pergunta) vira correção, na hora.
@@ -438,7 +441,7 @@ export async function projectChatTurn(
       };
     }
   }
-  if (prev?.phase === "build" && prev.jobId) {
+  if (prev?.phase === "build" && prev.jobId && !startingNew) {
     const latest = ((last ?? []) as any[])[0]?.meta as ProjectMeta | undefined;
     if (latest?.pendingChange && isYes(p.message) && !isQuestion(p.message)) {
       p = { ...p, message: `${latest.pendingChange}${p.message.trim().length > 12 ? `\n${p.message}` : ""}` };
@@ -476,7 +479,8 @@ export async function projectChatTurn(
   }
 
   // depois de um projeto entregue (ou em construção): ajuste em cima dele
-  if (prev?.phase === "build" && prev.jobId) {
+  // V63.8: só ajusta se NÃO for pedido de projeto novo (senão o novo nascia como "fix" do anterior)
+  if (prev?.phase === "build" && prev.jobId && !startingNew) {
     const { data: job } = await db.from("mq_jobs").select("id, status, meta").eq("id", prev.jobId).maybeSingle();
     if (job && ["queued", "running"].includes(job.status)) {
       // V35: pergunta durante a construção vai para o chat normal (ela responde na hora)
@@ -520,7 +524,8 @@ export async function projectChatTurn(
 
   // V45: o último projeto FALHOU → a mensagem é um ajuste do MESMO projeto (mesmo plano, mesmas fotos,
   // mais os pedidos anotados durante a construção). Antes virava um projeto novo, sem as fotos.
-  if (prev?.phase === "build" && prev.jobId) {
+  // V63.8: a não ser que o dono peça um projeto NOVO — aí nasce do zero, não é retry do que falhou.
+  if (prev?.phase === "build" && prev.jobId && !startingNew) {
     const { data: failed } = await db.from("mq_jobs").select("id, status, meta").eq("id", prev.jobId).maybeSingle();
     if (failed && ["failed", "cancelled"].includes(failed.status) && failed.meta?.brief) {
       if (isQuestion(p.message)) return { content: "", meta: { tool: "project", phase: "info" }, passthrough: true };
