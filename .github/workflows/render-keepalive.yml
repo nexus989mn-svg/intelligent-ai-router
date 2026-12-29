@@ -1,0 +1,17 @@
+name: Render keep-alive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Ping NEXUS on Render
+        run: |
+          curl --fail --silent --show-error --location \
+            --retry 2 --retry-delay 5 --max-time 50 \
+            https://intelligent-ai-router.onrender.com/ -o /dev/null
