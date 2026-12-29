@@ -10,7 +10,8 @@ import { useToast } from "../ui/bits";
 
 type Item = { to: string; key: string; label: string; icon?: string };
 const items: Item[] = [
-  { to: "/", key: "painel", label: "Painel", icon: "home" },
+  // V63.5: "Painel" só aparece quando há dashboard; app operacional abre direto na sua tela (sem painel de estatísticas)
+  ...(spec.dashboard.widgets.length ? [{ to: "/", key: "painel", label: "Painel", icon: "home" }] : []),
   ...spec.entities.map((e) => ({ to: `/${e.key}`, key: e.key, label: e.label, icon: e.icon })),
   ...(spec.pages ?? []).map((p) => ({ to: `/p/${p.key}`, key: `p-${p.key}`, label: p.label, icon: p.icon })),
 ];

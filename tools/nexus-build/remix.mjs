@@ -175,10 +175,25 @@ export async function mirrorSite(url, dir, options = {}) {
       page.on("dialog", (d) => d.dismiss().catch(() => {}));
       await page.goto(pageUrl, { waitUntil: "networkidle", timeout: 30_000 }).catch(() => {});
       await page.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 600) { scrollTo(0, y); await new Promise((r) => setTimeout(r, 80)); } scrollTo(0, 0); }).catch(() => {});
+      // V63.4: guarda o DOM JÁ RENDERIZADO (site dinâmico/SPA: o HTML cru vem vazio; o conteúdo só existe depois do JS)
+      const rendered = await page.content().catch(() => null);
       await page.mouse.click(640, 400).catch(() => {});
       for (const k of ["Enter", "Space", "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown", "KeyW", "KeyA", "KeyS", "KeyD"]) { await page.keyboard.down(k).catch(() => {}); await page.waitForTimeout(120); await page.keyboard.up(k).catch(() => {}); }
       await page.waitForTimeout(2500);
       await browser.close();
+      // V63.4: salva a página JÁ RENDERIZADA no lugar do HTML cru (que, em SPA, vem sem conteúdo).
+      // Tira o JS (snapshot estático, não re-renderiza nem chama o servidor original) e deixa os caminhos
+      // do mesmo domínio como caminho absoluto (/assets/...), que o resto do pipeline já sabe tratar.
+      if (rendered && rendered.length > 2000) {
+        const toLocal = (r) => { try { const u = new URL(r, pageUrl); if (u.origin === origin) return decodeURIComponent(u.pathname) || "/"; } catch {} return r; };
+        const html = rendered
+          .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
+          .replace(/\s(src|href|poster)=["']([^"']+)["']/gi, (m, a, u) => ` ${a}="${toLocal(u)}"`)
+          .replace(/\ssrcset=["']([^"']+)["']/gi, (m, v) => ` srcset="${v.split(",").map((part) => { const seg = part.trim().split(/\s+/); seg[0] = toLocal(seg[0]); return seg.join(" "); }).join(", ")}"`)
+          .replace(/url\(\s*["']?([^"')]+)["']?\s*\)/gi, (m, u) => `url(${toLocal(u)})`);
+        fs.writeFileSync(path.join(dir, "index.html"), html, "utf8");
+        log("salvei a página já renderizada (conteúdo real do site, não o HTML vazio do SPA)");
+      }
       let extra = 0;
       for (const u of asked) {
         if (seen.has(u) || count >= maxFiles || bytes >= maxBytes) continue;

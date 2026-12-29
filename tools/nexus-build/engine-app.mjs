@@ -23,10 +23,12 @@ export function appGuide() {
   return [
     "Você NÃO escreve código nem SQL. Você DESCREVE o sistema em JSON (dados, visual, painel e telas); a Nexus gera o banco com segurança e monta tudo com componentes testados.",
     "Faça EXATAMENTE do jeito que o cliente pediu: estilo, cores, o que aparece no painel, como cada tela é vista. O que ele não disse, decida como um designer de produto premium decidiria para esse negócio.",
+    "CONSTRUA O QUE FOI PEDIDO, não um molde fixo. Se o núcleo do app é uma AÇÃO ou um fluxo (bater ponto, check-in, PDV/caixa, agendamento, quiz, kiosk, catraca), a tela PRINCIPAL é essa ação — descreva-a em pages[] (ex.: tela de bater ponto = botão grande que registra o horário do funcionário logado e mostra os registros do dia) e aponte \"home\":\"<chave dessa tela>\". O painel de KPIs/gráficos é OPCIONAL: só para sistema de GESTÃO que realmente quer ver números. NÃO coloque dashboard, gráfico nem lista de cadastro num app que não precisa disso — isso faz tudo virar a mesma cara.",
     "Responda SÓ com o JSON, neste formato:",
-    `{"app":{"name":"","tagline":""},"theme":{"mode":"dark|light","accent":"#hex","font":"","radius":14,"density":"comfortable|compact","style":"solid|glass|minimal|vivid","layout":"sidebar|topbar","form":"drawer|modal|page"},"entities":[{"key":"clientes","label":"Clientes","singular":"Cliente","icon":"users","access":"own|team|admin_write","views":["table","cards","board","calendar"],"board":"status","calendar":"data_entrega","fields":[{"key":"nome","label":"Nome","type":"text","required":true,"list":true,"search":true}],"samples":[{"nome":"..."}]}],"dashboard":{"widgets":[{"type":"kpi","entity":"pedidos","kind":"count|sum","field":"valor","label":""},{"type":"line","entity":"pedidos","field":"valor","label":""},{"type":"donut","entity":"pedidos","by":"status","label":""},{"type":"bars","entity":"pedidos","by":"cliente","field":"valor","label":""},{"type":"ranking","entity":"pedidos","by":"cliente","field":"valor","label":""},{"type":"agenda","entity":"pedidos","label":""},{"type":"recent","entity":"pedidos","label":""}]},"pages":[{"key":"mesas","label":"Mesas","icon":"utensils","brief":"o que a tela faz, só se o catálogo não resolver"}]}`,
+    `{"app":{"name":"","tagline":""},"home":"<chave da tela inicial; vazio = abre no painel>","theme":{"mode":"dark|light","accent":"#hex","font":"","radius":14,"density":"comfortable|compact","style":"solid|glass|minimal|vivid","layout":"sidebar|topbar","form":"drawer|modal|page"},"entities":[{"key":"clientes","label":"Clientes","singular":"Cliente","icon":"users","access":"own|team|admin_write","views":["table","cards","board","calendar"],"board":"status","calendar":"data_entrega","fields":[{"key":"nome","label":"Nome","type":"text","required":true,"list":true,"search":true}],"samples":[{"nome":"..."}]}],"dashboard":{"widgets":[{"type":"kpi","entity":"pedidos","kind":"count|sum","field":"valor","label":""},{"type":"line","entity":"pedidos","field":"valor","label":""},{"type":"donut","entity":"pedidos","by":"status","label":""},{"type":"bars","entity":"pedidos","by":"cliente","field":"valor","label":""},{"type":"ranking","entity":"pedidos","by":"cliente","field":"valor","label":""},{"type":"agenda","entity":"pedidos","label":""},{"type":"recent","entity":"pedidos","label":""}]},"pages":[{"key":"mesas","label":"Mesas","icon":"utensils","brief":"o que a tela faz, só se o catálogo não resolver"}]}`,
     "",
     "VISUAL (theme): mode escuro/claro; accent é a cor da marca; font entre " + APP_FONTS.join(", ") + "; radius de 0 (reto) a 24 (bem arredondado); density compact (muita informação) ou comfortable; style solid (sólido), glass (vidro fosco com brilho da cor), minimal (limpo, sem sombra) ou vivid (cor forte no menu e nos números); layout sidebar (menu lateral) ou topbar (menu no topo); form drawer (painel lateral), modal (janela) ou page (página).",
+    "ESCOLHA O VISUAL PARA ESTE NEGÓCIO — nunca um padrão fixo. A cor (accent) tem que ser a cara do nicho, e mode/style/layout/font/radius/density combinam com ele: um petshop, uma clínica, uma oficina, um restaurante e uma barbearia NÃO podem sair com a mesma cara. NÃO caia sempre no escuro + glass + sidebar automático — varie de verdade conforme o negócio (claro para saúde/educação, cores vivas para comida/beleza, topbar para sistemas enxutos etc.). Se o cliente mandou cores ou estilo, siga à risca.",
     `ÍCONES (icon de cada entidade): ${ICONS.join(", ")}.`,
     "",
     `CAMPOS: tipos ${FIELD_TYPES.join(", ")}. select precisa de "options" (2 a 20). ref aponta para outra entidade com "ref":"chave" (no máximo 3 por entidade).`,
@@ -211,7 +213,10 @@ export function validateApp(raw) {
     pages.push({ key, label: str(p0?.label, 30) || key, ...(ICONS.includes(p0?.icon) ? { icon: p0.icon } : {}), component, brief });
   }
 
-  return { spec: { app, theme, entities, dashboard: { widgets }, ...(pages.length ? { pages } : {}) }, errors: [...new Set(errors)].slice(0, 25) };
+  // V63.5: tela inicial — uma tela sob medida ou cadastro no lugar do painel (app operacional não abre em dashboard)
+  const homeKey = ident(raw.home);
+  const home = homeKey && (pages.some((p) => p.key === homeKey) || entities.some((e) => e.key === homeKey)) ? homeKey : undefined;
+  return { spec: { app, theme, entities, dashboard: { widgets }, ...(pages.length ? { pages } : {}), ...(home ? { home } : {}) }, errors: [...new Set(errors)].slice(0, 25) };
 
 }
 
@@ -244,7 +249,9 @@ export function completeApp(spec) {
     }
     if (!e.views) e.views = ["table", ...(e.board ? ["board"] : []), ...(e.calendar ? ["calendar"] : [])];
   }
-  if (!s.dashboard.widgets.length) {
+  // V63.5: só monta um painel automático quando NÃO há telas sob medida (sistema de gestão).
+  // App operacional (ponto, check-in, PDV) tem telas próprias e não deve ganhar um dashboard de KPIs à força.
+  if (!s.dashboard.widgets.length && !(s.pages && s.pages.length)) {
     const main = s.entities.find((e) => e.fields.some((f) => f.type === "money")) ?? s.entities[0];
     const money = main?.fields.find((f) => f.type === "money");
     const w = [];
@@ -257,6 +264,8 @@ export function completeApp(spec) {
     if (main) w.push({ type: "recent", entity: main.key, label: `Últimos em ${main.label.toLowerCase()}` });
     s.dashboard.widgets = w.slice(0, 8);
   }
+  // sem painel, a tela inicial é a primeira tela sob medida (ou o primeiro cadastro)
+  if (!s.home && !s.dashboard.widgets.length) s.home = s.pages?.[0]?.key ?? s.entities?.[0]?.key;
   return s;
 }
 

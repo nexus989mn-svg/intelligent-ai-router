@@ -57,5 +57,7 @@ export type AppSpec = {
   entities: Entity[];
   dashboard: { widgets: Widget[] };
   pages?: CustomPage[];
+  /** V63.5: tela inicial (chave de uma tela sob medida ou cadastro). Sem painel, o app abre nela. */
+  home?: string;
 };
 export type Row = Record<string, unknown> & { id: string; created_at?: string };

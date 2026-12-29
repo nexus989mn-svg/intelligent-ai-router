@@ -11,6 +11,7 @@ export const spec: AppSpec = {
   theme: { ...DESIGN, ...(raw.theme ?? {}) },
   dashboard: { widgets: Array.isArray(raw.dashboard?.widgets) ? raw.dashboard.widgets : [] },
   pages: Array.isArray(raw.pages) ? raw.pages : [],
+  home: typeof raw.home === "string" ? raw.home : undefined,
 };
 export const entityOf = (key: string | undefined): Entity | undefined => spec.entities.find((e) => e.key === key);
 
