@@ -279,7 +279,7 @@ export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<Ad
     try {
       const { getDevAIConfig } = await import("./devai.server");
       const dev = await getDevAIConfig();
-      const base = dev.baseUrl.replace(/\\/+$/, "").replace(/\\/v1$/, "");
+      const base = dev.baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
       return openAiCompatible({
         baseUrl: base,
         apiKey: dev.apiKey,
