@@ -280,7 +280,11 @@ export const Route = createFileRoute("/api/public/film/job")({
             // V57.1: sem IA fixa — os grátis mais fortes do catálogo de HOJE (modelo novo maior entra sozinho na frente)
             const { autoTargets } = await import("@/lib/nexus/build-quality");
             const auto = await autoTargets(r.db).catch(() => []);
-            targets = [...puter, ...(auto.length ? auto : STRONG_FALLBACK)];
+            // V64: criar/corrigir site e sistema é trabalho PESADO → só modelo forte. Nunca cai no fraco pra fazer
+            // o trabalho; se todos os fortes estiverem ocupados agora, o round falha e o runner repete (espera),
+            // em vez de entregar site escrito por modelo fraco (nano/mini/8b).
+            const strongAuto = auto.filter((t) => !isWeakModel(t.model_id));
+            targets = [...puter, ...(strongAuto.length ? strongAuto : STRONG_FALLBACK)];
           }
           // V57.1: o gateway tenta um modelo por provedor em cada chamada → rodadas, do mais forte para o mais fraco
           let res: any = null;

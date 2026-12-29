@@ -38,7 +38,10 @@ export async function bestGeminiTargets(db: any) {
 // V38: "\\." dentro da regex procurava uma barra invertida, então o Gemini 2.5 Flash era marcado como fraco por engano.
 // Claude/Codex/GPT-5 (Puter) também contam como fortes.
 const STRONG = /claude|codex|gpt-5|qwen.*coder|deepseek|qwen3|nemotron-3|gemini-2\.5-(flash|pro)|gemini-[34]|gemini-pro-latest|gpt-oss-120b|codestral/i;
-export function isWeakModel(model: string) { return !STRONG.test(model); }
+// V64: nome "forte" não basta — variantes pequenas (nano/mini/small/tiny/lite, 8b, até 15B) são FRACAS mesmo
+// que a família seja forte (ex.: nemotron-3-nano-30b passava como forte por conter "nemotron-3").
+const WEAK_HINT = /(^|[-_/ .])(nano|mini|small|tiny|lite)([-_/ .:]|$)|flash-8b|\b(?:[1-9]|1[0-5])b\b/i;
+export function isWeakModel(model: string) { return WEAK_HINT.test(model) || !STRONG.test(model); }
 
 // =====================================================================================================
 // V57.1 — nada de IA fixa: a Nexus escolhe sozinha, no catálogo de HOJE, os modelos grátis mais fortes.
