@@ -275,6 +275,21 @@ export function getProviderSecret(secret_name: string): string | undefined {
 }
 
 export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<AdapterResult> {
+  if (p.slug === "devai") {
+    try {
+      const { getDevAIConfig } = await import("./devai.server");
+      const dev = await getDevAIConfig();
+      const base = dev.baseUrl.replace(/\\/+$/, "").replace(/\\/v1$/, "");
+      return openAiCompatible({
+        baseUrl: base,
+        apiKey: dev.apiKey,
+        defaultModel: p.default_model || dev.model,
+        req: { ...req, model: req.model || p.default_model || dev.model },
+      });
+    } catch (e: any) {
+      return { ok: false, status: 0, errorCode: "auth", message: e?.message || "DEV.AI não autorizada" };
+    }
+  }
   p = resolveOmniRow(p); // OmniRoute: endereço e modelo vêm de NEXUS_AI_BASE_URL / NEXUS_AI_DEFAULT_MODEL
   if (p.slug === "omniroute" && !(req.model || p.default_model))
     return {
@@ -372,7 +387,7 @@ export async function pingProvider(p: ProviderRow): Promise<AdapterResult> {
 // Só para provedores com endpoint OpenAI-compatível (Gemini usa a superfície /openai).
 export function supportsNativeStream(p: ProviderRow, req: ChatRequest) {
   if (hasToolContext(req)) return false; // tool calling segue pelo caminho validado sem streaming
-  return p.slug !== "cloudflare" && p.slug !== "puter";
+  return p.slug !== "cloudflare" && p.slug !== "puter" && p.slug !== "devai";
 }
 
 export async function openProviderStream(
