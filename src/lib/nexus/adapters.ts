@@ -139,6 +139,101 @@ async function openAiCompatible(opts: {
   }
 }
 
+// ---- DEV.AI: Claude usa o protocolo Anthropic; os demais modelos usam OpenAI ----
+async function devAiAnthropic(
+  req: ChatRequest,
+  apiKey: string,
+  baseUrl: string,
+  defaultModel: string,
+): Promise<AdapterResult> {
+  const model = req.model || defaultModel;
+  const system = req.messages.filter((m) => m.role === "system").map((m) => m.content || "").join("\n");
+  const messages: any[] = [];
+  for (const message of req.messages) {
+    if (message.role === "system") continue;
+    if (message.role === "tool") {
+      messages.push({ role: "user", content: [{ type: "tool_result", tool_use_id: message.tool_call_id, content: message.content || "" }] });
+      continue;
+    }
+    const role = message.role === "assistant" ? "assistant" : "user";
+    const blocks: any[] = [];
+    const rawContent: any = message.content;
+    if (typeof rawContent === "string" && rawContent) blocks.push({ type: "text", text: rawContent });
+    else if (Array.isArray(rawContent)) {
+      for (const part of rawContent) {
+        if (part?.type === "text" && typeof part.text === "string") blocks.push({ type: "text", text: part.text });
+        else if (part?.type === "image_url") {
+          const url = part.image_url?.url || "";
+          const match = /^data:([^;]+);base64,(.+)$/.exec(url);
+          if (match) blocks.push({ type: "image", source: { type: "base64", media_type: match[1], data: match[2] } });
+        }
+      }
+    }
+    if (role === "assistant" && message.tool_calls?.length) {
+      for (const call of message.tool_calls) {
+        let input: any = {};
+        try { input = JSON.parse(call.function.arguments || "{}"); } catch { input = {}; }
+        blocks.push({ type: "tool_use", id: call.id, name: call.function.name, input });
+      }
+    }
+    if (blocks.length) messages.push({ role, content: blocks });
+  }
+
+  const body: any = {
+    model,
+    max_tokens: req.max_tokens || 4096,
+    messages,
+    temperature: req.temperature,
+    ...(system ? { system } : {}),
+  };
+  if (req.tools?.length) body.tools = req.tools.map((tool) => ({
+    name: tool.function.name,
+    description: tool.function.description || "",
+    input_schema: tool.function.parameters || { type: "object", properties: {} },
+  }));
+  if (req.tool_choice === "auto" || req.tool_choice === "none") body.tool_choice = { type: "auto" };
+  else if (req.tool_choice === "required") body.tool_choice = { type: "any" };
+  else if (req.tool_choice && typeof req.tool_choice === "object") body.tool_choice = { type: "tool", name: req.tool_choice.function.name };
+
+  try {
+    const base = baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
+    const res = await withTimeout(fetch(`${base}/v1/messages`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify(body),
+    }));
+    const rawText = await res.text();
+    if (!res.ok) return classify(res.status, rawText);
+    const json = JSON.parse(rawText);
+    const text = (json.content || []).filter((block: any) => block.type === "text").map((block: any) => block.text || "").join("");
+    const toolCalls = (json.content || []).filter((block: any) => block.type === "tool_use").map((block: any) => ({
+      id: block.id,
+      type: "function",
+      function: { name: block.name, arguments: JSON.stringify(block.input || {}) },
+    }));
+    const normalized = normalizeCompletion({
+      choices: [{
+        message: { content: text, tool_calls: toolCalls },
+        finish_reason: json.stop_reason === "tool_use" ? "tool_calls" : json.stop_reason === "max_tokens" ? "length" : "stop",
+      }],
+      usage: {
+        prompt_tokens: json.usage?.input_tokens,
+        completion_tokens: json.usage?.output_tokens,
+        total_tokens: (json.usage?.input_tokens || 0) + (json.usage?.output_tokens || 0),
+      },
+    }, req);
+    return { ok: true, ...normalized, model, raw: json, estTokens: normalized.usage.total_tokens };
+  } catch (e: any) {
+    const msg = String(e?.message || e);
+    if (msg === "timeout") return { ok: false, status: 408, errorCode: "timeout", message: "Timeout" };
+    return { ok: false, status: 0, errorCode: "unavailable", message: msg };
+  }
+}
+
 // ---- GEMINI (Google AI Studio) ----
 // Aceita conteúdo multimodal no formato OpenAI (texto + image_url com data URL).
 function toGeminiParts(content: string | null | any[]): any[] {
@@ -279,12 +374,20 @@ export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<Ad
     try {
       const { getDevAIConfig } = await import("./devai.server");
       const dev = await getDevAIConfig();
-      const base = dev.baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
+      const model = req.model || p.default_model || dev.model;
+      const selected = dev.models.find((item) => item.id === model);
+      if (!selected) return { ok: false, status: 400, errorCode: "bad_request", message: `Modelo DEV.AI não encontrado: ${model}` };
+      const request = { ...req, model };
+      if (model.toLowerCase().startsWith("claude")) {
+        return devAiAnthropic(request, dev.apiKey, dev.baseUrl, model);
+      }
+      const base = dev.baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "") + "/v1";
       return openAiCompatible({
         baseUrl: base,
         apiKey: dev.apiKey,
-        defaultModel: p.default_model || dev.model,
-        req: { ...req, model: req.model || p.default_model || dev.model },
+        defaultModel: model,
+        req: request,
+        extraHeaders: { "x-api-key": dev.apiKey },
       });
     } catch (e: any) {
       return { ok: false, status: 0, errorCode: "auth", message: e?.message || "DEV.AI não autorizada" };
