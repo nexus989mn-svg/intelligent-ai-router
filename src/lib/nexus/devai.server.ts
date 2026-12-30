@@ -4,35 +4,50 @@ export type DevAIConfig = {
   apiKey: string;
   baseUrl: string;
   model: string;
-  models: Array<{ id: string; name?: string }>;
+  models: Array<{ id: string; name?: string; context?: number; output?: number }>;
 };
 
 async function getPublicIps(): Promise<string[]> {
   const values = await Promise.all([
-    fetch("https://api.ipify.org", { signal: AbortSignal.timeout(6000) })
-      .then((r) => (r.ok ? r.text() : ""))
-      .catch(() => ""),
-    fetch("https://api6.ipify.org", { signal: AbortSignal.timeout(6000) })
-      .then((r) => (r.ok ? r.text() : ""))
-      .catch(() => ""),
+    fetch("https://api.ipify.org", { signal: AbortSignal.timeout(6000) }).then((r) => (r.ok ? r.text() : "")).catch(() => ""),
+    fetch("https://api6.ipify.org", { signal: AbortSignal.timeout(6000) }).then((r) => (r.ok ? r.text() : "")).catch(() => ""),
   ]);
   return [...new Set(values.map((ip) => ip.trim()).filter(Boolean))];
 }
 
+function parseModels(value: unknown): DevAIConfig["models"] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item: any) => {
+    const id = typeof item === "string" ? item : item?.id ?? item?.model;
+    if (typeof id !== "string" || !id.trim()) return null;
+    return {
+      id: id.trim(),
+      name: typeof item?.name === "string" ? item.name : id.trim(),
+      ...(Number.isFinite(Number(item?.context)) && Number(item.context) > 0 ? { context: Number(item.context) } : {}),
+      ...(Number.isFinite(Number(item?.output)) && Number(item.output) > 0 ? { output: Number(item.output) } : {}),
+    };
+  }).filter(Boolean) as DevAIConfig["models"];
+}
+
 /**
- * DEV.AI provisions credentials through its device/IP authorization flow.
- * There is no user-copyable device token in the portal. The IP that matters
- * here is the egress IP of the host running NEXUS (Render), not the browser IP.
+ * The official Linux/macOS installer enrolls a device once and stores DEVICE_TOKEN.
+ * NEXUS uses its own server-side device token; it never uses a browser IP or a
+ * guessed API key. Set DEVAI_DEVICE_TOKEN in the NEXUS host environment.
  */
 export async function getDevAIConfig(): Promise<DevAIConfig> {
+  const deviceToken = process.env.DEVAI_DEVICE_TOKEN?.trim();
+  if (!deviceToken) throw new Error("DEV.AI: falta cadastrar o token de dispositivo DEVAI_DEVICE_TOKEN no servidor da NEXUS.");
+
   const ips = await getPublicIps();
-  if (!ips.length) {
-    throw new Error("Não foi possível identificar o IP público de saída da NEXUS.");
-  }
+  if (!ips.length) throw new Error("DEV.AI: não foi possível identificar o IP público de saída da NEXUS.");
 
   const response = await fetch(`${DEVAI_CONTROL_URL}/api/ghost/chave`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    headers: {
+      Authorization: `Bearer ${deviceToken}`,
+      "Content-Type": "application/json",
+      Accept: "application/json",
+    },
     body: JSON.stringify({ ips }),
     signal: AbortSignal.timeout(20000),
     cache: "no-store",
@@ -40,57 +55,27 @@ export async function getDevAIConfig(): Promise<DevAIConfig> {
 
   const raw = await response.text();
   let body: any;
-  try {
-    body = JSON.parse(raw);
-  } catch {
-    throw new Error(`Resposta inválida da DEV.AI (HTTP ${response.status}).`);
-  }
+  try { body = JSON.parse(raw); }
+  catch { throw new Error(`DEV.AI: resposta inválida do servidor (HTTP ${response.status}).`); }
 
   if (!response.ok) {
-    const message = body?.message || body?.error;
     if (response.status === 401 || response.status === 403) {
-      throw new Error("IP do servidor NEXUS não autorizado na DEV.AI. Autorize o IP de saída do Render no portal DEV.AI.");
+      throw new Error("DEV.AI recusou o dispositivo/IP do servidor NEXUS. O Render precisa estar autorizado no acesso DEV.AI.");
     }
-    throw new Error(message || `DEV.AI HTTP ${response.status}`);
+    throw new Error(body?.message || body?.error || `DEV.AI HTTP ${response.status}`);
   }
 
-  const apiKey = [body?.key, body?.api_key, body?.apiKey, body?.chave]
-    .find((value) => typeof value === "string" && value.trim())?.trim() ?? "";
-  const baseUrl = [body?.base_url, body?.baseUrl, body?.url]
-    .find((value) => typeof value === "string" && value.trim())?.trim().replace(/\/+$/, "") ?? "";
-  const rawModels = body?.models ?? body?.modelos ?? body?.data;
-  const models = Array.isArray(rawModels)
-    ? rawModels
-        .map((model: any) => {
-          const id = typeof model === "string" ? model : model?.id ?? model?.model;
-          return typeof id === "string" && id.trim()
-            ? { id: id.trim(), name: typeof model?.name === "string" ? model.name : id.trim() }
-            : null;
-        })
-        .filter(Boolean) as Array<{ id: string; name?: string }>
-    : [];
-
-  if (!apiKey || !/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[^\s]*)?$/i.test(baseUrl) || !models.length) {
-    throw new Error("A DEV.AI não devolveu credenciais e modelos no formato esperado. Verifique o contrato do portal.");
+  // Contrato JSON real usado por devia-atualizar.sh + devia-config.js no instalador.
+  const apiKey = typeof body?.key === "string" ? body.key.trim() : "";
+  const baseUrl = typeof body?.base_url === "string" ? body.base_url.trim().replace(/\/+$/, "") : "";
+  const models = parseModels(body?.models);
+  if (!apiKey || !/^https?:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[^\s]*)?$/i.test(baseUrl) || !models.length) {
+    throw new Error("DEV.AI: o servidor não retornou key, base_url e models no formato oficial.");
   }
-
   return { apiKey, baseUrl, model: models[0].id, models };
 }
 
-export async function testDevAI(): Promise<{ ok: true; models: Array<{ id: string; name?: string }> }> {
+export async function testDevAI(): Promise<{ ok: true; models: DevAIConfig["models"] }> {
   const config = await getDevAIConfig();
-  const base = config.baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
-  const response = await fetch(`${base}/v1/models`, {
-    headers: { Authorization: `Bearer ${config.apiKey}`, Accept: "application/json" },
-    signal: AbortSignal.timeout(15000),
-    cache: "no-store",
-  });
-  const raw = await response.text();
-  if (!response.ok) throw new Error(`DEV.AI modelos HTTP ${response.status}: ${raw.slice(0, 200)}`);
-  let body: any;
-  try { body = JSON.parse(raw); } catch { throw new Error("Catálogo DEV.AI retornou JSON inválido."); }
-  const models = Array.isArray(body?.data)
-    ? body.data.filter((m: any) => typeof m?.id === "string").map((m: any) => ({ id: m.id, name: m.name || m.id }))
-    : config.models;
-  return { ok: true, models };
+  return { ok: true, models: config.models };
 }
