@@ -1,15 +1,23 @@
--- DEV.AI: provider nativo da NEXUS. A autenticação é resolvida no servidor
--- pelo fluxo automático de autorização por IP; nenhuma chave é gravada no banco.
+-- DEV.AI: único provedor pago compartilhado, servido pelo gateway da Oracle.
+-- A chave do gateway fica somente no ambiente do servidor (DEVAI_GATEWAY_API_KEY).
 INSERT INTO public.providers
   (slug, name, secret_name, base_url, default_model, enabled, status, queue_position, notes)
-SELECT
-  'devai',
-  'DEV.AI',
-  'KEYLESS',
-  'https://planoia.ticketconnect360.com',
-  NULL,
-  false,
-  'disabled',
-  COALESCE((SELECT MAX(queue_position) FROM public.providers), 0) + 1,
-  'Provisionamento automático por IP público de saída do host da NEXUS.'
-WHERE NOT EXISTS (SELECT 1 FROM public.providers WHERE slug = 'devai');
+VALUES
+  (
+    'devai',
+    'DEV.AI',
+    'KEYLESS',
+    'https://iadev.duckdns.org/v1',
+    NULL,
+    true,
+    'active',
+    COALESCE((SELECT MAX(queue_position) FROM public.providers), 0) + 1,
+    'Gateway compartilhado DEV.AI hospedado na Oracle; autenticação no servidor NEXUS.'
+  )
+ON CONFLICT (slug) DO UPDATE SET
+  name = EXCLUDED.name,
+  secret_name = 'KEYLESS',
+  base_url = EXCLUDED.base_url,
+  enabled = true,
+  status = 'active',
+  notes = EXCLUDED.notes;
