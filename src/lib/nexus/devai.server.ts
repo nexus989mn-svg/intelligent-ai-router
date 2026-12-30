@@ -14,9 +14,9 @@ function gatewayCredentials() {
   const apiKey = process.env.DEVAI_GATEWAY_API_KEY?.trim();
   const baseUrl = (process.env.DEVAI_GATEWAY_URL || "https://iadev.duckdns.org/v1")
     .trim()
-    .replace(/\\/+$/, "");
+    .replace(/\/+$/, "");
   if (!apiKey) throw new Error("DEVAI_GATEWAY_API_KEY não configurada no servidor NEXUS.");
-  if (!/^https:\\/\\//i.test(baseUrl)) {
+  if (!/^https:\/\//i.test(baseUrl)) {
     throw new Error("DEVAI_GATEWAY_URL precisa usar HTTPS.");
   }
   return { apiKey, baseUrl };
@@ -24,8 +24,8 @@ function gatewayCredentials() {
 
 export async function getDevAIConfig(): Promise<DevAIConfig> {
   const { apiKey, baseUrl } = gatewayCredentials();
-  const response = await fetch(`${baseUrl}/models`, {
-    headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
+  const response = await fetch(\`\${baseUrl}/models\`, {
+    headers: { Authorization: \`Bearer \${apiKey}\`, Accept: "application/json" },
     signal: AbortSignal.timeout(15000),
     cache: "no-store",
   });
@@ -34,10 +34,10 @@ export async function getDevAIConfig(): Promise<DevAIConfig> {
   try {
     body = JSON.parse(raw);
   } catch {
-    throw new Error(`Resposta inválida do DEV.AI Gateway (HTTP ${response.status}).`);
+    throw new Error(\`Resposta inválida do DEV.AI Gateway (HTTP \${response.status}).\`);
   }
   if (!response.ok) {
-    throw new Error(body?.error?.message || body?.message || `DEV.AI Gateway HTTP ${response.status}`);
+    throw new Error(body?.error?.message || body?.message || \`DEV.AI Gateway HTTP \${response.status}\`);
   }
   const models = Array.isArray(body?.data)
     ? body.data
