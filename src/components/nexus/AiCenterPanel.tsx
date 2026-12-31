@@ -333,7 +333,7 @@ function ModelsTab({ o }: { o: Overview }) {
   const rows = (catalog.data?.rows ?? []) as any[];
   const filtered = rows.filter((m) => {
     const free = isFreeModel(m.provider_slug, m.model_id, m.free);
-    if (!showPaid && !free) return false;
+    if (!showPaid && !free && m.provider_slug !== "devai") return false;
     if (prov && m.provider_slug !== prov) return false;
     if (cap && !m.caps?.[cap]) return false;
     if (q && !`${m.model_id} ${m.name}`.toLowerCase().includes(q.toLowerCase())) return false;
@@ -469,7 +469,7 @@ function ModelsTab({ o }: { o: Overview }) {
                   <span
                     className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${free ? "bg-[oklch(0.74_0.17_150/0.12)] text-[oklch(0.8_0.16_150)]" : "bg-destructive/10 text-destructive"}`}
                   >
-                    {free ? "liberado" : "bloqueado"}
+                    {m.provider_slug === "devai" ? "gateway próprio" : free ? "liberado" : "bloqueado"}
                   </span>
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1">
@@ -565,13 +565,15 @@ function ProvidersTab({ o }: { o: Overview }) {
               </dd>
               <dt className="text-muted-foreground">Plano</dt>
               <dd>
-                {p.slug === "openrouter"
-                  ? "só modelos :free"
-                  : p.slug === "omniroute"
-                    ? "só modelos free"
-                    : free
-                      ? "liberado"
-                      : "bloqueado"}
+                {p.slug === "devai"
+                  ? "gateway próprio"
+                  : p.slug === "openrouter"
+                    ? "só modelos :free"
+                    : p.slug === "omniroute"
+                      ? "só modelos free"
+                      : free
+                        ? "liberado"
+                        : "bloqueado"}
               </dd>
               <dt className="text-muted-foreground">Status</dt>
               <dd>{p.enabled ? p.status : "desligado"}</dd>
