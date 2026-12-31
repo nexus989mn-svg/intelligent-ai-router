@@ -467,7 +467,7 @@ function ModelsTab({ o }: { o: Overview }) {
                     </p>
                   </div>
                   <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${free ? "bg-[oklch(0.74_0.17_150/0.12)] text-[oklch(0.8_0.16_150)]" : "bg-destructive/10 text-destructive"}`}
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] ${m.provider_slug === "devai" ? "bg-white/10 text-muted-foreground" : free ? "bg-[oklch(0.74_0.17_150/0.12)] text-[oklch(0.8_0.16_150)]" : "bg-destructive/10 text-destructive"}`}
                   >
                     {m.provider_slug === "devai" ? "gateway próprio" : free ? "liberado" : "bloqueado"}
                   </span>
