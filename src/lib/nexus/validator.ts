@@ -220,12 +220,9 @@ async function fetchJson(
 async function discoverModels(
   p: ProviderRow,
 ): Promise<{ ok: boolean; status: number; models: DiscoveredModel[]; error?: string }> {
-  const key = getProviderSecret(p.secret_name);
-  if (key === undefined || (!key && p.secret_name !== "KEYLESS")) return { ok: false, status: 0, models: [], error: `Missing secret ${p.secret_name}` };
-
   try {
-    // DEV.AI autentica pelo segredo do gateway no ambiente do servidor,
-    // não pelo secret_name do registro (que pode ser KEYLESS).
+    // DEV.AI autentica exclusivamente pelas chaves do gateway no ambiente
+    // do servidor. Não deve depender do secret_name salvo no cadastro.
     if (p.slug === "devai") {
       const { getDevAIConfig } = await import("./devai.server");
       const config = await getDevAIConfig();
@@ -236,6 +233,11 @@ async function discoverModels(
           return { id: m.id, free: true, score: sc.score, reason: sc.reason };
         });
       return { ok: out.length > 0, status: 200, models: out, error: out.length ? undefined : "DEV.AI não retornou modelos de chat." };
+    }
+
+    const key = getProviderSecret(p.secret_name);
+    if (key === undefined || (!key && p.secret_name !== "KEYLESS")) {
+      return { ok: false, status: 0, models: [], error: `Missing secret ${p.secret_name}` };
     }
 
     if (p.slug === "gemini") {
