@@ -23,11 +23,25 @@ export function walk(dir, base = dir) {
 
 /** ZIP que vem com uma pasta por fora (site/…): sobe tudo um nível. Se tiver site/ e painel/, fica com o site. */
 export function flattenRoot(dir) {
-  for (let i = 0; i < 3; i++) {
+  const isDir = (n) => { try { return fs.statSync(path.join(dir, n)).isDirectory(); } catch { return false; } };
+  // V68: repo fullstack (ex.: lava-jato-frontend + lava-jato-backend) → acha a pasta que TEM a entrada do site
+  const hasEntry = (n) => { try { return fs.readdirSync(path.join(dir, n)).some((x) => /^(index\.html|package\.json)$/i.test(x)); } catch { return false; } };
+  const isBack = (n) => /(^|[-_])(back(end)?|server|api|infra|deploy|docs?|tests?|functions|supabase)([-_]|$)/i.test(n);
+  const isFront = (n) => /(^|[-_])(front(end)?|web|client|site|app|landing|www|public_html|ui)([-_]|$)/i.test(n);
+  for (let i = 0; i < 4; i++) {
     const items = fs.readdirSync(dir).filter((n) => !n.startsWith(".") && n !== "__MACOSX");
     if (items.some((n) => /^(index\.html|package\.json)$/i.test(n))) return;
-    const pick = items.length === 1 ? items[0] : items.find((n) => /^(site|web|landing|www|public_html|frontend)$/i.test(n));
-    if (!pick || !fs.statSync(path.join(dir, pick)).isDirectory()) return;
+    const dirs = items.filter(isDir);
+    if (!dirs.length) return;
+    // V68: antes só subia pasta única ou nome EXATO "frontend/site/web". Agora, com várias pastas,
+    // escolhe a que contém index.html/package.json, preferindo o front e descartando o backend.
+    let pick;
+    if (dirs.length === 1) pick = dirs[0];
+    else {
+      const withEntry = dirs.filter(hasEntry);
+      pick = withEntry.find(isFront) || withEntry.find((n) => !isBack(n)) || withEntry[0] || dirs.find(isFront) || dirs.find((n) => /^(site|web|landing|www|public_html|frontend)$/i.test(n));
+    }
+    if (!pick || !isDir(pick)) return;
     const inner = path.join(dir, pick);
     const tmp = `${dir}__tmp`;
     fs.renameSync(inner, tmp);
