@@ -15,7 +15,6 @@ const TYPES: Record<string, string> = {
   ico: "image/x-icon",
   woff: "font/woff",
   woff2: "font/woff2",
-  woff: "font/woff",
   ttf: "font/ttf",
   otf: "font/otf",
   eot: "application/vnd.ms-fontobject",

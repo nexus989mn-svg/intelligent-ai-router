@@ -277,14 +277,22 @@ export function getProviderSecret(secret_name: string): string | undefined {
 export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<AdapterResult> {
   if (p.slug === "devai") {
     try {
-      const { getDevAIConfig } = await import("./devai.server");
-      const dev = await getDevAIConfig();
-      const base = dev.baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
+      const { getDevAISettings } = await import("./devai.server");
+      const dev = getDevAISettings();
+      const model = req.model || p.default_model || "";
+      if (!model) {
+        return {
+          ok: false,
+          status: 400,
+          errorCode: "bad_request",
+          message: "Selecione um modelo disponível do DEV IA MEGATRON.",
+        };
+      }
       return openAiCompatible({
-        baseUrl: base,
+        baseUrl: `${dev.baseUrl}/v1`,
         apiKey: dev.apiKey,
-        defaultModel: p.default_model || dev.model,
-        req: { ...req, model: req.model || p.default_model || dev.model },
+        defaultModel: "",
+        req: { ...req, model },
       });
     } catch (e: any) {
       return { ok: false, status: 0, errorCode: "auth", message: e?.message || "DEV.AI não autorizada" };

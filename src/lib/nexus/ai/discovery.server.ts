@@ -57,6 +57,44 @@ export async function discoverModels(p0: ProviderRow): Promise<DiscoverResult> {
         error: `Falta configurar: ${cfg.missing.join(", ")}`,
       };
   }
+  if (p0.slug === "devai") {
+    try {
+      const { getDevAIConfig } = await import("../devai.server");
+      const config = await getDevAIConfig();
+      const models = parseModelList("devai", {
+        data: config.models.map((m) => ({
+          id: m.id,
+          name: m.name,
+        })),
+      });
+
+      if (!models.length) {
+        return {
+          ok: false,
+          reason: "erro",
+          error: "DEV.AI Gateway não retornou modelos válidos.",
+        };
+      }
+
+      return { ok: true, models };
+    } catch (e: any) {
+      const msg = String(e?.message ?? e);
+      const reason = /configure DEVAI_GATEWAY/i.test(msg)
+        ? "pendente"
+        : /HTTP (401|403)/i.test(msg)
+          ? "auth"
+          : /HTTP 402/i.test(msg)
+            ? "sem_credito"
+            : "erro";
+
+      return {
+        ok: false,
+        reason,
+        error: msg.slice(0, 200),
+      };
+    }
+  }
+
   const p = resolveOmniRow(p0);
   const key = getProviderSecret(p.secret_name);
   if (key === undefined || (!key && p.secret_name !== "KEYLESS"))

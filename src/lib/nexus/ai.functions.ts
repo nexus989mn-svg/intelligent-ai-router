@@ -35,15 +35,21 @@ export const aiOverview = createServerFn({ method: "GET" })
     const providers = (provs ?? []).map((p: any) => ({
       ...p,
       hasKey:
-        p.secret_name === "KEYLESS" ||
-        Boolean(process.env[p.secret_name]) ||
-        Boolean(KEYLESS_PROVIDERS[p.slug]),
-      auth: KEYLESS_PROVIDERS[p.slug] || p.secret_name === "KEYLESS"
-        ? "sem chave"
-        : p.slug === "omniroute"
+        p.slug === "devai"
+          ? Boolean(process.env.DEVAI_GATEWAY_URL && process.env.DEVAI_GATEWAY_API_KEY)
+          : p.secret_name === "KEYLESS" ||
+            Boolean(process.env[p.secret_name]) ||
+            Boolean(KEYLESS_PROVIDERS[p.slug]),
+      auth: p.slug === "devai" || p.slug === "omniroute"
           ? "chave do gateway"
-          : "chave de API",
-      type: p.slug === "omniroute" ? "gateway self-hosted" : "API direta",
+          : KEYLESS_PROVIDERS[p.slug] || p.secret_name === "KEYLESS"
+            ? "sem chave"
+            : "chave de API",
+        type: p.slug === "devai"
+          ? "gateway Oracle"
+          : p.slug === "omniroute"
+            ? "gateway self-hosted"
+            : "API direta",
     }));
     let tablesReady = true;
     const catalogCounts: Record<string, { total: number; tested: number }> = {};
@@ -119,6 +125,19 @@ export const aiDiscover = createServerFn({ method: "POST" })
       }
       try {
         const s = await saveDiscovery(admin, p.slug, r.models);
+        if (p.slug === "devai") {
+          const { error: activationError } = await admin
+            .from("providers")
+            .update({
+              enabled: true,
+              status: "active",
+              last_error: null,
+              last_error_at: null,
+            })
+            .eq("slug", "devai");
+
+          if (activationError) throw new Error(activationError.message);
+        }
         results.push({ slug: p.slug, ok: true, models: s.saved, gone: s.gone });
       } catch (e: any) {
         results.push({
