@@ -34,6 +34,7 @@ export const aiOverview = createServerFn({ method: "GET" })
       .order("queue_position", { ascending: true });
     const providers = (provs ?? []).map((p: any) => ({
       ...p,
+      name: p.slug === "devai" ? "Nexus X" : p.name,
       hasKey:
         p.slug === "devai"
           ? Boolean(process.env.DEVAI_GATEWAY_URL && (process.env.GATEWAY_API_KEY || process.env.DEVAI_GATEWAY_API_KEY))
