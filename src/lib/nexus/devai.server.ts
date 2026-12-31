@@ -26,7 +26,7 @@ function normalizeApiKey(value: string): string {
   return value.trim().replace(/^Bearer\\s+/i, "").replace(/^["']|["']$/g, "").trim();
 }
 
-function getDevAIKeys(): string[] {
+export function getDevAIKeys(): string[] {
   // Se as duas variáveis existirem, tenta ambas. Evita uma variável antiga
   // sombrear a chave correta por causa da ordem de precedência.
   return [...new Set([
