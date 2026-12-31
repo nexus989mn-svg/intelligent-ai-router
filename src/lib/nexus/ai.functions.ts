@@ -276,7 +276,9 @@ export const aiSaveRoute = createServerFn({ method: "POST" })
           .eq("provider_slug", t.provider_slug)
           .eq("model_id", t.model_id)
           .maybeSingle();
-        if (!isFreeModel(t.provider_slug, t.model_id, row?.free))
+        // Nexus X é um gateway próprio: pode usar os modelos autorizados pela conta,
+        // mesmo quando o endpoint não publica metadados de preço/free.
+        if (t.provider_slug !== "devai" && !isFreeModel(t.provider_slug, t.model_id, row?.free))
           throw new Error(`${t.model_id} não está liberado para a Nexus.`);
       }
     } else {
