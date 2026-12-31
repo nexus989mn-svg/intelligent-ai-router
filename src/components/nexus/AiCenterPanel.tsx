@@ -366,7 +366,7 @@ function ModelsTab({ o }: { o: Overview }) {
     }
   };
   const providersWithModels = [...new Set(rows.map((m) => m.provider_slug))];
-  const freeCount = rows.filter((m) => isFreeModel(m.provider_slug, m.model_id, m.free)).length;
+  const freeCount = rows.filter((m) => m.provider_slug === "devai" || isFreeModel(m.provider_slug, m.model_id, m.free)).length;
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
