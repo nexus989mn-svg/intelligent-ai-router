@@ -347,7 +347,7 @@ export const chatSend = createServerFn({ method: "POST" })
       let content = "";
       let meta: any;
       try {
-        const r = await projectChatTurn(db, { conversationId: conversationId!, message: data.message, attachments: data.attachments, userId: context.userId });
+        const r = await projectChatTurn(db, { conversationId: conversationId!, message: data.message, attachments: data.attachments, userId: context.userId, nexusX: data.nexusX });
         content = r.content;
         meta = { ...r.meta, latencyMs: Date.now() - started };
         projectPassthrough = Boolean(r.passthrough); // V35: pergunta durante a construção → resposta normal
