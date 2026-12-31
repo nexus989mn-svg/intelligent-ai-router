@@ -23,11 +23,11 @@ function normalizeBaseUrl(value: string): string {
 
 export function getDevAISettings(): DevAISettings {
   const configuredUrl = process.env.DEVAI_GATEWAY_URL?.trim();
-  const apiKey = process.env.DEVAI_GATEWAY_API_KEY?.trim();
+  const apiKey = (process.env.GATEWAY_API_KEY || process.env.DEVAI_GATEWAY_API_KEY)?.trim();
 
   if (!configuredUrl || !apiKey) {
     throw new Error(
-      "Configure DEVAI_GATEWAY_URL e DEVAI_GATEWAY_API_KEY nos segredos do servidor."
+      "Configure GATEWAY_API_KEY (ou DEVAI_GATEWAY_API_KEY) e DEVAI_GATEWAY_URL nos segredos do servidor."
     );
   }
 
