@@ -344,7 +344,8 @@ export const aiUsage = createServerFn({ method: "GET" })
       .limit(10000);
     const { data: provs } = await admin.from("providers").select("slug, name, status, last_error");
     const { summarizeUsage } = await import("./ai/usage");
-    return { days: data.days, ...summarizeUsage(logs ?? [], provs ?? []) };
+    const displayProviders = (provs ?? []).map((p: any) => p.slug === "devai" ? { ...p, name: "Nexus X" } : p);
+    return { days: data.days, ...summarizeUsage(logs ?? [], displayProviders) };
   });
 
 export const aiWakeOmniRoute = createServerFn({ method: "POST" })
