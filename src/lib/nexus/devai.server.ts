@@ -32,6 +32,15 @@ function normalizeBaseUrl(value: string): string {
     throw new Error("DEV.AI Gateway precisa utilizar um endereço HTTPS válido.");
   }
 
+  // Cloudflare 1003 indica acesso direto por IP. Use o hostname público do gateway.
+  const isIpAddress =
+    /^\d{1,3}(?:\.\d{1,3}){3}$/.test(parsed.hostname) ||
+    parsed.hostname.includes(":");
+  if (isIpAddress) {
+    parsed.hostname = "iadev.duckdns.org";
+    parsed.port = "";
+  }
+
   let path = parsed.pathname.replace(/\/+$/, "");
   if (path.toLowerCase().endsWith("/v1")) path = path.slice(0, -3);
   return `${parsed.origin}${path}`;
