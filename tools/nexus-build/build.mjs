@@ -331,12 +331,22 @@ async function unzipTo(bytes, dir) {
   fs.rmSync(path.join(dir, "shots"), { recursive: true, force: true });
 }
 
+// V70: a saída do vite/rolldown termina com a PILHA (node_modules), que não ajuda a consertar.
+// Este filtro tira a pilha e mantém as MENSAGENS de erro reais (arquivo + "Could not resolve ..."),
+// pra o auto-conserto ter o que corrigir e pra aparecer no log o erro de verdade.
+export function buildErr(out) {
+  const kept = String(out || "")
+    .split("\n")
+    .filter((l) => !/^\s*at\s|node_modules[\\/]|aggregateBindingErrorsIntoJsError|unwrapBindingResult|errors:\s*\[Getter/.test(l));
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(-4500);
+}
+
 async function check() {
   const pkg = JSON.parse(fs.readFileSync(path.join(WORK, "package.json"), "utf8"));
   const inst = await sh("npm", ["install", "--no-audit", "--no-fund"], { timeout: 600_000 });
-  if (!inst.ok) return { ok: false, log: `npm install falhou:\n${inst.out.slice(-4000)}` };
+  if (!inst.ok) return { ok: false, log: `npm install falhou:\n${buildErr(inst.out)}` };
   const b = await sh("npm", ["run", "build"]);
-  if (!b.ok) return { ok: false, log: `npm run build falhou:\n${b.out.slice(-6000)}` };
+  if (!b.ok) return { ok: false, log: `npm run build falhou:\n${buildErr(b.out)}` };
   // V62.8: o script "test" padrão do npm é um placeholder que SEMPRE falha (echo "no test specified" && exit 1).
   // Um site copiado/remixado vem com ele; rodar isso reprovava a cópia à toa. Só roda teste de verdade.
   const testScript = String(pkg.scripts?.test ?? "");
@@ -519,13 +529,13 @@ async function publishPreview(job, label) {
       const inst = await sh("npm", ["install", "--no-audit", "--no-fund"], { timeout: 600_000 });
       installed = inst.ok;
       // V67: devolve o ERRO real (antes era só `false` → virava "Falha sem detalhe" e o auto-conserto não tinha o que corrigir)
-      if (!inst.ok) return { ok: false, error: `npm install falhou:\n${String(inst.out || "").slice(-900)}` };
+      if (!inst.ok) return { ok: false, error: `npm install falhou:\n${buildErr(inst.out)}` };
     }
     const b = fs.existsSync(path.join(WORK, "static-build.mjs"))
       ? await sh("node", ["static-build.mjs", "--base", job.preview_base, "--outDir", "dist-preview"])
       : await sh("npx", ["vite", "build", "--base", job.preview_base, "--outDir", "dist-preview", "--emptyOutDir"]);
-    // V67: devolve o erro de build de verdade (stdout+stderr) em vez de só `false`
-    if (!b.ok) return { ok: false, error: `build falhou:\n${String(b.out || "").slice(-1500)}` };
+    // V67/V70: devolve o erro de build de verdade (sem a pilha do node_modules) em vez de só `false`
+    if (!b.ok) return { ok: false, error: `build falhou:\n${buildErr(b.out)}` };
     const dir = path.join(WORK, "dist-preview");
     previewHtml(dir);
     // V35: arquivo oculto vazio (.gitkeep) não vai para a prévia (a conferência recusava "arquivo vazio" e a prévia não subia)
