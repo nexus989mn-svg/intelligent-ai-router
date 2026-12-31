@@ -60,6 +60,7 @@ export const buildPlanInput = z
         brief: z.string().min(10).max(6000),
         feedback: z.string().max(3000).default(""),
         previous: Plan.nullable().default(null),
+        nexusX: z.boolean().default(false),
       });
 
 export async function buildPlanCore(data: z.infer<typeof buildPlanInput>, userId: string | null = null) {
@@ -78,7 +79,9 @@ export async function buildPlanCore(data: z.infer<typeof buildPlanInput>, userId
   const { runGateway } = await import("./gateway");
   const { puterTargets } = await import("./puter-team.server");
   // V36: o plano sempre com o Claude do Puter (antes, com estudo salvo, ia para a fila comum)
-  const targets = await puterTargets(admin, "design");
+  const targets = data.nexusX
+    ? [{ provider_slug: "devai", model_id: "claude-opus-5-6" }]
+    : await puterTargets(admin, "design");
   let plan = null;
   let used = "";
   for (let i = 0; i < 2 && !plan; i++) {
