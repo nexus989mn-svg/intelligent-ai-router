@@ -50,11 +50,9 @@ import {
   chatGetConversation,
   chatListConversations,
   chatRenameConversation,
-  chatSavePuter,
   chatSend,
   skillsList,
 } from "@/lib/nexus/chat.functions";
-import { askClaudeOnPuter, connectPuter, disconnectPuter, puterOn } from "@/lib/nexus/puter-client";
 import { chatFeedback } from "@/lib/nexus/knowledge.functions";
 import { agentsList } from "@/lib/nexus/agents.functions";
 import { publicGetStatus } from "@/lib/nexus/public.functions";
@@ -137,7 +135,6 @@ export function NexusChatPanel() {
   const listConvs = useServerFn(chatListConversations);
   const getConv = useServerFn(chatGetConversation);
   const send = useServerFn(chatSend);
-  const savePuter = useServerFn(chatSavePuter);
   const del = useServerFn(chatDeleteConversation);
   const rename = useServerFn(chatRenameConversation);
   const listSkills = useServerFn(skillsList);
@@ -152,9 +149,11 @@ export function NexusChatPanel() {
   const [forcedSkills, setForcedSkills] = useState<string[]>([]);
   const [plusOpen, setPlusOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
-  // Claude no Puter: usado primeiro quando o pedido ativa uma skill
-  const [puter, setPuter] = useState(false);
-  useEffect(() => setPuter(puterOn()), []);
+  // Nexus X: prioriza Claude do gateway próprio nos pedidos com skills.
+  const [nexusX, setNexusX] = useState(false);
+  useEffect(() => {
+    try { setNexusX(localStorage.getItem("nexus-x-first") === "1"); } catch {}
+  }, []);
   // Modo Turbo: lembra a escolha neste aparelho
   const [turbo, setTurbo] = useState(false);
   useEffect(() => {
@@ -271,41 +270,12 @@ export function NexusChatPanel() {
           autoSkills: true,
           agentSlug: activeId ? undefined : agentSlug,
           regenerate: p.regenerate ?? false,
-          puter,
+          puter: false,
+          nexusX,
           turbo,
         },
       });
-      if (!res?.puter) return res;
-      // pedido com skill: Claude no Puter primeiro; se falhar, a Nexus responde pelos provedores dela
-      try {
-        const r = await askClaudeOnPuter(res.puter.messages);
-        return await savePuter({
-          data: {
-            conversationId: res.conversationId,
-            content: r.text,
-            model: r.model,
-            latencyMs: r.latencyMs,
-            skills: res.puter.skills,
-            sources: res.puter.sources,
-            agent: res.puter.agent,
-          },
-        });
-      } catch (e: any) {
-        toast.message(`Claude no Puter indisponível (${String(e?.message ?? e).slice(0, 80)}). Respondendo pela Nexus.`);
-        return await send({
-          data: {
-            conversationId: res.conversationId,
-            message: "",
-            tool: p.tool,
-            attachments: [],
-            skills: forcedSkills,
-            autoSkills: true,
-            regenerate: true,
-            puter: false,
-            turbo,
-          },
-        });
-      }
+      return res;
     },
     onMutate: (p) => {
       setMessages((m) => {
@@ -725,28 +695,21 @@ export function NexusChatPanel() {
                 </button>
                 <button
                   role="menuitem"
-                  title="Quando um pedido usa skill, a Nexus chama o Claude no Puter primeiro"
-                  onClick={async () => {
+                  title="Quando ligado, pedidos com skills usam primeiro Claude no Nexus X; se falhar, tentam os outros modelos Nexus X e depois a fila normal."
+                  onClick={() => {
                     setPlusOpen(false);
-                    if (puter) {
-                      await disconnectPuter();
-                      setPuter(false);
-                      toast.success("Claude no Puter desligado");
-                      return;
-                    }
-                    try {
-                      await connectPuter();
-                      setPuter(true);
-                      toast.success("Claude no Puter ligado: pedidos com skill vão primeiro para ele");
-                    } catch (e: any) {
-                      toast.error(String(e?.message ?? "Não deu para conectar ao Puter"));
-                    }
+                    setNexusX((v) => {
+                      const next = !v;
+                      try { localStorage.setItem("nexus-x-first", next ? "1" : "0"); } catch {}
+                      toast.success(next ? "Nexus X ligado: Claude primeiro, depois Astra/Kimi e a fila normal" : "Nexus X prioritário desligado");
+                      return next;
+                    });
                   }}
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm hover:bg-white/[0.07]"
                 >
-                  <Sparkles className="size-4 text-primary" /> Claude no Puter{" "}
-                  <span className={puter ? "text-[var(--color-cyan)]" : "text-muted-foreground"}>
-                    {puter ? "(ligado)" : "(conectar)"}
+                  <Sparkles className="size-4 text-primary" /> Nexus X{" "}
+                  <span className={nexusX ? "text-[var(--color-cyan)]" : "text-muted-foreground"}>
+                    {nexusX ? "(ligado)" : "(desligado)"}
                   </span>
                 </button>
                 <button
