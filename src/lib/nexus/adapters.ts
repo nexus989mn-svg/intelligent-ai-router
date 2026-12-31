@@ -288,15 +288,36 @@ export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<Ad
           message: "Selecione um modelo disponível do DEV IA MEGATRON.",
         };
       }
+      // Nexus X: quando o toggle de prioridade inicia pelo Opus, tenta os Claude
+      // disponíveis e depois os modelos fortes do mesmo gateway antes de voltar à fila.
+      const modelOrder = model === "claude-opus-5-6"
+        ? [
+            "claude-opus-5-6",
+            "claude-sonnet-5-5",
+            "claude-fable-5.2",
+            "gpt-6.3-astra",
+            "kimi-k3.1-pro",
+          ]
+        : [model];
       let result: AdapterResult | undefined;
-      for (const apiKey of getDevAIKeys()) {
-        result = await openAiCompatible({
-          baseUrl: `${dev.baseUrl}/v1`,
-          apiKey,
-          defaultModel: "",
-          req: { ...req, model },
-        });
-        if (result.ok || (result.status !== 401 && result.status !== 403)) break;
+      const keys = getDevAIKeys();
+      for (const candidate of modelOrder) {
+        let authFailed = true;
+        for (const apiKey of keys) {
+          result = await openAiCompatible({
+            baseUrl: `${dev.baseUrl}/v1`,
+            apiKey,
+            defaultModel: "",
+            req: { ...req, model: candidate },
+          });
+          if (result.ok) return result;
+          if (result.status !== 401 && result.status !== 403) {
+            authFailed = false;
+            break;
+          }
+        }
+        // Uma chave rejeitada não deve ser confundida com modelo indisponível.
+        if (authFailed && result) return result;
       }
       return result ?? { ok: false, status: 0, errorCode: "auth", message: "DEV.AI sem chave configurada." };
     } catch (e: any) {
