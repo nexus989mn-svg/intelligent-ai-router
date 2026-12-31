@@ -351,7 +351,11 @@ export async function interviewRound(db: any, type: BuildType, brief: string, tr
   const { runGateway } = await import("./gateway");
   const { puterTargets } = await import("./puter-team.server");
   const { STRONG_FALLBACK } = await import("./build-quality");
-  const puter = nexusX ? [{ provider_slug: "devai", model_id: "claude-opus-5-6" }] : await puterTargets(db, "design");
+  // Nexus X entra primeiro, mas preserva integralmente o time Puter e os fallbacks fortes.
+  const puter = [
+    ...(nexusX ? [{ provider_slug: "devai", model_id: "claude-opus-5-6" }] : []),
+    ...(await puterTargets(db, "design")),
+  ];
   const r = await runGateway(
     db,
     {
