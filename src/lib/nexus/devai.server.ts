@@ -14,16 +14,22 @@ export type DevAIConfig = DevAISettings & {
 };
 
 function normalizeBaseUrl(value: string): string {
-  const url = value.trim().replace(/\/+$/, "");
-  if (!/^https:\/\//i.test(url)) {
+  const url = value.trim().replace(/\\/+$/, "");
+  if (!/^https:\\/\\//i.test(url)) {
     throw new Error("DEV.AI Gateway precisa utilizar HTTPS.");
   }
-  return url.replace(/\/v1$/i, "");
+  return url.replace(/\\/v1$/i, "");
+}
+
+function normalizeApiKey(value: string): string {
+  // Aceita chave pura ou valor colado como "Bearer xxx", sem duplicar o header.
+  return value.trim().replace(/^Bearer\\s+/i, "").replace(/^["']|["']$/g, "").trim();
 }
 
 export function getDevAISettings(): DevAISettings {
   const configuredUrl = process.env.DEVAI_GATEWAY_URL?.trim();
-  const apiKey = (process.env.GATEWAY_API_KEY || process.env.DEVAI_GATEWAY_API_KEY)?.trim();
+  const rawApiKey = process.env.GATEWAY_API_KEY || process.env.DEVAI_GATEWAY_API_KEY || "";
+  const apiKey = normalizeApiKey(rawApiKey);
 
   if (!configuredUrl || !apiKey) {
     throw new Error(
