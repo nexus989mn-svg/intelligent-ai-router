@@ -518,12 +518,14 @@ async function publishPreview(job, label) {
     if (!installed) {
       const inst = await sh("npm", ["install", "--no-audit", "--no-fund"], { timeout: 600_000 });
       installed = inst.ok;
-      if (!inst.ok) return false;
+      // V67: devolve o ERRO real (antes era só `false` → virava "Falha sem detalhe" e o auto-conserto não tinha o que corrigir)
+      if (!inst.ok) return { ok: false, error: `npm install falhou:\n${String(inst.out || "").slice(-900)}` };
     }
     const b = fs.existsSync(path.join(WORK, "static-build.mjs"))
       ? await sh("node", ["static-build.mjs", "--base", job.preview_base, "--outDir", "dist-preview"])
       : await sh("npx", ["vite", "build", "--base", job.preview_base, "--outDir", "dist-preview", "--emptyOutDir"]);
-    if (!b.ok) return false;
+    // V67: devolve o erro de build de verdade (stdout+stderr) em vez de só `false`
+    if (!b.ok) return { ok: false, error: `build falhou:\n${String(b.out || "").slice(-1500)}` };
     const dir = path.join(WORK, "dist-preview");
     previewHtml(dir);
     // V35: arquivo oculto vazio (.gitkeep) não vai para a prévia (a conferência recusava "arquivo vazio" e a prévia não subia)
