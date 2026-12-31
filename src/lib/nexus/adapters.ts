@@ -404,7 +404,7 @@ export async function openProviderStream(
 ): Promise<{ ok: true; response: Response; model: string } | (AdapterResult & { ok: false })> {
   p = resolveOmniRow(p);
   if (p.slug === "devai") {
-    const baseUrl = (process.env.DEVAI_GATEWAY_URL || p.base_url).replace(/\\/+$/, "");
+    const baseUrl = (process.env.DEVAI_GATEWAY_URL || p.base_url).replace(/\/+$/, "");
     const apiKey = process.env.DEVAI_GATEWAY_API_KEY;
     const model = req.model || p.default_model || process.env.DEVAI_DEFAULT_MODEL || "";
     if (!apiKey) return { ok: false, status: 0, errorCode: "auth", message: "DEVAI_GATEWAY_API_KEY não configurada no servidor." };
