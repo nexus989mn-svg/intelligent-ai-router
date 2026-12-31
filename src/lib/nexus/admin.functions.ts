@@ -16,7 +16,7 @@ export const adminListProviders = createServerFn({ method: "GET" })
       .select("*")
       .order("queue_position", { ascending: true });
     if (error) throw new Error(error.message);
-    return data ?? [];
+    return (data ?? []).map((p: any) => p.slug === "devai" ? { ...p, name: "Nexus X" } : p);
   });
 
 export const adminTestAllProviders = createServerFn({ method: "POST" })
@@ -250,7 +250,7 @@ export const adminGetStats = createServerFn({ method: "GET" })
       .maybeSingle();
     const active = (providers ?? []).filter((p: any) => p.enabled && p.status === "active");
     return {
-      providers: providers ?? [],
+      providers: (providers ?? []).map((p: any) => p.slug === "devai" ? { ...p, name: "Nexus X" } : p),
       totalRequests: totalRequests ?? 0,
       activeCount: active.length,
       totalProviders: providers?.length ?? 0,
@@ -300,6 +300,7 @@ export const adminOverview = createServerFn({ method: "GET" })
           .maybeSingle(),
       ]);
     const { buildOverview } = await import("./overview");
-    const o = buildOverview((logs ?? []) as any, (providers ?? []) as any);
+    const displayProviders = (providers ?? []).map((p: any) => p.slug === "devai" ? { ...p, name: "Nexus X" } : p);
+    const o = buildOverview((logs ?? []) as any, displayProviders as any);
     return { ...o, totalRequests: totalRequests ?? 0, lastActivity: lastOk?.ts ?? null };
   });
