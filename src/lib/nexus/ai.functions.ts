@@ -36,7 +36,7 @@ export const aiOverview = createServerFn({ method: "GET" })
       ...p,
       hasKey:
         p.slug === "devai"
-          ? Boolean(process.env.DEVAI_GATEWAY_URL && process.env.DEVAI_GATEWAY_API_KEY)
+          ? Boolean(process.env.DEVAI_GATEWAY_URL && (process.env.GATEWAY_API_KEY || process.env.DEVAI_GATEWAY_API_KEY))
           : p.secret_name === "KEYLESS" ||
             Boolean(process.env[p.secret_name]) ||
             Boolean(KEYLESS_PROVIDERS[p.slug]),
