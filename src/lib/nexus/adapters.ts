@@ -405,9 +405,9 @@ export async function openProviderStream(
   p = resolveOmniRow(p);
   if (p.slug === "devai") {
     const baseUrl = (process.env.DEVAI_GATEWAY_URL || p.base_url).replace(/\/+$/, "");
-    const apiKey = process.env.DEVAI_GATEWAY_API_KEY;
+    const apiKey = process.env.GATEWAY_API_KEY || process.env.DEVAI_GATEWAY_API_KEY;
     const model = req.model || p.default_model || process.env.DEVAI_DEFAULT_MODEL || "";
-    if (!apiKey) return { ok: false, status: 0, errorCode: "auth", message: "DEVAI_GATEWAY_API_KEY não configurada no servidor." };
+    if (!apiKey) return { ok: false, status: 0, errorCode: "auth", message: "GATEWAY_API_KEY não configurada no servidor." };
     if (!model) return { ok: false, status: 0, errorCode: "bad_request", message: "Nenhum modelo DEV.AI foi selecionado." };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort("timeout"), DEFAULT_TIMEOUT_MS);
