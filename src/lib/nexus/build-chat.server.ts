@@ -425,7 +425,10 @@ export async function projectChatTurn(
   const newAssets = markLogo(p.message, await saveChatImages(db, p.attachments));
   // V63.8: pedido de PROJETO NOVO ("faz um sistema de ponto", "quero um site de X") não é ajuste do projeto
   // anterior — nasce do zero. (Tweak usa artigo definido: "muda O site"; aqui exigimos "um/uma" = coisa nova.)
-  const startingNew = /\b(cria|crie|criar|monta|monte|montar|fa[çc]a|faz|fazer|desenvolv\w+|gera|gere|gerar|quero|preciso de|preciso)\s+(um|uma|outro|outra)\s+(site|landing|p[aá]gina|sistema|painel|dashboard|app|aplicativo|loja|portal|jogo|ferramenta|calculadora|plataforma)\b/i.test(p.message);
+  const startingNew = /\b(cria|crie|criar|monta|monte|montar|fa[çc]a|faz|fazer|desenvolv\w+|gera|gere|gerar|quero|preciso de|preciso)\s+(um|uma|outro|outra)\s+(site|landing|p[aá]gina|sistema|painel|dashboard|app|aplicativo|loja|portal|jogo|ferramenta|calculadora|plataforma)\b/i.test(p.message)
+    // V68: copiar/clonar/remixar uma referência NASCE DO ZERO (não é ajuste do anterior) — assim roda o remix
+    // limpo (acha o frontend, descarta o backend). Tweak depois usa "muda/troca/ajusta O site", não "copia".
+    || /(^|[\s"'“])(c[óo]pi[ae]|copi[ae]r|copie|clon[ae]|clon[ae]r|clone|remix\w*)\b/i.test(p.message);
 
   // V58.3: a atendente lê o que o dono quer. Pergunta ela RESPONDE (com o projeto em mente); comentário ela
   // pergunta se pode corrigir; só pedido (ou o "sim" depois da pergunta) vira correção, na hora.
