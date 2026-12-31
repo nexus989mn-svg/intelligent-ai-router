@@ -277,7 +277,7 @@ export function getProviderSecret(secret_name: string): string | undefined {
 export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<AdapterResult> {
   if (p.slug === "devai") {
     try {
-      const { getDevAISettings } = await import("./devai.server");
+      const { getDevAISettings, getDevAIKeys } = await import("./devai.server");
       const dev = getDevAISettings();
       const model = req.model || p.default_model || "";
       if (!model) {
@@ -288,12 +288,17 @@ export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<Ad
           message: "Selecione um modelo disponível do DEV IA MEGATRON.",
         };
       }
-      return openAiCompatible({
-        baseUrl: `${dev.baseUrl}/v1`,
-        apiKey: dev.apiKey,
-        defaultModel: "",
-        req: { ...req, model },
-      });
+      let result: AdapterResult | undefined;
+      for (const apiKey of getDevAIKeys()) {
+        result = await openAiCompatible({
+          baseUrl: `${dev.baseUrl}/v1`,
+          apiKey,
+          defaultModel: "",
+          req: { ...req, model },
+        });
+        if (result.ok || (result.status !== 401 && result.status !== 403)) break;
+      }
+      return result ?? { ok: false, status: 0, errorCode: "auth", message: "DEV.AI sem chave configurada." };
     } catch (e: any) {
       return { ok: false, status: 0, errorCode: "auth", message: e?.message || "DEV.AI não autorizada" };
     }
@@ -405,31 +410,39 @@ export async function openProviderStream(
   p = resolveOmniRow(p);
   if (p.slug === "devai") {
     try {
-      const { getDevAISettings } = await import("./devai.server");
+      const { getDevAISettings, getDevAIKeys } = await import("./devai.server");
       const dev = getDevAISettings();
       const model = req.model || p.default_model || process.env.DEVAI_DEFAULT_MODEL || "";
       if (!model)
         return { ok: false, status: 0, errorCode: "bad_request", message: "Nenhum modelo DEV.AI foi selecionado." };
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort("timeout"), DEFAULT_TIMEOUT_MS);
-      try {
-        const res = await fetch(`${dev.baseUrl}/v1/chat/completions`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${dev.apiKey}` },
-          signal: controller.signal,
-          body: JSON.stringify({ model, messages: req.messages, temperature: req.temperature, max_tokens: req.max_tokens, stream: true }),
-        });
-        clearTimeout(timer);
-        if (!res.ok || !res.body) return classify(res.status, await res.text().catch(() => ""));
-        if (!(res.headers.get("content-type") || "").includes("event-stream"))
-          return { ok: false, status: 415, errorCode: "unavailable", message: "DEV.AI Gateway não retornou stream." };
-        return { ok: true, response: res, model };
-      } catch (e: any) {
-        clearTimeout(timer);
-        const msg = String(e?.message || e);
-        if (msg.includes("timeout") || e?.name === "AbortError") return { ok: false, status: 408, errorCode: "timeout", message: "Timeout" };
-        return { ok: false, status: 0, errorCode: "unavailable", message: msg };
+      let lastAuth: AdapterResult | undefined;
+      for (const apiKey of getDevAIKeys()) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort("timeout"), DEFAULT_TIMEOUT_MS);
+        try {
+          const res = await fetch(`${dev.baseUrl}/v1/chat/completions`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+            signal: controller.signal,
+            body: JSON.stringify({ model, messages: req.messages, temperature: req.temperature, max_tokens: req.max_tokens, stream: true }),
+          });
+          clearTimeout(timer);
+          if (res.status === 401 || res.status === 403) {
+            lastAuth = classify(res.status, await res.text().catch(() => ""));
+            continue;
+          }
+          if (!res.ok || !res.body) return classify(res.status, await res.text().catch(() => ""));
+          if (!(res.headers.get("content-type") || "").includes("event-stream"))
+            return { ok: false, status: 415, errorCode: "unavailable", message: "DEV.AI Gateway não retornou stream." };
+          return { ok: true, response: res, model };
+        } catch (e: any) {
+          clearTimeout(timer);
+          const msg = String(e?.message || e);
+          if (msg.includes("timeout") || e?.name === "AbortError") return { ok: false, status: 408, errorCode: "timeout", message: "Timeout" };
+          return { ok: false, status: 0, errorCode: "unavailable", message: msg };
+        }
       }
+      return lastAuth ?? { ok: false, status: 0, errorCode: "auth", message: "DEV.AI sem chave configurada." };
     } catch (e: any) {
       return { ok: false, status: 0, errorCode: "auth", message: e?.message || "DEV.AI não autorizada" };
     }
