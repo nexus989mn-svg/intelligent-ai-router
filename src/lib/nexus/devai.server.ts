@@ -14,18 +14,17 @@ export type DevAIConfig = DevAISettings & {
 };
 
 function normalizeBaseUrl(value: string): string {
-  let url = value.trim().replace(/\/+$/, "");
-  // O domínio público do Oracle Gateway é servido em HTTPS pelo Caddy.
-  // Corrige uma variável antiga salva como http:// para esse host específico.
-  if (/^http:\/\/iadev\.duckdns\.org(?=[:/]|$)/i.test(url)) {
-    url = url.replace(/^http:\/\//i, "https://");
+  let url = value.trim().replace(/\\/+$/, "");
+  // O Gateway é publicado atrás do Caddy com TLS. Corrige qualquer URL
+  // http configurada anteriormente antes de validar o protocolo.
+  if (/^http:\\/\\//i.test(url)) {
+    url = url.replace(/^http:\\/\\//i, "https://");
   }
-  if (!/^https:\/\//i.test(url)) {
+  if (!/^https:\\/\\//i.test(url)) {
     throw new Error("DEV.AI Gateway precisa utilizar HTTPS.");
   }
-  return url.replace(/\/v1$/i, "");
+  return url.replace(/\\/v1$/i, "");
 }
-
 function normalizeApiKey(value: string): string {
   // Aceita chave pura ou valor colado como "Bearer xxx", sem duplicar o header.
   return value.trim().replace(/^Bearer\s+/i, "").replace(/^["']|["']$/g, "").trim();
