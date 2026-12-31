@@ -26,19 +26,27 @@ function normalizeApiKey(value: string): string {
   return value.trim().replace(/^Bearer\\s+/i, "").replace(/^["']|["']$/g, "").trim();
 }
 
+function getDevAIKeys(): string[] {
+  // Se as duas variáveis existirem, tenta ambas. Evita uma variável antiga
+  // sombrear a chave correta por causa da ordem de precedência.
+  return [...new Set([
+    normalizeApiKey(process.env.GATEWAY_API_KEY || ""),
+    normalizeApiKey(process.env.DEVAI_GATEWAY_API_KEY || ""),
+  ].filter(Boolean))];
+}
+
 export function getDevAISettings(): DevAISettings {
   const configuredUrl = process.env.DEVAI_GATEWAY_URL?.trim();
-  const rawApiKey = process.env.GATEWAY_API_KEY || process.env.DEVAI_GATEWAY_API_KEY || "";
-  const apiKey = normalizeApiKey(rawApiKey);
+  const keys = getDevAIKeys();
 
-  if (!configuredUrl || !apiKey) {
+  if (!configuredUrl || !keys.length) {
     throw new Error(
       "Configure GATEWAY_API_KEY (ou DEVAI_GATEWAY_API_KEY) e DEVAI_GATEWAY_URL nos segredos do servidor."
     );
   }
 
   return {
-    apiKey,
+    apiKey: keys[0],
     baseUrl: normalizeBaseUrl(configuredUrl),
   };
 }
@@ -65,18 +73,23 @@ function parseModels(body: any): DevAIModel[] {
 export async function getDevAIConfig(): Promise<DevAIConfig> {
   const settings = getDevAISettings();
 
-  const response = await fetch(`${settings.baseUrl}/v1/models`, {
-    headers: {
-      Authorization: `Bearer ${settings.apiKey}`,
-      Accept: "application/json",
-    },
-    signal: AbortSignal.timeout(20000),
-    cache: "no-store",
-  });
+  let response: Response | undefined;
+  const keys = getDevAIKeys();
+  for (const key of keys) {
+    response = await fetch(`${settings.baseUrl}/v1/models`, {
+      headers: {
+        Authorization: `Bearer ${key}`,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(20000),
+      cache: "no-store",
+    });
+    if (response.status !== 401 && response.status !== 403) break;
+  }
 
+  if (!response) throw new Error("DEV.AI Gateway não respondeu.");
   if (!response.ok) {
-    // Inclui a resposta do gateway para diferenciar chave inválida, header ausente
-    // e bloqueio de proxy. Nunca registra nem devolve a chave enviada.
+    // Nunca registra nem devolve a chave enviada.
     const detail = (await response.text()).replace(/[\\r\\n\\t]+/g, " ").slice(0, 240);
     throw new Error(
       `DEV.AI Gateway modelos HTTP ${response.status}${detail ? `: ${detail}` : "."}`,
