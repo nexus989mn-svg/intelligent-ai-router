@@ -69,7 +69,12 @@ export async function getDevAIConfig(): Promise<DevAIConfig> {
   });
 
   if (!response.ok) {
-    throw new Error(`DEV.AI Gateway modelos HTTP ${response.status}.`);
+    // Inclui a resposta do gateway para diferenciar chave inválida, header ausente
+    // e bloqueio de proxy. Nunca registra nem devolve a chave enviada.
+    const detail = (await response.text()).replace(/[\\r\\n\\t]+/g, " ").slice(0, 240);
+    throw new Error(
+      `DEV.AI Gateway modelos HTTP ${response.status}${detail ? `: ${detail}` : "."}`,
+    );
   }
 
   let body: any;
