@@ -224,6 +224,20 @@ async function discoverModels(
   if (key === undefined || (!key && p.secret_name !== "KEYLESS")) return { ok: false, status: 0, models: [], error: `Missing secret ${p.secret_name}` };
 
   try {
+    // DEV.AI autentica pelo segredo do gateway no ambiente do servidor,
+    // não pelo secret_name do registro (que pode ser KEYLESS).
+    if (p.slug === "devai") {
+      const { getDevAIConfig } = await import("./devai.server");
+      const config = await getDevAIConfig();
+      const out = config.models
+        .filter((m) => isChatModel(m.id))
+        .map((m) => {
+          const sc = scoreModel(m.id);
+          return { id: m.id, free: true, score: sc.score, reason: sc.reason };
+        });
+      return { ok: out.length > 0, status: 200, models: out, error: out.length ? undefined : "DEV.AI não retornou modelos de chat." };
+    }
+
     if (p.slug === "gemini") {
       const r = await fetchJson(`${p.base_url}/models?key=${key}`);
       if (r.status !== 200)
