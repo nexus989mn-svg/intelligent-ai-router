@@ -14,17 +14,22 @@ export type DevAIConfig = DevAISettings & {
 };
 
 function normalizeBaseUrl(value: string): string {
+  let raw = value.trim().replace(/^["']|["']$/g, "").trim();
+  if (!raw) throw new Error("DEV.AI Gateway URL não configurada.");
+
+  // Aceita domínio puro, http legado ou URL completa.
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) raw = `https://${raw}`;
+  raw = raw.replace(/^http:\/\//i, "https://");
+
   let parsed: URL;
   try {
-    parsed = new URL(value.trim());
+    parsed = new URL(raw);
   } catch {
-    throw new Error("DEV.AI Gateway URL inválida.");
+    throw new Error("DEV.AI Gateway URL inválida. Use iadev.duckdns.org ou https://iadev.duckdns.org.");
   }
 
-  // O Gateway público do Oracle usa TLS no Caddy. Corrige URLs HTTP legadas.
-  if (parsed.protocol === "http:") parsed.protocol = "https:";
-  if (parsed.protocol !== "https:") {
-    throw new Error("DEV.AI Gateway precisa utilizar HTTPS.");
+  if (parsed.protocol !== "https:" || !parsed.hostname) {
+    throw new Error("DEV.AI Gateway precisa utilizar um endereço HTTPS válido.");
   }
 
   let path = parsed.pathname.replace(/\/+$/, "");
