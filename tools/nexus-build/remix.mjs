@@ -24,22 +24,26 @@ export function walk(dir, base = dir) {
 /** ZIP que vem com uma pasta por fora (site/…): sobe tudo um nível. Se tiver site/ e painel/, fica com o site. */
 export function flattenRoot(dir) {
   const isDir = (n) => { try { return fs.statSync(path.join(dir, n)).isDirectory(); } catch { return false; } };
-  // V68: repo fullstack (ex.: lava-jato-frontend + lava-jato-backend) → acha a pasta que TEM a entrada do site
-  const hasEntry = (n) => { try { return fs.readdirSync(path.join(dir, n)).some((x) => /^(index\.html|package\.json)$/i.test(x)); } catch { return false; } };
+  // V68/V71: repo fullstack ou MONOREPO (ex.: raiz com package.json + lava-jato-frontend/ + lava-jato-backend/)
+  // → acha a pasta que TEM o index.html (a entrada real do site). O vite build da prévia roda na raiz, então
+  // o index.html PRECISA ficar na raiz — por isso descemos até ele, mesmo havendo um package.json de monorepo.
+  const hasIndex = (n) => { try { return fs.readdirSync(path.join(dir, n)).some((x) => /^index\.html$/i.test(x)); } catch { return false; } };
   const isBack = (n) => /(^|[-_])(back(end)?|server|api|infra|deploy|docs?|tests?|functions|supabase)([-_]|$)/i.test(n);
   const isFront = (n) => /(^|[-_])(front(end)?|web|client|site|app|landing|www|public_html|ui)([-_]|$)/i.test(n);
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     const items = fs.readdirSync(dir).filter((n) => !n.startsWith(".") && n !== "__MACOSX");
-    if (items.some((n) => /^(index\.html|package\.json)$/i.test(n))) return;
+    // V71: só para quando a ENTRADA (index.html) já está na raiz. Antes parava num package.json de monorepo
+    // e deixava o index.html preso numa subpasta → vite build não achava (UNRESOLVED_ENTRY).
+    if (items.some((n) => /^index\.html$/i.test(n))) return;
     const dirs = items.filter(isDir);
     if (!dirs.length) return;
-    // V68: antes só subia pasta única ou nome EXATO "frontend/site/web". Agora, com várias pastas,
-    // escolhe a que contém index.html/package.json, preferindo o front e descartando o backend.
+    // V68: com várias pastas, escolhe a que contém o index.html, preferindo o front e descartando o backend.
     let pick;
     if (dirs.length === 1) pick = dirs[0];
     else {
-      const withEntry = dirs.filter(hasEntry);
-      pick = withEntry.find(isFront) || withEntry.find((n) => !isBack(n)) || withEntry[0] || dirs.find(isFront) || dirs.find((n) => /^(site|web|landing|www|public_html|frontend)$/i.test(n));
+      const withIndex = dirs.filter(hasIndex);
+      pick = withIndex.find(isFront) || withIndex.find((n) => !isBack(n)) || withIndex[0]
+          || dirs.find(isFront) || dirs.find((n) => /^(site|web|landing|www|public_html|frontend)$/i.test(n));
     }
     if (!pick || !isDir(pick)) return;
     const inner = path.join(dir, pick);
