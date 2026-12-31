@@ -212,7 +212,7 @@ function SpecialtyCard({
       })
       .map((m) => ({
         value: `${m.provider_slug}|${m.model_id}`,
-        label: `${m.provider_slug} · ${m.model_id}${m.caps?.[s.needs] === "teste" ? " ✓" : m.caps?.[s.needs] === "estimado" ? " (não testado)" : ""}`,
+        label: `${m.provider_slug === "devai" ? "Nexus X" : m.provider_slug} · ${m.model_id}${m.caps?.[s.needs] === "teste" ? " ✓" : m.caps?.[s.needs] === "estimado" ? " (não testado)" : ""}`,
         tested: m.caps?.[s.needs] === "teste",
       }));
   }, [catalog, media, s]);
@@ -408,7 +408,7 @@ function ModelsTab({ o }: { o: Overview }) {
         >
           <option value="">Todos os provedores</option>
           {providersWithModels.map((p) => (
-            <option key={p}>{p}</option>
+            <option key={p} value={p}>{p === "devai" ? "Nexus X" : p}</option>
           ))}
         </select>
         <select
@@ -462,7 +462,7 @@ function ModelsTab({ o }: { o: Overview }) {
                   <div className="min-w-0">
                     <p className="truncate font-mono text-xs">{m.model_id}</p>
                     <p className="text-[10.5px] text-muted-foreground">
-                      {m.provider_slug}
+                      {m.provider_slug === "devai" ? "Nexus X" : m.provider_slug}
                       {m.context ? ` · ${Math.round(m.context / 1000)}k contexto` : ""}
                     </p>
                   </div>
