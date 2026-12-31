@@ -146,7 +146,9 @@ const SendInput = z.object({
   autoSkills: z.boolean().default(true),
   /** refaz a última resposta da conversa (sem repetir a mensagem do usuário) */
   regenerate: z.boolean().default(false),
-  /** o navegador tem o Puter conectado: pedidos com skill vão primeiro para o Claude no Puter */
+  /** Quando ligado, pedidos com skill priorizam os modelos Claude do Nexus X e seus fallbacks. */
+  nexusX: z.boolean().default(false),
+  /** Compatibilidade com clientes antigos do Puter; não altera a fila normal. */
   puter: z.boolean().default(false),
   /** Modo Turbo: planeja, faz em passos, confere e junta (mais chamadas, resultado melhor) */
   turbo: z.boolean().default(false),
@@ -570,8 +572,7 @@ export const chatSend = createServerFn({ method: "POST" })
         } as any)
       : { role: "user", content: userText };
 
-    // Pedido com skill e Puter conectado: o navegador chama o Claude no Puter primeiro.
-    // Nada de resposta salva aqui; se o Puter falhar, o navegador pede de novo sem ele.
+    // Compatibilidade legada: o fluxo Puter continua disponível sem ser substituído.
     if (data.puter && skills.length && !imageAttachments.length && !fixedTargets.length) {
       return {
         conversationId,
@@ -604,8 +605,11 @@ export const chatSend = createServerFn({ method: "POST" })
     }
     // Pedido com skill: o Claude do Puter (servidor, PUTER_API_KEY) vem primeiro; se falhar, segue a fila.
     // pedido com skill: o time do Puter (plano/visual) primeiro, se houver cota
-    const skillTargets = skills.some((sk) => sk.slug !== "ponytail")
-      ? await (await import("./puter-team.server")).puterTargets(db, "design")
+    const hasCreativeSkill = skills.some((sk) => sk.slug !== "ponytail");
+    const skillTargets = hasCreativeSkill
+      ? data.nexusX
+        ? [{ provider_slug: "devai", model_id: "claude-opus-5-6" }]
+        : await (await import("./puter-team.server")).puterTargets(db, "design")
       : [];
     // Placar: o modelo que mais acertou neste tipo de tarefa vem antes do resto da fila.
     const learned = fixedTargets.length ? null : await bestModel(db, String(specialty ?? "chat"));
