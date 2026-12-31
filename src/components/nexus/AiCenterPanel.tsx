@@ -204,7 +204,7 @@ function SpecialtyCard({
     }
     return catalog
       .filter((m) => s.id !== "stt" || ["groq", "omniroute"].includes(m.provider_slug))
-      .filter((m) => m.caps?.[s.needs] && isFreeModel(m.provider_slug, m.model_id, m.free))
+      .filter((m) => m.caps?.[s.needs] && (m.provider_slug === "devai" || isFreeModel(m.provider_slug, m.model_id, m.free)))
       .sort((a, b) => {
         const rank = (x: any) =>
           x.caps?.[s.needs] === "teste" ? 0 : x.caps?.[s.needs] === "metadados" ? 1 : 2;
