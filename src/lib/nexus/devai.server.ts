@@ -14,16 +14,16 @@ export type DevAIConfig = DevAISettings & {
 };
 
 function normalizeBaseUrl(value: string): string {
-  const url = value.trim().replace(/\\/+$/, "");
-  if (!/^https:\\/\\//i.test(url)) {
+  const url = value.trim().replace(/\/+$/, "");
+  if (!/^https:\/\//i.test(url)) {
     throw new Error("DEV.AI Gateway precisa utilizar HTTPS.");
   }
-  return url.replace(/\\/v1$/i, "");
+  return url.replace(/\/v1$/i, "");
 }
 
 function normalizeApiKey(value: string): string {
   // Aceita chave pura ou valor colado como "Bearer xxx", sem duplicar o header.
-  return value.trim().replace(/^Bearer\\s+/i, "").replace(/^["']|["']$/g, "").trim();
+  return value.trim().replace(/^Bearer\s+/i, "").replace(/^["']|["']$/g, "").trim();
 }
 
 export function getDevAIKeys(): string[] {
@@ -90,7 +90,7 @@ export async function getDevAIConfig(): Promise<DevAIConfig> {
   if (!response) throw new Error("DEV.AI Gateway não respondeu.");
   if (!response.ok) {
     // Nunca registra nem devolve a chave enviada.
-    const detail = (await response.text()).replace(/[\\r\\n\\t]+/g, " ").slice(0, 240);
+    const detail = (await response.text()).replace(/[\r\n\t]+/g, " ").slice(0, 240);
     throw new Error(
       `DEV.AI Gateway modelos HTTP ${response.status}${detail ? `: ${detail}` : "."}`,
     );
