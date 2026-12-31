@@ -79,9 +79,12 @@ export async function buildPlanCore(data: z.infer<typeof buildPlanInput>, userId
   const { runGateway } = await import("./gateway");
   const { puterTargets } = await import("./puter-team.server");
   // V36: o plano sempre com o Claude do Puter (antes, com estudo salvo, ia para a fila comum)
-  const targets = data.nexusX
-    ? [{ provider_slug: "devai", model_id: "claude-opus-5-6" }]
-    : await puterTargets(admin, "design");
+  // Nexus X é apenas prioridade adicional: entra antes do time atual, sem remover
+  // Puter nem a fila geral (que o gateway continua tentando em caso de falha/ausência).
+  const targets = [
+    ...(data.nexusX ? [{ provider_slug: "devai", model_id: "claude-opus-5-6" }] : []),
+    ...(await puterTargets(admin, "design")),
+  ];
   let plan = null;
   let used = "";
   for (let i = 0; i < 2 && !plan; i++) {
