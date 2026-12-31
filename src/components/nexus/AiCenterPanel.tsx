@@ -477,7 +477,7 @@ function ModelsTab({ o }: { o: Overview }) {
                     <CapBadge key={c} cap={c} source={String(src)} />
                   ))}
                 </div>
-                {free && (m.caps?.chat || m.caps?.code || m.caps?.vision) && (
+                {(free || m.provider_slug === "devai") && (m.caps?.chat || m.caps?.code || m.caps?.tools || m.caps?.vision) && (
                   <div className="mt-2 flex flex-wrap gap-1">
                     {(["chat", "code", "tools", "vision"] as const).map((t) => {
                       const v = m.verified?.[t];
