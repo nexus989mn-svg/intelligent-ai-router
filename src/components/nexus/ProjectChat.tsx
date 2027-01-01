@@ -24,9 +24,15 @@ import {
 import { projectApprove, projectCancel, projectRetry, projectStatus } from "@/lib/nexus/build-chat.functions";
 import { buildApprove } from "@/lib/nexus/build.functions";
 
-// V79: um círculo redondo girando (igual o indicador de status do Claude) — um só, sem braille, sem pontos piscando
+// V80: pontinhos girando em volta (orbitando), igual o indicador de status do Claude — gira, mas é de pontos, não círculo nem braille
 function LiveSpinner({ className = "" }: { className?: string }) {
-  return <Loader2 className={`size-3.5 shrink-0 animate-spin text-primary ${className}`} aria-hidden />;
+  return (
+    <span className={`relative inline-block size-3.5 shrink-0 animate-spin ${className}`} aria-hidden>
+      <span className="absolute left-1/2 top-0 size-[3px] -translate-x-1/2 rounded-full bg-primary" />
+      <span className="absolute right-0 top-1/2 size-[3px] -translate-y-1/2 rounded-full bg-primary/60" />
+      <span className="absolute bottom-0 left-1/2 size-[3px] -translate-x-1/2 rounded-full bg-primary/30" />
+    </span>
+  );
 }
 
 export function ProjectPlanActions({
