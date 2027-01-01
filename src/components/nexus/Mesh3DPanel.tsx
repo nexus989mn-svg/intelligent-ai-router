@@ -38,6 +38,8 @@ function zipInWorker(entries: Record<string, Uint8Array>): Promise<Uint8Array> {
 import { Button } from "@/components/ui/button";
 import {
   mesh3dGenerate,
+  mesh3dEnqueue,
+  mesh3dStatus,
   mesh3dList,
   mesh3dDelete,
   mesh3dAssistant,
@@ -870,6 +872,8 @@ function Generator({
   incoming?: { file: File; n: number } | null;
 }) {
   const gen = useServerFn(mesh3dGenerate);
+  const enqueue = useServerFn(mesh3dEnqueue);
+  const status = useServerFn(mesh3dStatus);
   const ask = useServerFn(mesh3dAssistant);
   const prepare = useServerFn(mesh3dPrepare);
   const views = useServerFn(mesh3dViews);
@@ -1290,6 +1294,40 @@ function Generator({
         }
         payload.seed = attempt > 1 ? Math.floor(Math.random() * 1_000_000) : 0;
         setStage("shape");
+      }
+      // V92: SHAPE roda no runner do GitHub — o agente segura a fila do TRELLIS.2 e o pedido sobrevive
+      // a você sair da tela (se sair, o modelo aparece depois em "Meus modelos"). A textura segue inline.
+      if (mode === "shape") {
+        setStage("shape");
+        const { jobId } = await enqueue({ data: payload });
+        for (let i = 0; i < 360; i++) {
+          if (cancelRef.current) throw new Error("Cancelado.");
+          await new Promise((res) => setTimeout(res, 5000));
+          let st: any = null;
+          try {
+            st = await status({ data: { jobId } });
+          } catch {
+            continue;
+          }
+          if (st.status === "failed") throw new Error(st.error || "A geração 3D falhou.");
+          if (st.status === "succeeded" && st.url) {
+            const res = await fetch(st.url);
+            if (!res.ok) throw new Error(`download ${res.status}`);
+            setQueueInfo(null);
+            setModel({
+              id: st.id,
+              bytes: new Uint8Array(await res.arrayBuffer()),
+              name: st.fileName,
+              textured: st.textured,
+              info: `${st.engine ?? "trellis-2"} · ${st.faces?.toLocaleString("pt-BR") ?? "?"} faces`,
+              fresh: attempt,
+            });
+            qc.invalidateQueries({ queryKey: ["mesh3d-list"] });
+            return;
+          }
+          setQueueInfo({ attempt: 1, max: 1, waitLeft: 0, reason: st.stage || "na fila do TRELLIS.2" });
+        }
+        throw new Error("O 3D demorou demais. A cota grátis do TRELLIS.2 pode estar cheia — tente de novo mais tarde.");
       }
       const MAX_TRIES = 4;
       let r: any = null;

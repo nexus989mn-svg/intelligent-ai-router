@@ -40,7 +40,7 @@ async function load(request: Request) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: json({ error: "id inválido" }, 400) };
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as any;
-  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep", "sec_deep", "build", "app_android"]).maybeSingle();
+  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep", "sec_deep", "build", "app_android", "mesh3d"]).maybeSingle();
   const header = request.headers.get("authorization");
   const ok = filmAuthorized(header, process.env.NEXUS_GATEWAY_TOKEN) || (job && (await jobTokenOk(header, job)));
   if (!ok) return { error: json({ error: "unauthorized" }, 401) };
@@ -66,6 +66,28 @@ export const Route = createFileRoute("/api/public/film/job")({
           const dl = await r.db.storage.from(BUCKET).download(zip);
           if (dl.error || !dl.data) return json({ error: "ZIP do estudo indisponível" }, 502);
           return new Response(dl.data, { headers: { "Content-Type": "application/zip" } });
+        }
+        // Gerador 3D do painel (roda na máquina do GitHub): o runner pega a foto e os dados do pedido.
+        if (r.job.kind === "mesh3d" && asset === "mesh3d-spec") {
+          const m = r.job.meta ?? {};
+          const imgp = String(m.enginePath || m.imagePath || "");
+          const ext = (imgp.split(".").pop() || "png").toLowerCase();
+          let hfToken = "";
+          try {
+            const { hfTokens } = await import("@/lib/nexus/mesh3d.functions");
+            const t: any = await hfTokens(r.db);
+            hfToken = (Array.isArray(t) ? t.find((x: any) => x?.tok)?.tok : t) || "";
+          } catch {
+            /* sem chave HF: runner roda anônimo (cota menor) */
+          }
+          return json({ name: m.name ?? "modelo", ext, hfToken });
+        }
+        if (r.job.kind === "mesh3d" && asset === "mesh3d-image") {
+          const imgp = String(r.job.meta?.enginePath || r.job.meta?.imagePath || "");
+          if (!imgp) return json({ error: "sem imagem" }, 404);
+          const dl = await r.db.storage.from("mesh3d").download(imgp);
+          if (dl.error || !dl.data) return json({ error: "imagem indisponível" }, 502);
+          return new Response(dl.data, { headers: { "Content-Type": "application/octet-stream" } });
         }
         if (r.job.kind === "build" && (asset === "base" || asset === "file")) {
           let path: string | null = null;
@@ -255,6 +277,22 @@ export const Route = createFileRoute("/api/public/film/job")({
         // V42: tudo que a máquina pede roda no escopo do DONO do projeto (membro usa só as IAs dele)
         const { gatewayAccessForOwner } = await import("@/lib/nexus/access.server");
         const own = await gatewayAccessForOwner(r.db, (r.job as any).created_by ?? null);
+        // Gerador 3D do painel: o runner reporta a etapa e, se falhar, marca o pedido como falho.
+        if (r.job.kind === "mesh3d" && b.op === "mesh3d_stage") {
+          const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
+          await r.db
+            .from("mq_jobs")
+            .update({ meta: { ...(fresh?.meta ?? r.job.meta), stage: String(b.stage ?? "").slice(0, 60) } })
+            .eq("id", r.job.id);
+          return json({ ok: true });
+        }
+        if (r.job.kind === "mesh3d" && b.op === "mesh3d_failed") {
+          await r.db
+            .from("mq_jobs")
+            .update({ status: "failed", error: String(b.error ?? "falhou").slice(0, 500), finished_at: new Date().toISOString() })
+            .eq("id", r.job.id);
+          return json({ ok: true });
+        }
         if (b.op === "ai") {
           // a IA da Nexus escreve o filme (fila normal, especialidade código)
           if (!Array.isArray(b.messages) || !b.messages.length || b.messages.length > 20)
@@ -587,6 +625,49 @@ export const Route = createFileRoute("/api/public/film/job")({
         const bytes = new Uint8Array(await request.arrayBuffer());
         if (bytes.length < 1000) return json({ error: "arquivo vazio" }, 400);
         if (bytes.length > MAX_BYTES) return json({ error: "arquivo grande demais" }, 413);
+        // Gerador 3D do painel: o runner devolve o .glb; salvamos no mesh3d_models e fechamos o pedido.
+        if (r.job.kind === "mesh3d") {
+          const u = new URL(request.url);
+          const engine = (u.searchParams.get("engine") || "trellis-2").slice(0, 40);
+          const faces = Number(u.searchParams.get("faces")) || null;
+          const m = r.job.meta ?? {};
+          const modelPath = `models/${crypto.randomUUID()}/model.glb`;
+          const up = await r.db.storage.from("mesh3d").upload(modelPath, bytes, { contentType: "model/gltf-binary", upsert: true });
+          if (up.error) return json({ error: up.error.message }, 500);
+          const { data: row, error: ie } = await r.db
+            .from("mesh3d_models")
+            .insert({
+              user_id: r.job.created_by,
+              name: m.name ?? "modelo",
+              textured: false,
+              engine,
+              faces,
+              settings: {
+                ...(m.settings ?? {}),
+                label: m.label ?? null,
+                kind: m.kind ?? null,
+                must: m.must ?? [],
+                style: m.style ?? null,
+                engine_path: m.enginePath && m.enginePath !== m.imagePath ? m.enginePath : null,
+              },
+              model_path: modelPath,
+              image_path: m.imagePath ?? m.enginePath ?? null,
+            })
+            .select("id")
+            .single();
+          if (ie) return json({ error: ie.message }, 500);
+          const started = r.job.started_at ? new Date(r.job.started_at).getTime() : Date.now();
+          await r.db
+            .from("mq_jobs")
+            .update({
+              status: "succeeded",
+              finished_at: new Date().toISOString(),
+              latency_ms: Math.min(2_000_000_000, Date.now() - started),
+              meta: { ...m, stage: "pronto", model_id: row?.id, model_path: modelPath },
+            })
+            .eq("id", r.job.id);
+          return json({ ok: true, id: row?.id });
+        }
         // V59.8: arquivos do app Android (apk grátis; aab e artes da loja quando houver chave); o apk fecha o pedido
         if (r.job.kind === "app_android") {
           const part = new URL(request.url).searchParams.get("part") ?? "";

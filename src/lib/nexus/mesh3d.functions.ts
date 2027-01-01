@@ -317,6 +317,18 @@ export async function mesh3dGenerateCore(data: z.infer<typeof mesh3dGenerateInpu
       skipped++;
       continue;
     }
+    // V91: modo "shape" — INSISTE no TRELLIS.2. Se ele já foi tentado e estava só OCUPADO (fila/cota do
+    // momento), NÃO caímos no hunyuan (que entrega malha ruim): devolvemos "tente de novo" e o painel
+    // reespera o TRELLIS.2. O reserva só entra se o TRELLIS.2 estiver fora do ar (erro de API/Space).
+    if (
+      data.mode === "shape" &&
+      !p.trellis &&
+      !deadEngines.has("trellis-2") &&
+      errors.some((m) => /^trellis-2:/.test(m) && isQuota(m))
+    ) {
+      errors.push("TRELLIS.2 ocupado (busy) — insistindo nele, sem cair no modelo reserva");
+      break;
+    }
     const started = Date.now();
     const model = p.model;
     try {
@@ -852,4 +864,141 @@ export const mesh3dViews = createServerFn({ method: "POST" })
     );
     const views = results.filter((r): r is { side: 1 | 2 | 3; mime: string; base64: string } => "base64" in r);
     return { views, errors: results.filter((r) => "error" in r).map((r: any) => `${r.side}: ${r.error}`) };
+  });
+
+// ===================================================================================
+// V92: Gerador 3D em SEGUNDO PLANO (roda na máquina do GitHub, não no Worker da Nexus).
+// O agente SEGURA a fila do TRELLIS.2 o tempo que precisar e o pedido SOBREVIVE a você
+// sair da tela. O painel enfileira aqui e fica checando o status; o runner devolve o .glb
+// por /api/public/film/job (ver nexus-mesh3d.yml + tools/nexus-build/mesh3d-run.mjs).
+const mesh3dEnqueueInput = z
+  .object({
+    mode: z.enum(["shape", "texture"]).default("shape"),
+    imagePath: z.string().optional(),
+    enginePath: z.string().optional(),
+    imageBase64: z.string().optional(),
+    mime: z.string().optional(),
+    name: z.string().max(120).optional(),
+    label: z.string().optional(),
+    kind: z.string().optional(),
+    must: z.array(z.string()).optional(),
+    style: z.string().optional(),
+    steps: z.number().optional(),
+    octree: z.number().optional(),
+    removeBackground: z.boolean().optional(),
+    seed: z.number().optional(),
+    fromModelId: z.string().optional(),
+  })
+  .passthrough();
+
+export async function mesh3dEnqueueCore(data: z.infer<typeof mesh3dEnqueueInput>, userId: string | null = null) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const db = supabaseAdmin as any;
+  let imagePath = data.imagePath;
+  let enginePath = data.enginePath ?? data.imagePath;
+  if (!imagePath && data.imageBase64) {
+    const bytes = Uint8Array.from(atob(data.imageBase64), (c) => c.charCodeAt(0));
+    const ext = (data.mime?.split("/")[1] || "png").replace("jpeg", "jpg");
+    imagePath = `photos/${crypto.randomUUID()}.${ext}`;
+    const up = await db.storage.from("mesh3d").upload(imagePath, bytes, { contentType: data.mime || "image/png" });
+    if (up.error) throw new Error(`save_photo: ${up.error.message}`);
+    enginePath = imagePath;
+  }
+  if (!imagePath) throw new Error("Sem imagem para gerar o 3D.");
+  const jobToken = [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const { sha256Hex } = await import("@/routes/api/public/film/job");
+  const { data: job, error } = await db
+    .from("mq_jobs")
+    .insert({
+      kind: "mesh3d",
+      status: "queued",
+      provider_slug: "github-actions",
+      model: "trellis-2",
+      source: "painel-3d",
+      created_by: userId,
+      meta: {
+        mode: data.mode ?? "shape",
+        imagePath,
+        enginePath,
+        name: (data.name ?? "modelo").slice(0, 120),
+        label: data.label ?? null,
+        kind: data.kind ?? null,
+        must: data.must ?? [],
+        style: data.style ?? null,
+        settings: {
+          steps: data.steps ?? 30,
+          octree: data.octree ?? 256,
+          removeBackground: data.removeBackground ?? true,
+          seed: data.seed ?? 0,
+        },
+        stage: "na fila",
+        token_hash: await sha256Hex(jobToken),
+      },
+    })
+    .select("id, created_at")
+    .single();
+  if (error || !job) throw new Error(error?.message || "Não consegui criar o pedido 3D.");
+  const { dispatchFilm } = await import("./film.functions");
+  const d = await dispatchFilm(job.id, jobToken, process.env, fetch, "nexus-mesh3d.yml");
+  if (!d.ok) {
+    await db
+      .from("mq_jobs")
+      .update({ status: "failed", error: String(d.error ?? "").slice(0, 300), finished_at: new Date().toISOString() })
+      .eq("id", job.id);
+    throw new Error(d.error || "Não disparei o runner do GitHub (confira o GITHUB_FILM_TOKEN e o workflow nexus-mesh3d.yml).");
+  }
+  return { jobId: job.id as string, createdAt: job.created_at as string };
+}
+
+export async function mesh3dStatusCore(jobId: string, userId: string | null = null) {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const db = supabaseAdmin as any;
+  const { data: job } = await db
+    .from("mq_jobs")
+    .select("id, status, error, created_by, meta")
+    .eq("id", jobId)
+    .eq("kind", "mesh3d")
+    .maybeSingle();
+  if (!job) return { status: "not_found" as const };
+  if (userId && job.created_by && job.created_by !== userId) return { status: "not_found" as const };
+  const stage = String(job.meta?.stage ?? "");
+  if (job.status === "failed") return { status: "failed" as const, error: job.error ?? "falhou", stage };
+  if (job.status === "succeeded" && job.meta?.model_id) {
+    const { data: row } = await db
+      .from("mesh3d_models")
+      .select("id, name, textured, engine, faces, model_path, image_path")
+      .eq("id", job.meta.model_id)
+      .maybeSingle();
+    if (row?.model_path) {
+      const sig = await db.storage.from("mesh3d").createSignedUrl(row.model_path, 3600);
+      return {
+        status: "succeeded" as const,
+        stage,
+        id: row.id as string,
+        name: row.name as string,
+        textured: Boolean(row.textured),
+        engine: row.engine as string,
+        faces: (row.faces ?? null) as number | null,
+        url: sig.data?.signedUrl ?? "",
+        fileName: (row.model_path.split("/").pop() ?? "model.glb") as string,
+      };
+    }
+  }
+  return { status: String(job.status) as any, stage };
+}
+
+export const mesh3dEnqueue = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => mesh3dEnqueueInput.parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    return mesh3dEnqueueCore(data, ((context as any)?.userId as string) ?? null);
+  });
+
+export const mesh3dStatus = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ jobId: z.string().min(10) }).parse(d))
+  .handler(async ({ context, data }) => {
+    await ensureAdmin(context);
+    return mesh3dStatusCore(data.jobId, ((context as any)?.userId as string) ?? null);
   });

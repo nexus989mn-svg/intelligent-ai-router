@@ -1,0 +1,41 @@
+# Gerador 3D do painel (foto → modelo 3D) rodando numa máquina do GitHub.
+# Assim o agente SEGURA a fila do TRELLIS.2 o tempo que precisar e o pedido SOBREVIVE
+# a você sair da tela (não depende do navegador nem do Worker da Nexus).
+# Sem segredo no GitHub: a Nexus manda um token que só vale para este pedido.
+name: Nexus 3D
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Pedido 3D da Nexus
+        required: true
+      job_token:
+        description: Token do pedido (só vale para este modelo)
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: nexus-mesh3d-${{ inputs.job_id }}
+  cancel-in-progress: false
+jobs:
+  modelo3d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Esconder o token nos logs
+        run: echo "::add-mask::${{ inputs.job_token }}"
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/nexus-build
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar (só o cliente do Hugging Face)
+        working-directory: tools/nexus-build
+        run: npm install --no-audit --no-fund --omit=optional
+      - name: Gerar o modelo 3D
+        working-directory: tools/nexus-build
+        env:
+          JOB_TOKEN: ${{ inputs.job_token }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: node mesh3d-run.mjs
