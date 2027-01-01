@@ -23,7 +23,9 @@ const NEXUS = (process.env.NEXUS_URL || "https://intelligent-ai-router.lovable.a
 const TOKEN = process.env.JOB_TOKEN || "";
 const JOB = process.env.JOB_ID || "";
 const WORK = process.env.BUILD_DIR || path.join(process.env.RUNNER_TEMP || "/tmp", "projeto");
-const FIX_TRIES = Number(process.env.BUILD_TRIES || 3);
+// V73: teto de tentativas de conserto. Era 3 (limitava demais). Agora 12, e o loop é por PROGRESSO:
+// enquanto derrubar erro, continua até zerar; só desiste se travar de verdade. Dá pra subir com BUILD_TRIES.
+const FIX_TRIES = Number(process.env.BUILD_TRIES || 12);
 
 const auth = { Authorization: `Bearer ${TOKEN}`, "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) nexus-build/1.0" };
 async function api(method, body, query = "", extra = {}) {
@@ -382,36 +384,41 @@ async function fixLoopInner(job, label, options = {}) {
   const runAsk = options.ask ?? ask;
   const runApply = options.apply ?? ((files, name) => applyLive(files, name));
   const maxTries = options.maxTries ?? FIX_TRIES;
+  // V73: conta os erros que sobraram, pra saber se a tentativa PROGREDIU (derrubou erro).
+  const contaErros = (log) => String(log).split("\n").filter((l) => /\berror\b|\bTS\d+\b|failed|cannot|not assignable|expected|is not/i.test(l)).length;
   let previousError = "";
+  let errosAntes = Infinity; // quantos erros havia na rodada passada
+  let semProgresso = 0; // rodadas seguidas SEM derrubar nenhum erro
   for (let i = 1; i <= maxTries; i++) {
     const r = await runCheck();
     if (r.ok) {
       runEvent("test", "Compilou e passou nos testes");
       return { ok: true, fixes };
     }
+    const erros = contaErros(r.log);
+    if (erros < errosAntes) semProgresso = 0; else semProgresso += 1; // derrubou erro? zera o contador de travamento
+    errosAntes = erros;
     await runStage(`${label}: corrigindo (${i})`);
-    runEvent("fix", `Erro encontrado, corrigindo (tentativa ${i})`, { code: r.log.split("\n").filter((l) => /error|erro|failed|TS\d+/i.test(l)).slice(0, 8).join("\n").slice(0, 1500), path: "erro" });
+    runEvent("fix", `Erro encontrado, corrigindo (tentativa ${i}) — ${erros} erro(s) a resolver`, { code: r.log.split("\n").filter((l) => /error|erro|failed|TS\d+/i.test(l)).slice(0, 8).join("\n").slice(0, 1500), path: "erro" });
     const focus = filesInLog(r.log, listFiles(dir));
-    // Codex (lógica e correção) só quando as IAs da Nexus não resolveram
+    // V73: Codex (o mais forte em lógica) entra assim que TRAVA (não derrubou erro) ou repete o mesmo erro.
     const sameError = previousError === r.log;
-    const strong = sameError || (job.strong ? i >= 2 : i >= 4) ? "codex" : false;
-    const approach = sameError ? "\n\nA tentativa anterior não resolveu. Mude a abordagem e corrija a causa raiz." : "";
+    const strong = sameError || semProgresso >= 1 || (job.strong ? i >= 2 : i >= 4) ? "codex" : false;
+    const approach = sameError || semProgresso >= 1 ? "\n\nAs tentativas anteriores NÃO zeraram os erros. Troque a abordagem e ataque a causa raiz — um erro por vez, do primeiro ao último, sem deixar nenhum para trás." : "";
     // V38: skill de diagnóstico (reproduzir, hipóteses, uma mudança por vez) só na hora de corrigir
     const diag = job.skills_fix ? `\n\nMétodo de diagnóstico (siga):\n${String(job.skills_fix).slice(0, 3200)}` : "";
-    let files = await runAsk(job, `${pickContext(dir, focus)}\n\nO projeto não passou:\n${r.log}${approach}${diag}\n\nAntes de mudar código, decida qual hipótese explica o erro e mude uma coisa por vez. Corrija a causa raiz de TODOS os erros. Não esconda erro, não desative teste, não remova funcionalidade e não use any/ignore para mascarar TypeScript. Devolva os arquivos alterados completos.`, { strong });
+    let files = await runAsk(job, `${pickContext(dir, focus)}\n\nO projeto não passou (${erros} erro(s)):\n${r.log}${approach}${diag}\n\nAntes de mudar código, decida qual hipótese explica o erro e mude uma coisa por vez. Corrija a causa raiz de TODOS os erros, sem sobrar nenhum. Não esconda erro, não desative teste, não remova funcionalidade e não use any/ignore para mascarar TypeScript. Devolva os arquivos alterados completos.`, { strong });
     let touched = runApply(files, "Correção");
     if (!touched.length) {
       const retry = await runAsk(job, `${pickContext(dir, focus)}\n\nA tentativa anterior não corrigiu nada. Resolva estes erros de forma concreta:\n${r.log}\n\nRetorne pelo menos um arquivo completo alterado no formato exigido. Não mascare nem desative testes.`, { strong: "codex" });
       touched = runApply(retry, "Correção Codex");
     }
     fixes.push({ error: r.log.split("\n").filter((l) => /error|erro|failed|cannot|not found|TS\d+/i.test(l)).slice(0, 6).join("\n").slice(0, 800), files: touched });
-    if (!touched.length) {
-      runEvent("fix", `A resposta não trouxe uma alteração aplicável. Vou tentar outra estratégia de correção (${i}/${maxTries}).`, { code: r.log.slice(-5000), path: "erro" });
-      previousError = r.log;
-      continue;
-    }
-    if (sameError && strong === "codex") return { ok: false, fixes, log: r.log };
+    if (!touched.length) semProgresso += 1; // resposta não aplicável também conta como travamento
     previousError = r.log;
+    // V73: NÃO desiste mais no meio do progresso. Só para quando trava de verdade: 4 rodadas seguidas SEM
+    // derrubar nenhum erro, já usando o modelo mais forte. Enquanto baixar erro, continua até zerar (ou o teto).
+    if (semProgresso >= 4 && strong === "codex") return { ok: false, fixes, log: r.log };
   }
   const last = await runCheck();
   return { ok: last.ok, fixes, log: last.log };
