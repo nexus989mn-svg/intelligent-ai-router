@@ -6,6 +6,9 @@ import fs from "node:fs";
 import path from "node:path";
 
 export const SPACES = [
+  // V85: TRELLIS.2 da Microsoft (dez/2025), líder de qualidade entre os abertos, entra PRIMEIRO. Regex
+  // flexível no endpoint: se o Space mudar o nome, ele só pula pros de reserva (nunca quebra a geração).
+  { id: "microsoft/TRELLIS.2", name: "TRELLIS.2", main: /image.?to.?3d|gen.?3d|generate/i, after: /extract.?glb|glb|export/i },
   { id: "tencent/Hunyuan3D-2", name: "Hunyuan3D-2", main: /^\/?generation_all$/, alt: /^\/?shape_generation$/ },
   { id: "trellis-community/TRELLIS", name: "TRELLIS", main: /^\/?image_to_3d$/, after: /^\/?extract_glb$/ },
   { id: "stabilityai/TripoSR", name: "TripoSR", main: /^\/?generate$/ },
