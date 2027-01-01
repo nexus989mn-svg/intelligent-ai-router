@@ -24,19 +24,9 @@ import {
 import { projectApprove, projectCancel, projectRetry, projectStatus } from "@/lib/nexus/build-chat.functions";
 import { buildApprove } from "@/lib/nexus/build.functions";
 
-// V75: spinner que cicla vários quadrinhos (igual barra de status de terminal), não só girando
-const SPIN_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+// V79: um círculo redondo girando (igual o indicador de status do Claude) — um só, sem braille, sem pontos piscando
 function LiveSpinner({ className = "" }: { className?: string }) {
-  const [i, setI] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setI((n) => (n + 1) % SPIN_FRAMES.length), 90);
-    return () => clearInterval(t);
-  }, []);
-  return (
-    <span className={`inline-block w-3 shrink-0 text-center font-mono leading-none text-primary ${className}`} aria-hidden>
-      {SPIN_FRAMES[i]}
-    </span>
-  );
+  return <Loader2 className={`size-3.5 shrink-0 animate-spin text-primary ${className}`} aria-hidden />;
 }
 
 export function ProjectPlanActions({
@@ -191,12 +181,12 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
     const recent = (d.events as any[]).slice(-4);
     const who = [...(d.events as any[])].reverse().find((e) => e.agent)?.agent as string | undefined;
     return (
-      <div className="mt-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5 text-xs">
+      <div className="mt-2 text-xs">
         <div className="flex items-center gap-2">
-          {busy ? <Loader2 className="size-3.5 animate-spin text-primary" /> : <Check className="size-3.5 text-[oklch(0.8_0.16_150)]" />}
+          {busy ? <LiveSpinner /> : <Check className="size-3.5 text-[oklch(0.8_0.16_150)]" />}
           <b className="text-primary">{busy ? (who ? `${who} trabalhando` : "Na fila") : "Pronto"}</b>
           <button type="button" onClick={() => owner.el?.scrollIntoView({ behavior: "smooth", block: "start" })} className="ml-auto text-[11px] text-muted-foreground hover:text-foreground">
-            ver prévia no cartão ↑
+            ver a prévia ↑
           </button>
         </div>
         {recent.length ? (
@@ -215,9 +205,9 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
   const events = showAll ? d.events : d.events.slice(-12);
   const secs = Math.round(((d.finishedAt ? new Date(d.finishedAt).getTime() : Date.now()) - new Date(d.startedAt).getTime()) / 1000);
   return (
-    <div ref={cardRef} className="mt-3 overflow-hidden rounded-2xl border border-white/10 bg-black/25">
-      <div className="flex flex-wrap items-center gap-2 border-b border-white/[0.07] px-3 py-2 text-xs">
-        {running ? <Loader2 className="size-3.5 animate-spin text-primary" /> : d.status === "failed" ? <CircleAlert className="size-3.5 text-destructive" /> : <Check className="size-3.5 text-[oklch(0.8_0.16_150)]" />}
+    <div ref={cardRef} className="mt-3 space-y-1.5">
+      <div className="flex flex-wrap items-center gap-2 py-0.5 text-xs">
+        {running ? <LiveSpinner /> : d.status === "failed" ? <CircleAlert className="size-3.5 text-destructive" /> : <Check className="size-3.5 text-[oklch(0.8_0.16_150)]" />}
         <b className="truncate">{d.name}</b>
         <span className="text-muted-foreground">
           {running ? d.stage ?? "na fila" : d.status === "failed" ? "falhou" : d.buildOk ? "pronto" : "entregue com erro de build"} · {Math.floor(secs / 60)}min {secs % 60}s
@@ -233,32 +223,19 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
         )}
       </div>
 
-      {/* V75: linha AO VIVO do que ela está fazendo AGORA (o passo/ação mais recente), com pulso, igual barra de status */}
-      {running && (
-        <p className="flex items-center gap-2 border-b border-white/[0.07] px-3 py-1.5 text-[11px] text-foreground" aria-live="polite">
-          <LiveSpinner />
-          <span className="truncate">{String((d.events as any[])[d.events.length - 1]?.text ?? d.stage ?? "começando…").slice(0, 160)}</span>
-          <span className="ml-0.5 inline-flex shrink-0 gap-0.5">
-            <span className="size-1 animate-bounce rounded-full bg-primary/70 [animation-delay:-0.3s]" />
-            <span className="size-1 animate-bounce rounded-full bg-primary/70 [animation-delay:-0.15s]" />
-            <span className="size-1 animate-bounce rounded-full bg-primary/70" />
-          </span>
-        </p>
-      )}
-
       {running && d.queuedCount > 0 && (
-        <p className="border-b border-white/[0.07] px-3 py-1.5 text-[11px] text-primary">
+        <p className="text-[11px] text-primary">
           {d.queuedCount} pedido(s) anotado(s): começo o ajuste assim que esta versão terminar.
         </p>
       )}
 
       {running && !d.events.length && Date.now() - new Date(d.startedAt).getTime() > 6 * 60_000 && (
-        <p className="px-3 py-2 text-[11px] text-[var(--color-warning)]">
+        <p className="text-[11px] text-[var(--color-warning)]">
           A máquina do GitHub ainda não começou. Se continuar assim, abra o GitHub → Actions → "Nexus Projeto" e me mande o print do erro.
         </p>
       )}
       {d.events.length > 0 && (
-        <div className="px-3 py-2">
+        <div className="py-0.5">
           {d.events.length > 12 && (
             <button onClick={() => setShowAll(!showAll)} className="mb-1 text-[10.5px] text-muted-foreground">
               {showAll ? "mostrar só as últimas" : `ver as ${d.events.length} etapas`}
@@ -304,7 +281,7 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
       )}
 
       {d.preview ? (
-        <div className="border-t border-white/[0.07] p-2">
+        <div className="pt-1.5">
           <div className="mb-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
             <span className="text-muted-foreground">{running ? "Prévia ao vivo" : "Prévia"}</span>
             <button onClick={() => setDevice("desktop")} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${device === "desktop" ? "bg-primary/15 text-primary" : "text-muted-foreground"}`}>
@@ -332,7 +309,7 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
           </div>
         </div>
       ) : running ? (
-        <p className="border-t border-white/[0.07] px-3 py-2 text-[11px] text-muted-foreground">A prévia aparece aqui assim que a primeira etapa ficar pronta.</p>
+        <p className="text-[11px] text-muted-foreground">A prévia aparece aqui assim que a primeira etapa ficar pronta.</p>
       ) : null}
 
       {/* V62.9: prévia em tela cheia com botão Voltar (no app instalado não há barra do navegador para sair) */}
@@ -361,7 +338,7 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
       ) : null}
 
       {!running && (
-        <div className="space-y-2 border-t border-white/[0.07] px-3 py-2 text-xs">
+        <div className="space-y-2 py-0.5 text-xs">
           {d.status === "failed" && (
             <div className="space-y-2">
               <p className="text-destructive">{d.error ?? "A construção falhou."}</p>
