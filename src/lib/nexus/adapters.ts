@@ -296,7 +296,6 @@ export async function callProvider(p: ProviderRow, req: ChatRequest): Promise<Ad
             "claude-sonnet-5-5",
             "claude-fable-5.2",
             "gpt-6.3-astra",
-            "kimi-k3.1-pro",
           ]
         : [model];
       let result: AdapterResult | undefined;
