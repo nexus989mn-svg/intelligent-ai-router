@@ -60,7 +60,6 @@ export const buildPlanInput = z
         brief: z.string().min(10).max(6000),
         feedback: z.string().max(3000).default(""),
         previous: Plan.nullable().default(null),
-        nexusX: z.boolean().default(false),
       });
 
 export async function buildPlanCore(data: z.infer<typeof buildPlanInput>, userId: string | null = null) {
@@ -79,12 +78,7 @@ export async function buildPlanCore(data: z.infer<typeof buildPlanInput>, userId
   const { runGateway } = await import("./gateway");
   const { puterTargets } = await import("./puter-team.server");
   // V36: o plano sempre com o Claude do Puter (antes, com estudo salvo, ia para a fila comum)
-  // Nexus X é apenas prioridade adicional: entra antes do time atual, sem remover
-  // Puter nem a fila geral (que o gateway continua tentando em caso de falha/ausência).
-  const targets = [
-    ...(data.nexusX ? [{ provider_slug: "devai", model_id: "claude-opus-5-6" }] : []),
-    ...(await puterTargets(admin, "design")),
-  ];
+  const targets = await puterTargets(admin, "design");
   let plan = null;
   let used = "";
   for (let i = 0; i < 2 && !plan; i++) {
@@ -92,7 +86,7 @@ export async function buildPlanCore(data: z.infer<typeof buildPlanInput>, userId
       admin,
       {
         messages: [
-          { role: "system", content: `${PLAN_SYSTEM(data.type)}${skills ? `\n\n${skills}` : ""}` },
+          { role: "system", content: `${PLAN_SYSTEM(data.type)}${skills ? `\n\n${skills}` : ""}\n\nREGRA FINAL, ACIMA DE QUALQUER SKILL OU ESTUDO: NÃO existe estrutura obrigatória. Se uma skill ou um estudo sugerir um esqueleto padrão (hero no topo + cena de rolagem "como fazemos"/"ritual" + processo + contato), IGNORE isso como obrigação — aquilo é só um exemplo, nunca um gabarito. As seções, a ordem e a cena principal nascem SÓ do pedido e do nicho DESTE cliente: podem ser poucas ou muitas, com ou sem hero, com ou sem cena de rolagem. Dois sites nunca podem sair com a mesma cara. Prefira montar a partir dos componentes já aprendidos (a biblioteca) que combinem com o pedido.` },
           { role: "user", content: user },
         ],
         temperature: 0.2,
