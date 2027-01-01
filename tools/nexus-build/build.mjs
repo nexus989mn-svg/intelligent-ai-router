@@ -2696,9 +2696,12 @@ async function remixContent(job, plan) {
   let nImg = 0;
   const sharp = (await import("sharp")).default;
   const imgPlan = Object.entries(out?.imagens ?? {});
-  const toMake = imgPlan.filter(([, v]) => v && typeof v === "object" && (v.gerar || v.busca)).slice(0, 12);
-  const nMade = await buildImages(job, toMake);
-  if (toMake.length) setAgent("Redator");
+  // V72: COPIAR = manter as imagens ORIGINAIS do ZIP. Não gera nem busca imagem nova para trocar a original
+  // (o cliente pediu a cópia fiel: mesmo carro, mesma animação). Só foto ENVIADA pelo cliente entra por cima
+  // (caso string, logo abaixo). Antes, o "fotógrafo" trocava a foto original por uma gerada/buscada — e quando
+  // o gerador estava fora (sem crédito/limite), a imagem sumia ou virava outra.
+  const toMake = [];
+  const nMade = 0;
   for (const [img, pick] of imgPlan.filter(([, v]) => typeof v === "string")) {
     const target = path.join(WORK, String(img).replace(/^\/+/, ""));
     const src = path.join(WORK, ".cliente", String(pick));
