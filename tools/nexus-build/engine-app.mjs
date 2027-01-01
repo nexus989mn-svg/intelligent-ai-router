@@ -351,12 +351,18 @@ export function writeApp(dir, spec) {
 /** Pede a descrição ao modelo e confere (até 3 tentativas). deps: { askText(system, user), event, log } */
 export async function makeApp({ brief, plan, library, current, changes, issues }, deps) {
   const system = [appGuide(), library ? `\nO QUE A BIBLIOTECA DA NEXUS SABE SOBRE ISSO:\n${String(library).slice(0, 4000)}` : ""].join("\n");
+  // V81: quando o pedido é OPERACIONAL (ponto, caixa, catraca, check-in...), o coração é uma AÇÃO, não relatório.
+  // Força a tela de ação como inicial e PROÍBE dashboard de KPIs — senão a IA inventa um painel de gráficos genérico.
+  const operacional = /\b(ponto|bater\s*ponto|bate\s*o\s*ponto|rel[oó]gio\s*de\s*ponto|ponto\s*eletr[oô]nico|check[\s-]?in|checkin|cat[rr]aca|totem|quiosque|kiosk|pdv|frente\s*de\s*caixa|comanda|reconhecimento\s*facial|le[ei]tor\s*facial)\b/i.test(`${brief}\n${plan ?? ""}\n${changes ?? ""}`);
   const base = [
     `Pedido do cliente:\n${brief}`,
     plan ? `Plano aprovado:\n${plan}` : "",
     current ? `Sistema atual (JSON):\n${JSON.stringify(current)}` : "",
     changes ? `O cliente pediu estas mudanças (aplique TODAS e mantenha o resto):\n${changes}` : "",
     issues?.length ? `A conferência achou estes problemas:\n- ${issues.join("\n- ")}` : "",
+    operacional
+      ? 'ESTE APP É OPERACIONAL — o coração dele é uma AÇÃO, não relatório. OBRIGATÓRIO: a tela inicial ("home") é uma tela sob medida em pages[] que EXECUTA a ação pedida (ex.: bater ponto = a câmera tira a foto do funcionário e registra a hora/posto; mostra os registros do dia). Aponte "home" para a chave dessa tela. NÃO faça dashboard de KPIs, gráficos nem painel de gestão: deixe "dashboard":{"widgets":[]}. Crie só as entidades necessárias para essa ação (ex.: funcionários, postos, registros de ponto) e descreva a tela de ação em pages[].brief com o passo a passo (o que aparece, o que o botão faz, o que é salvo).'
+      : "",
     "Devolva o JSON completo do sistema.",
   ].filter(Boolean).join("\n\n");
   let best = null;
