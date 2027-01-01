@@ -523,7 +523,7 @@ export async function callMedia(
     if (m.kind === "tts") return await P.puterSpeech(String(input.text ?? ""), input.language, input.voice);
     return { ok: false, status: 400, errorCode: "bad_request", message: "O Puter não clona voz" };
   }
-  const key = process.env[row.secret_name];
+  const key = (row as ProviderRow & { apiKey?: string }).apiKey || process.env[row.secret_name];
   if (!key)
     return {
       ok: false,

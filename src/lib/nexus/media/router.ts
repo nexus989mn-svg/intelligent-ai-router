@@ -92,7 +92,16 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
     .eq("enabled", true);
   const map = new Map<string, ProviderRow>();
   let puterOk: boolean | null = null;
+  // V87: a chave de um provedor pode estar no AMBIENTE (nome MAIÚSCULO do segredo) OU cadastrada direto na
+  // aba Provedores (a própria chave). Antes a mídia só lia do ambiente, então Gemini/Cloudflare/GPT
+  // cadastrados na aba eram ignorados e sobrava SÓ o Pollinations. Agora resolve os dois jeitos.
+  const resolveKey = (s: any) => {
+    const v = String(s ?? "");
+    if (!v) return "";
+    return /^[A-Z][A-Z0-9_]*$/.test(v) ? (process.env[v] || "") : v;
+  };
   for (const p of data ?? []) {
+    let apiKey = "";
     if (p.slug === "puter") {
       // conta do Puter conectada na aba "Time do Puter" (e o time ligado)
       if (puterOk === null) {
@@ -100,14 +109,18 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
         puterOk = Boolean(await T.ensurePuterToken(admin)) && (await T.puterSettings(admin)).enabled;
       }
       if (!puterOk || p.status === "no_credit") continue;
-    } else if (!process.env[p.secret_name]) continue;
+    } else {
+      apiKey = resolveKey(p.secret_name);
+      if (!apiKey) continue;
+    }
     if (p.status === "error") continue;
     map.set(p.slug, {
       slug: p.slug,
       base_url: p.base_url,
       default_model: p.default_model,
       secret_name: p.secret_name,
-    });
+      ...(apiKey ? { apiKey } : {}),
+    } as ProviderRow);
   }
   // Provedores abertos (sem chave) estão SEMPRE disponíveis — não dependem
   // de cadastro na tabela providers nem de segredo.
