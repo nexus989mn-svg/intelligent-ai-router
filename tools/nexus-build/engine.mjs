@@ -35,7 +35,7 @@ const NAV_OK = new Set(SECTION_TYPES.filter((t) => t !== "marquee" && t !== "cta
 /** O manual que o modelo recebe: catálogo, formato e regras. */
 export function specGuide(components = []) {
   return [
-    "Você NÃO escreve código. Você monta o PLANO do site em JSON, escolhendo seções de um catálogo de componentes prontos e testados (a Nexus transforma o JSON no site).",
+    "Você NÃO escreve código. Você monta o PLANO do site em JSON conforme o PEDIDO deste cliente, escolhendo e combinando os componentes testados do catálogo e os aprendidos (a Nexus transforma o JSON no site). NÃO há molde fixo.",
     "Responda SÓ com o JSON, sem texto antes ou depois, neste formato:",
     `{"brand":{"name":"","tagline":"","city":""},"seo":{"title":"","description":""},"theme":{"mode":"dark|light","bg":"#hex","surface":"#hex","text":"#hex","muted":"#hex","accent":"#hex","accentText":"#hex","fontDisplay":"","fontBody":"","radius":12,"grain":false},"contact":{"whatsapp":"","whatsappMessage":"","instagram":"","email":"","address":"","hours":""},"sections":[{"type":"...","id":"slug","nav":"Rótulo do menu",...}]}`,
     "",
@@ -50,9 +50,9 @@ export function specGuide(components = []) {
       : []),
     "",
     "REGRAS:",
-    "- A primeira seção é hero-layers ou hero-split. Use de 7 a 11 seções, alternando o ritmo (tela cheia, grade, faixa, frase, galeria).",
-    "- Cinematográfico: inclua scroll-story OU horizontal-gallery (de preferência os dois) e pelo menos um entre text-reveal, process e split-media.",
-    "- IMERSÃO (V59): todo negócio que vende produto ou faz algo com as mãos ganha uma seção immersion logo depois da abertura: invente o RITUAL do cliente com os materiais e produtos DELE (não copie a cena de site nenhum) e use como result a foto do resultado pronto. Se o cliente vende produtos, inclua uma seção shop com os produtos que aparecem na cena.",
+    "- SEM MOLDE FIXO: monte o site conforme o PEDIDO deste cliente. Não existe estrutura obrigatória — a quantidade, o tipo e a ordem das seções saem do que o negócio precisa (pode ser enxuto ou longo). Não comece sempre com hero nem repita as mesmas seções em todo site.",
+    "- Use primeiro os COMPONENTES APRENDIDOS que combinarem com o pedido (é a biblioteca da Nexus) e componha-os do jeito que servir a ESTE cliente. Varie o ritmo quando fizer sentido (tela cheia, grade, faixa, frase, galeria), não por obrigação.",
+    "- Cenas imersivas (scroll-story, horizontal-gallery, immersion) são ótimas quando o negócio pede — use quando couber, nunca forçando em todo site.",
     "- Termine com contact (e/ou cta-band) quando houver WhatsApp; location se houver endereço.",
     "- 'nav' (rótulo curto do menu, 1-2 palavras) nas seções principais (4 a 7). Não ponha nav em marquee, cta-band e text-reveal.",
     `- Fontes: fontDisplay entre ${FONTS.display.join(", ")}; fontBody entre ${FONTS.body.join(", ")}.`,
@@ -312,15 +312,12 @@ export function validateSpec(raw, ctx = {}) {
   const hasScene = sections.some((s) => s.type === "custom" && sceneComps.has(s.component));
   // V55: a cena do roteiro pode SER a abertura (aí não tem hero do kit em cima dela)
   const openingOk = ctx.opening && sections[0]?.type === "custom" && sections[0].component === ctx.opening;
-  if (ctx.opening && !openingOk) errors.push(`A primeira seção tem que ser a cena de abertura {"type":"custom","component":"${ctx.opening}"} (ela substitui o hero).`);
-  if (!ctx.opening && (!sections.length || !/^hero-/.test(sections[0].type))) errors.push("A primeira seção tem que ser hero-layers ou hero-split.");
-  if (!hasScene && !sections.some((s) => s.type === "scroll-story" || s.type === "horizontal-gallery" || s.type === "immersion")) errors.push("Falta a cena assinatura: inclua scroll-story ou horizontal-gallery.");
-  // com cena sob medida o ritmo é do roteiro; sem cena, o kit pede variedade
-  if (!hasScene && !sections.some((s) => ["text-reveal", "process", "split-media"].includes(s.type))) errors.push("Inclua pelo menos um entre text-reveal, process e split-media.");
-  if (sections.length < (hasScene ? 4 : 6)) errors.push(`Só ${sections.length} seções: use ${hasScene ? "de 5 a 10" : "de 7 a 11"}.`);
-  if (contact.whatsapp && !sections.some((s) => s.type === "contact" || s.type === "cta-band")) errors.push("Tem WhatsApp: termine com contact e/ou cta-band.");
-  const navCount = sections.filter((s) => s.nav).length;
-  if (navCount < 3) errors.push(`Só ${navCount} seções no menu: ponha "nav" em 4 a 7 seções principais.`);
+  // V84: SEM molde fixo. O site é montado conforme o PEDIDO (a biblioteca escolhe/combina as cenas). Só
+  // checamos o que é funcional — não estrutura obrigatória. Se o dono marcou uma cena de abertura, ela vem
+  // primeiro; precisa de ao menos uma seção; e, tendo WhatsApp, precisa de um jeito de falar.
+  if (ctx.opening && !openingOk) errors.push(`A primeira seção tem que ser a cena de abertura {"type":"custom","component":"${ctx.opening}"}.`);
+  if (!sections.length) errors.push("O site precisa de pelo menos uma seção.");
+  if (contact.whatsapp && !sections.some((s) => s.type === "contact" || s.type === "cta-band")) errors.push("Tem WhatsApp: inclua uma seção contact ou cta-band para o cliente falar.");
 
   return { spec: { brand, seo, theme, contact, sections }, errors: [...new Set(errors)].slice(0, 25) };
 }
@@ -328,14 +325,10 @@ export function validateSpec(raw, ctx = {}) {
 /** Completa o que faltou depois das tentativas (a Nexus nunca entrega sem abertura, cena, menu e contato). */
 export function completeSpec(spec) {
   const s = structuredClone(spec);
-  const openingScene = s.sections[0]?.type === "custom";
-  if (!s.sections.length || (!/^hero-/.test(s.sections[0].type) && !openingScene))
+  // V84: sem molde fixo — NÃO força hero de abertura nem enfia a cena "Como fazemos". O site fica com as
+  // seções que o pedido gerou. Só garante uma abertura mínima se, por algum motivo, vier totalmente vazio.
+  if (!s.sections.length)
     s.sections.unshift({ type: "hero-layers", id: "inicio", nav: "Início", title: s.brand.name || "Bem-vindo", subtitle: s.brand.tagline, cta: s.contact.whatsapp ? "Falar no WhatsApp" : undefined, background: { src: "", alt: "" } });
-  if (!s.sections.some((x) => x.type === "scroll-story" || x.type === "horizontal-gallery" || x.type === "immersion" || x.type === "custom")) {
-    const feats = s.sections.find((x) => x.type === "feature-grid");
-    if (feats?.items?.length >= 3)
-      s.sections.splice(Math.min(2, s.sections.length), 0, { type: "scroll-story", id: "como-fazemos", nav: "Como fazemos", title: feats.title, steps: feats.items.slice(0, 5).map((it) => ({ title: it.title, text: it.text, media: { src: "", alt: it.title } })) });
-  }
   if (s.contact.whatsapp && !s.sections.some((x) => x.type === "contact" || x.type === "cta-band"))
     s.sections.push({ type: "contact", id: "contato", nav: "Contato", title: "Fale com a gente", options: [] });
   let navs = s.sections.filter((x) => x.nav).length;
