@@ -152,7 +152,15 @@ export function NexusChatPanel() {
   const [forcedSkills, setForcedSkills] = useState<string[]>([]);
   const [plusOpen, setPlusOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
-  // Claude no Puter: usado primeiro quando o pedido ativa uma skill
+  // Nexus X: prioridade DEV.AI na criação de sites e sistemas; a fila original segue como fallback.
+  const [nexusX, setNexusX] = useState(false);
+  useEffect(() => {
+    try { setNexusX(localStorage.getItem("nexus-x-enabled") === "1"); } catch { /* sem armazenamento */ }
+  }, []);
+  const toggleNexusX = () => setNexusX((v) => {
+    try { localStorage.setItem("nexus-x-enabled", v ? "0" : "1"); } catch { /* sem armazenamento */ }
+    return !v;
+  });
   const [puter, setPuter] = useState(false);
   useEffect(() => setPuter(puterOn()), []);
   // Modo Turbo: lembra a escolha neste aparelho
@@ -272,6 +280,7 @@ export function NexusChatPanel() {
           agentSlug: activeId ? undefined : agentSlug,
           regenerate: p.regenerate ?? false,
           puter,
+          nexusX,
           turbo,
         },
       });
@@ -726,28 +735,17 @@ export function NexusChatPanel() {
                 </button>
                 <button
                   role="menuitem"
-                  title="Quando um pedido usa skill, a Nexus chama o Claude no Puter primeiro"
-                  onClick={async () => {
+                  title="Quando ligado, DEV.AI / Claude Opus é chamado primeiro ao criar site ou sistema. Se falhar, a fila original continua."
+                  onClick={() => {
                     setPlusOpen(false);
-                    if (puter) {
-                      await disconnectPuter();
-                      setPuter(false);
-                      toast.success("Claude no Puter desligado");
-                      return;
-                    }
-                    try {
-                      await connectPuter();
-                      setPuter(true);
-                      toast.success("Claude no Puter ligado: pedidos com skill vão primeiro para ele");
-                    } catch (e: any) {
-                      toast.error(String(e?.message ?? "Não deu para conectar ao Puter"));
-                    }
+                    toggleNexusX();
+                    toast.success(nexusX ? "Nexus X desligada" : "Nexus X ligada: DEV.AI será a primeira tentativa na criação de projetos");
                   }}
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm hover:bg-white/[0.07]"
                 >
-                  <Sparkles className="size-4 text-primary" /> Claude no Puter{" "}
-                  <span className={puter ? "text-[var(--color-cyan)]" : "text-muted-foreground"}>
-                    {puter ? "(ligado)" : "(conectar)"}
+                  <Sparkles className="size-4 text-primary" /> Nexus X{" "}
+                  <span className={nexusX ? "text-[var(--color-cyan)]" : "text-muted-foreground"}>
+                    {nexusX ? "(ligada)" : "(desligada)"}
                   </span>
                 </button>
                 <button
