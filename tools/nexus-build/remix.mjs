@@ -320,9 +320,19 @@ export function collectTexts(dir, files = walk(dir)) {
   return [...found.keys()].slice(0, 450);
 }
 
-/** Imagens do site estudado (o que pode ser trocado pelas fotos do cliente). */
+/** Imagens do site estudado (o que pode ser trocado pelas fotos do cliente).
+ *  V88: antes pegava TODA imagem (inclusive lixo: pixel de rastreio, ícone, sprite, chrome da página),
+ *  então vinha imagem errada. Agora corta os nomes de lixo e as raster muito pequenas por BYTES
+ *  (conteúdo real é maior); SVG fica de fora do corte por bytes (um SVG pequeno ainda pode ser ilustração). */
 export function collectImages(dir, files = walk(dir)) {
-  return files.filter((f) => IMG_EXT.test(f) && !/(^|\/)(cliente|favicon)/i.test(f) && !/icon|logo-?small|sprite/i.test(path.basename(f)));
+  return files.filter((f) => {
+    if (!IMG_EXT.test(f)) return false;
+    const base = path.basename(f);
+    if (/(^|\/)(cliente|favicon)/i.test(f)) return false;
+    if (/icon|logo-?small|sprite|pixel|spacer|1x1|tracking|beacon|placeholder|badge|flag-/i.test(base)) return false;
+    if (/\.svg$/i.test(f)) return true;
+    try { return fs.statSync(path.join(dir, f)).size >= 6000; } catch { return true; }
+  });
 }
 
 /** Contatos do site estudado (WhatsApp, telefone, e-mail, Instagram) — nunca podem ficar no site do cliente. */

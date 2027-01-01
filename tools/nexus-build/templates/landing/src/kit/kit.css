@@ -196,7 +196,9 @@
 .kit-custom { overflow: clip; overflow-clip-margin: 0px; }
 /* V47: foto nunca estica nem passa da largura */
 .kit img { max-width: 100%; }
-.kit-custom img:not([data-fit="contain"]) { object-fit: cover; }
+/* V88: TODA imagem do kit usa cover (antes só as custom), pra nenhuma sair esticada/deformada.
+   Preserva as marcadas data-fit="contain" e o logo (que é contain). */
+.kit img:not([data-fit="contain"]):not(.kit-brand__logo) { object-fit: cover; }
 
 /* V45: só a foto ativa da história faz o zoom lento (as escondidas não animam) */
 .kit-story__frame .kit-media { transform: scale(1); transition: transform 6s ease-out; }
