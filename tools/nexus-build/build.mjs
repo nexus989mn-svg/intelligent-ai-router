@@ -1071,7 +1071,9 @@ export async function qualityGate(job, res, fixes, options = {}) {
 
 /** No AJUSTE: precisa (re)gerar/buscar imagem? Sim se o dono falou de imagem/foto, ou se o site está sem nenhuma. */
 function imagesNeeded(job) {
-  if (/imag|foto|bombom|gener|banner|visual/i.test(String(job.changes || ""))) return true;
+  // V90: além de "imagem/foto", reconhece reclamação de qualidade visual (deformada, esticada, borrada…)
+  // e pedido de troca, pra "troca essa imagem" / "tá deformada, faz outra" SEMPRE regerar a imagem.
+  if (/imag|foto|bombom|gener|banner|visual|deform|estica|borrad|distorc|pixelad|esquisit|horrend|outra foto|outra imag/i.test(String(job.changes || ""))) return true;
   try {
     const dir = path.join(WORK, "public", "assets");
     return !(fs.existsSync(dir) && fs.readdirSync(dir).some((f) => /\.(png|jpe?g|webp|gif|avif)$/i.test(f)));
