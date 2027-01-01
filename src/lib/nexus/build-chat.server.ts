@@ -258,8 +258,9 @@ export async function readIntent(db: any, text: string, project: string): Promis
     if (ask) return { intent: "falta", ask } as any;
     const w = raw.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
     const hit = (["pedido", "pergunta", "comentario", "conversa"] as Intent[]).find((k) => w.includes(k));
-    // regra clara de pedido (verbo de ação sem "?") vence dúvida da IA para não travar correção pedida
-    if (hit) return rule === "pedido" && hit === "comentario" ? "pedido" : hit;
+    // V74: ação clara (verbo de ação e SEM "?") SEMPRE vence o chute da IA. Antes só corrigia "comentario";
+    // agora também quando a IA chutava "pergunta"/"conversa" — era isso que jogava um pedido no papo "responda sim".
+    if (hit) return rule === "pedido" ? "pedido" : hit;
   } catch {}
   return rule;
 }
@@ -330,7 +331,7 @@ const INTERVIEW_FOOTER =
   "\n\n---\nResponda aqui no chat (pode ser tudo numa mensagem, ex.: \"Q1 sim, Q2 prefiro …, conceito 2\"). Para seguir com as minhas recomendações, escreva **pode seguir**.";
 
 /** Uma rodada de perguntas. done = não sobrou decisão relevante (vai para o plano). */
-export async function interviewRound(db: any, type: BuildType, brief: string, transcript: string, round: number, nexusX = false) {
+export async function interviewRound(db: any, type: BuildType, brief: string, transcript: string, round: number) {
   const { buildSkills, studiesFor, briefEmbedding } = await import("./build.server");
   const skills = await buildSkills(db, "plan", type);
   const studies = await studiesFor(db, type, brief, await briefEmbedding(brief)).catch(() => ({ top: [] as any[] }));
@@ -351,11 +352,7 @@ export async function interviewRound(db: any, type: BuildType, brief: string, tr
   const { runGateway } = await import("./gateway");
   const { puterTargets } = await import("./puter-team.server");
   const { STRONG_FALLBACK } = await import("./build-quality");
-  // Nexus X entra primeiro, mas preserva integralmente o time Puter e os fallbacks fortes.
-  const puter = [
-    ...(nexusX ? [{ provider_slug: "devai", model_id: "claude-opus-5-6" }] : []),
-    ...(await puterTargets(db, "design")),
-  ];
+  const puter = await puterTargets(db, "design");
   const r = await runGateway(
     db,
     {
@@ -416,7 +413,7 @@ export function mergeAssets(...lists: ChatAsset[][]): ChatAsset[] {
 /** Um turno do modo projeto no chat. Devolve o texto e o meta da resposta da Nexus. */
 export async function projectChatTurn(
   db: any,
-  p: { conversationId: string; message: string; attachments: { kind: string; name: string; data: string; mode?: string; path?: string }[]; userId: string | null; nexusX?: boolean },
+  p: { conversationId: string; message: string; attachments: { kind: string; name: string; data: string; mode?: string; path?: string }[]; userId: string | null },
 ): Promise<{ content: string; meta: ProjectMeta; passthrough?: boolean; projectNote?: string; pendingChange?: string }> {
   const { data: last } = await db
     .from("nexus_messages")
@@ -498,7 +495,9 @@ export async function projectChatTurn(
       const queued = [...((m.queued ?? []) as any[]), { text: p.message.slice(0, 2000), conversationId: p.conversationId, userId: p.userId, assets: newAssets, at: new Date().toISOString() }].slice(-8);
       await db.from("mq_jobs").update({ meta: { ...m, queued } }).eq("id", job.id);
       return {
-        content: `Anotado${queued.length > 1 ? ` (${queued.length} pedidos na fila)` : ""}. Assim que esta versão terminar, eu começo o ajuste sozinha com: "${p.message.slice(0, 160)}". Enquanto isso, pode me perguntar o que quiser.`,
+        // V74: sem repetir a frase do dono. Deixa claro que AGORA tem uma construção rodando e o pedido
+        // dele emenda automático quando ela acabar — ou ele cancela a atual pra começar já.
+        content: `Tem uma construção rodando agora, então começo o teu assim que ela terminar — **automático, sem você repetir**.${queued.length > 1 ? ` (são ${queued.length} pedidos teus na fila)` : ""} Se quiser que eu comece o teu **agora**, toca em **Cancelar** na construção atual.`,
         meta: { tool: "project", phase: "info" },
       };
     }
@@ -584,7 +583,7 @@ export async function projectChatTurn(
       go = wantsToSkipInterview(p.message) || round > 3;
     }
     if (!go) {
-      const q = await interviewRound(db, type, brief, transcript, round, Boolean(p.nexusX));
+      const q = await interviewRound(db, type, brief, transcript, round);
       if (!q.done)
         return {
           content: `${round === 1 ? "Antes de montar o plano, preciso decidir algumas coisas com você.\n\n" : ""}${q.markdown}${INTERVIEW_FOOTER}`,
@@ -601,7 +600,6 @@ export async function projectChatTurn(
       brief: `${brief}${visual ? `\n\nEstilo das fotos de referência: ${visual}` : ""}${youtube.length ? `\n\nVídeos do YouTube para INCORPORAR no site (iframe ${youtube.join(", ")}; não baixar): coloque onde fizer sentido.` : ""}${assets.some((a) => a.mode === "site") ? `\n\nFotos do cliente para usar no site: ${assets.filter((a) => a.mode === "site").map((a) => a.name).join(", ")}` : ""}`.slice(0, 6000),
       feedback: replanning ? p.message : "",
       previous: replanning ? prev!.plan : null,
-      nexusX: Boolean(p.nexusX),
     }),
     p.userId,
   );
