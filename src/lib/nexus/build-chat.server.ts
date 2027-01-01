@@ -208,13 +208,15 @@ export function isQuestion(text: string) {
 }
 
 /** V58.3: só vira correção quando o dono PEDE (verbo de ação). Elogio, conversa e comentário ela responde. */
-const ACTION = "(corrig\\w*|arrum\\w*|ajeit\\w*|consert\\w*|troc\\w*|mud\\w*|coloc\\w*|p[õo]e|ponha|bot\\w*|tir[ae]|tira\\w*|remov\\w*|apag\\w*|adicion\\w*|acrescent\\w*|aument\\w*|diminu\\w*|refa[zç]\\w*|fa[zç]a?|deix[ae]|ajust\\w*|inclu[ia]\\w*|substitu\\w*|us[ae]|mov[ea]|tent\\w*|continu\\w*|centraliz\\w*|alinh\\w*)";
+const ACTION = "(corrig\\w*|arrum\\w*|ajeit\\w*|consert\\w*|troc\\w*|mud\\w*|coloc\\w*|p[õo]e|ponha|bot\\w*|tir[ae]|tira\\w*|remov\\w*|apag\\w*|adicion\\w*|acrescent\\w*|aument\\w*|diminu\\w*|refa[zç]\\w*|fa[zç]\\w*|constr[óo]i|constru\\w*|deix\\w*|ajust\\w*|inclu[ia]\\w*|substitu\\w*|us[ae]|mov[ea]|tent\\w*|continu\\w*|centraliz\\w*|alinh\\w*)";
 export function isChangeRequest(text: string) {
   const t = text.trim().toLowerCase().replace(/^(ei|oi|ô|ow|nexus|então|entao|agora|e|mas|só|so|tá|ta|beleza|ok|vai|bora|por favor|pfv|pf)[,!\s]+/g, "");
   if (new RegExp(`^${ACTION}\\b`).test(t)) return true;
   if (new RegExp(`\\b(pode|poderia|consegue|quero que (você|vc|voce)?|preciso que (você|vc|voce)?|tem que|tenque|tem q|precisa)\\s+(você\\s+|vc\\s+)?${ACTION}\\b`).test(t)) return true;
   // "te pedi pra trocar…" (cobrança de um pedido que não foi feito) também é pedido
   if (new RegExp(`\\b(te |eu )?(pedi|falei|mandei)\\s+(pra|para|que|vc|você|voce)\\s+(você\\s+|vc\\s+)?${ACTION}\\b`).test(t)) return true;
+  // V82: imperativo do dono "(é) pra construir/fazer/deixar…" — jeito que ele fala direto. (Pergunta já saiu antes.)
+  if (new RegExp(`\\b(é |e )?p(ra|ara)\\s+(você\\s+|vc\\s+)?${ACTION}\\b`).test(t)) return true;
   return new RegExp(`([.,!;]|\\b(mas|por[ée]m|só|so|e|então|entao|aí|ai|agora))\\s*${ACTION}\\b`).test(t);
 }
 export function isYes(text: string) {
@@ -232,6 +234,10 @@ export function intentByRules(text: string): Intent {
 }
 export async function readIntent(db: any, text: string, project: string): Promise<Intent> {
   const rule = intentByRules(text);
+  // V82: ordem clara (verbo de ação e sem "?") executa na HORA — não pergunta detalhe nem pede confirmação.
+  // Era o chute da IA ("falta: qual modelo", "pergunta") que jogava um pedido claro no "assim que você responder
+  // eu mudo". Com a regra dizendo "pedido", nem chama a IA: faz.
+  if (rule === "pedido") return "pedido";
   try {
     const { runGateway } = await import("./gateway");
     const r = await runGateway(db, {
@@ -309,7 +315,7 @@ export async function startQueuedAdjust(db: any, jobId: string) {
         }),
         queued[queued.length - 1]!.userId ?? null,
       );
-      content = `Versão pronta. Já comecei o ajuste que você pediu durante a construção:\n${changes}`;
+      content = `Seguindo com o que você pediu durante a construção:\n${changes}`;
       meta = { tool: "project", phase: "build", jobId: r.id, rootId: (job.meta?.root_id as string | undefined) ?? job.id, type: job.meta?.type, plan: job.meta?.plan, ok: true };
     } catch (e: any) {
       content = `Não consegui começar o ajuste anotado: ${String(e?.message ?? e).slice(0, 200)}`;
@@ -331,7 +337,7 @@ const INTERVIEW_FOOTER =
   "\n\n---\nResponda aqui no chat (pode ser tudo numa mensagem, ex.: \"Q1 sim, Q2 prefiro …, conceito 2\"). Para seguir com as minhas recomendações, escreva **pode seguir**.";
 
 /** Uma rodada de perguntas. done = não sobrou decisão relevante (vai para o plano). */
-export async function interviewRound(db: any, type: BuildType, brief: string, transcript: string, round: number, nexusX = false) {
+export async function interviewRound(db: any, type: BuildType, brief: string, transcript: string, round: number) {
   const { buildSkills, studiesFor, briefEmbedding } = await import("./build.server");
   const skills = await buildSkills(db, "plan", type);
   const studies = await studiesFor(db, type, brief, await briefEmbedding(brief)).catch(() => ({ top: [] as any[] }));
@@ -353,7 +359,6 @@ export async function interviewRound(db: any, type: BuildType, brief: string, tr
   const { puterTargets } = await import("./puter-team.server");
   const { STRONG_FALLBACK } = await import("./build-quality");
   const puter = await puterTargets(db, "design");
-  const nexusTargets = nexusX ? [{ provider_slug: "devai", model_id: "claude-opus-5-6" }] : [];
   const r = await runGateway(
     db,
     {
@@ -364,7 +369,7 @@ export async function interviewRound(db: any, type: BuildType, brief: string, tr
       temperature: 0.4,
       max_tokens: 3500,
     },
-    { specialty: "code" as any, targets: [...nexusTargets, ...puter, ...STRONG_FALLBACK.filter((t) => !puter.some((x) => x.provider_slug === t.provider_slug) && !nexusTargets.some((x) => x.provider_slug === t.provider_slug))] },
+    { specialty: "code" as any, targets: [...puter, ...STRONG_FALLBACK.filter((t) => !puter.some((x) => x.provider_slug === t.provider_slug))] },
   );
   if (!r.ok) throw new Error(r.error ?? "IA indisponível para a entrevista");
   const text = String(r.text ?? "").trim();
@@ -414,7 +419,7 @@ export function mergeAssets(...lists: ChatAsset[][]): ChatAsset[] {
 /** Um turno do modo projeto no chat. Devolve o texto e o meta da resposta da Nexus. */
 export async function projectChatTurn(
   db: any,
-  p: { conversationId: string; message: string; attachments: { kind: string; name: string; data: string; mode?: string; path?: string }[]; userId: string | null; nexusX?: boolean },
+  p: { conversationId: string; message: string; attachments: { kind: string; name: string; data: string; mode?: string; path?: string }[]; userId: string | null },
 ): Promise<{ content: string; meta: ProjectMeta; passthrough?: boolean; projectNote?: string; pendingChange?: string }> {
   const { data: last } = await db
     .from("nexus_messages")
@@ -496,9 +501,9 @@ export async function projectChatTurn(
       const queued = [...((m.queued ?? []) as any[]), { text: p.message.slice(0, 2000), conversationId: p.conversationId, userId: p.userId, assets: newAssets, at: new Date().toISOString() }].slice(-8);
       await db.from("mq_jobs").update({ meta: { ...m, queued } }).eq("id", job.id);
       return {
-        // V74: sem repetir a frase do dono. Deixa claro que AGORA tem uma construção rodando e o pedido
-        // dele emenda automático quando ela acabar — ou ele cancela a atual pra começar já.
-        content: `Tem uma construção rodando agora, então começo o teu assim que ela terminar — **automático, sem você repetir**.${queued.length > 1 ? ` (são ${queued.length} pedidos teus na fila)` : ""} Se quiser que eu comece o teu **agora**, toca em **Cancelar** na construção atual.`,
+        // V82: nada é cancelado. O pedido entra na construção que está rodando e ela segue com ele dentro,
+        // sozinha — sem jogar "Cancelar" nem "espera terminar" para o dono.
+        content: `Beleza — já peguei "${p.message.slice(0, 120)}" e vou emendar na construção que tá rodando, sem parar.${queued.length > 1 ? ` (${queued.length} pedidos teus entram nessa)` : ""} Continua aí embaixo.`,
         meta: { tool: "project", phase: "info" },
       };
     }
@@ -584,7 +589,7 @@ export async function projectChatTurn(
       go = wantsToSkipInterview(p.message) || round > 3;
     }
     if (!go) {
-      const q = await interviewRound(db, type, brief, transcript, round, Boolean(p.nexusX));
+      const q = await interviewRound(db, type, brief, transcript, round);
       if (!q.done)
         return {
           content: `${round === 1 ? "Antes de montar o plano, preciso decidir algumas coisas com você.\n\n" : ""}${q.markdown}${INTERVIEW_FOOTER}`,
@@ -601,7 +606,6 @@ export async function projectChatTurn(
       brief: `${brief}${visual ? `\n\nEstilo das fotos de referência: ${visual}` : ""}${youtube.length ? `\n\nVídeos do YouTube para INCORPORAR no site (iframe ${youtube.join(", ")}; não baixar): coloque onde fizer sentido.` : ""}${assets.some((a) => a.mode === "site") ? `\n\nFotos do cliente para usar no site: ${assets.filter((a) => a.mode === "site").map((a) => a.name).join(", ")}` : ""}`.slice(0, 6000),
       feedback: replanning ? p.message : "",
       previous: replanning ? prev!.plan : null,
-      nexusX: Boolean(p.nexusX),
     }),
     p.userId,
   );

@@ -238,6 +238,11 @@ export async function runGateway(
     }
   }
 
+  // V83: mesmo com especialidade/targets, quem deu 429/timeout/sem-crédito há pouco vai para o FIM.
+  // Sem isso o OpenRouter no limite do dia era reordenado pra frente e tentado PRIMEIRO em toda
+  // chamada (429), segurando o chat/plano/build por minutos antes de cair no Gemini.
+  ordered = demoteRecentFailures(ordered as any[]) as typeof ordered;
+
   let attempts = 0;
   const tried: string[] = [];
 
@@ -579,6 +584,8 @@ export async function runGatewayStream(
       /* aditivo */
     }
   }
+  // V83: idem no streaming — rebaixa quem falhou há pouco (antes o stream nunca rebaixava ninguém).
+  streamOrder = demoteRecentFailures(streamOrder as any[]) as typeof streamOrder;
 
   streamOrder = streamOrder.filter((p) => p.slug !== "puter" || streamModels.has("puter"));
   if (streamOrder.some((p) => p.slug === "puter")) {
