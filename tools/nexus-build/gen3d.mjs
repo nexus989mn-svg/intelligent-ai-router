@@ -12,6 +12,9 @@ export const SPACES = [
   { id: "tencent/Hunyuan3D-2", name: "Hunyuan3D-2", main: /^\/?generation_all$/, alt: /^\/?shape_generation$/ },
   { id: "trellis-community/TRELLIS", name: "TRELLIS", main: /^\/?image_to_3d$/, after: /^\/?extract_glb$/ },
   { id: "stabilityai/TripoSR", name: "TripoSR", main: /^\/?generate$/ },
+  // V86: mais um Space grátis do HF como reserva (1 chamada imagem→glb). Se estiver fora do ar ou mudar o
+  // endpoint, ele só pula (como os outros). Nunca é pago — é Space grátis, igual aos de cima.
+  { id: "stabilityai/stable-fast-3d", name: "Stable-Fast-3D", main: /run|generate|image.?to.?3d/i },
 ];
 
 /** acha o primeiro arquivo .glb (ou .obj) numa resposta do Gradio, em qualquer profundidade */
@@ -39,7 +42,10 @@ export function argsFor(params, image) {
   for (const p of params ?? []) {
     const n = String(p.parameter_name ?? p.label ?? "").toLowerCase();
     const comp = String(p.component ?? "").toLowerCase();
-    if (comp === "image" && !/mv_|multi|back|left|right/.test(n)) args[p.parameter_name] = image;
+    // V86: reconhece mais formatos de campo de imagem (Image, ImageEditor, imageslider, campo "foto/img"…).
+    // Antes só pegava component === "image" exato, aí muitos Spaces recebiam a imagem vazia e a textura
+    // saía errada ("não reconhece a imagem"). Segue excluindo os slots de múltiplas vistas (mv_, back…).
+    if ((comp.includes("image") || /^(image|img|imagem|imagen|photo|foto|input_image)s?$/.test(n)) && !/mv_|multi|back|left|right/.test(n)) args[p.parameter_name] = image;
     else if (/rembg|remove|background/.test(n)) args[p.parameter_name] = true;
     else if (/randomize/.test(n)) args[p.parameter_name] = false;
     else if (/^seed$/.test(n)) args[p.parameter_name] = 1234;
