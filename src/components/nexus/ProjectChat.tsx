@@ -24,6 +24,21 @@ import {
 import { projectApprove, projectCancel, projectRetry, projectStatus } from "@/lib/nexus/build-chat.functions";
 import { buildApprove } from "@/lib/nexus/build.functions";
 
+// V75: spinner que cicla vários quadrinhos (igual barra de status de terminal), não só girando
+const SPIN_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+function LiveSpinner({ className = "" }: { className?: string }) {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setI((n) => (n + 1) % SPIN_FRAMES.length), 90);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <span className={`inline-block w-3 shrink-0 text-center font-mono leading-none text-primary ${className}`} aria-hidden>
+      {SPIN_FRAMES[i]}
+    </span>
+  );
+}
+
 export function ProjectPlanActions({
   messageId,
   approved,
@@ -124,7 +139,8 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
     refetchInterval: (query) => {
       const d = query.state.data as any;
       // continua olhando enquanto há pedido anotado esperando virar ajuste
-      return !d || ["queued", "running"].includes(d.status) || (d.queuedCount > 0 && !d.nextMessage) ? 3000 : false;
+      // V75: atualiza mais rápido enquanto constrói, pra as etapas aparecerem quase em tempo real
+      return !d || ["queued", "running"].includes(d.status) || (d.queuedCount > 0 && !d.nextMessage) ? 2000 : false;
     },
   });
   const [device, setDevice] = useState<"desktop" | "celular">("desktop");
@@ -216,6 +232,19 @@ export function ProjectLive({ jobId, conversationId, onMessage, order = 0 }: { j
           </button>
         )}
       </div>
+
+      {/* V75: linha AO VIVO do que ela está fazendo AGORA (o passo/ação mais recente), com pulso, igual barra de status */}
+      {running && (
+        <p className="flex items-center gap-2 border-b border-white/[0.07] px-3 py-1.5 text-[11px] text-foreground" aria-live="polite">
+          <LiveSpinner />
+          <span className="truncate">{String((d.events as any[])[d.events.length - 1]?.text ?? d.stage ?? "começando…").slice(0, 160)}</span>
+          <span className="ml-0.5 inline-flex shrink-0 gap-0.5">
+            <span className="size-1 animate-bounce rounded-full bg-primary/70 [animation-delay:-0.3s]" />
+            <span className="size-1 animate-bounce rounded-full bg-primary/70 [animation-delay:-0.15s]" />
+            <span className="size-1 animate-bounce rounded-full bg-primary/70" />
+          </span>
+        </p>
+      )}
 
       {running && d.queuedCount > 0 && (
         <p className="border-b border-white/[0.07] px-3 py-1.5 text-[11px] text-primary">
