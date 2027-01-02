@@ -2,7 +2,7 @@
 // Server-only. Não altera o Gateway (fila principal) nem a Project Queue.
 import { hfQuotaMessage } from "../hf-quota";
 import type { ProviderRow } from "../adapters";
-import { KEYLESS_PROVIDERS, MEDIA_MODELS, queueOf, type MediaKind } from "./catalog";
+import { GPU_PROVIDERS, KEYLESS_PROVIDERS, MEDIA_MODELS, queueOf, type MediaKind } from "./catalog";
 import { callMedia, type MediaInput } from "./providers";
 import {
   catalogModel,
@@ -109,11 +109,12 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
         puterOk = Boolean(await T.ensurePuterToken(admin)) && (await T.puterSettings(admin)).enabled;
       }
       if (!puterOk || p.status === "no_credit") continue;
-    } else if (p.slug === "kaggle" || p.slug === "kaggle-hd") {
-      // Sua GPU do Kaggle (kaggle = notebook 1; kaggle-hd = notebook 2: XTTS + vídeo).
+    } else if (GPU_PROVIDERS.has(p.slug)) {
+      // Família de GPU grátis (kaggle, kaggle-hd, colab, lightning, saturn, paperspace).
       // Sem chave. Só precisa da URL do túnel no base_url.
-      // Health-check: só entra na fila se o túnel estiver no ar (aparece ativo
-      // sozinho quando você liga o notebook; some quando desliga, sem travar).
+      // Health-check: só entra na fila a que estiver no ar (aparece ativa sozinha quando
+      // você liga o notebook; some quando desliga/fila, sem travar). É isso que dá o
+      // failover — a Nexus usa QUALQUER uma que responder /health.
       if (!p.base_url) continue;
       const root = String(p.base_url).replace(/\/+$/, "").replace(/\/v1$/, "");
       try {

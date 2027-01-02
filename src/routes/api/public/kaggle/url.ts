@@ -5,13 +5,15 @@
 //     url   = a URL atual do túnel (trycloudflare / ngrok)
 //     token = o segredo compartilhado (KAGGLE_URL_TOKEN ou o padrão embutido)
 import { createFileRoute } from "@tanstack/react-router";
+import { GPU_PROVIDERS } from "@/lib/nexus/media/catalog";
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 // Segredo compartilhado com os notebooks. Pode ser trocado por env na Nexus.
 const TOKEN = process.env.KAGGLE_URL_TOKEN || "nxkg_k29fJ4aQ7pR1vX8s";
-const ALLOWED = new Set(["kaggle", "kaggle-hd"]);
+// Família de GPU grátis: kaggle, kaggle-hd, colab, lightning, saturn, paperspace.
+const ALLOWED = GPU_PROVIDERS;
 const URL_OK =
   /^https:\/\/[-\w.]+\.(trycloudflare\.com|ngrok-free\.app|ngrok\.app|ngrok\.io|ngrok\.dev)(\/.*)?$/i;
 

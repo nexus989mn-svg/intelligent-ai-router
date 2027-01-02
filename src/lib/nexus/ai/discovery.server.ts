@@ -10,6 +10,7 @@ import {
 } from "./capabilities";
 import { OMNIROUTE_SLUG, omniConfig, resolveOmniRow } from "./omniroute";
 import type { Capability } from "./specialties";
+import { GPU_PLATFORMS_FULL } from "../media/catalog";
 
 const TIMEOUT_MS = 20_000;
 
@@ -41,9 +42,11 @@ export type DiscoverResult =
 
 /** Lista os modelos de um provedor cadastrado. */
 export async function discoverModels(p0: ProviderRow): Promise<DiscoverResult> {
-  // Kaggle é on-demand (liga só quando chamado): não proba ao vivo (dá 1016/530 com o notebook desligado).
-  // O notebook 2 (kaggle-hd) é só mídia (voz/vídeo), não tem LLM → catálogo de texto vazio.
-  if (p0.slug === "kaggle-hd") return { ok: true, models: [] };
+  // GPU grátis é on-demand (liga só quando chamado): não proba ao vivo (dá 1016/530 desligado).
+  // kaggle-hd e as plataformas extras (colab/lightning/saturn/paperspace) são usadas via a fila
+  // de MÍDIA (imagem/voz/vídeo), não pelo gateway de texto → catálogo de texto vazio.
+  if (p0.slug === "kaggle-hd" || (GPU_PLATFORMS_FULL as readonly string[]).includes(p0.slug))
+    return { ok: true, models: [] };
   // O notebook 1 (kaggle) serve 4 LLMs de texto. Registramos FIXO pra aparecerem no gateway
   // mesmo com o notebook desligado (a chamada em si liga via auto-start).
   if (p0.slug === "kaggle") {

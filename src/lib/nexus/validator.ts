@@ -1,6 +1,7 @@
 // Real provider validation: discover models, score them, pick the best free
 // model, run a real test request. Server-only.
 import { callProvider, getProviderSecret, type ProviderRow } from "./adapters";
+import { GPU_PROVIDERS } from "./media/catalog";
 
 export type DiscoveredModel = {
   id: string;
@@ -318,7 +319,7 @@ export async function validateProvider(
   // Kaggle é ON-DEMAND: o notebook liga só quando é chamado (auto-start). Quando ninguém
   // está usando, o túnel fica fora do ar DE PROPÓSITO — validar aqui só gerava erro 1016/530
   // e DESLIGAVA o provedor à toa. Então não validamos: mantemos ligado e seguimos.
-  if (p.slug === "kaggle" || p.slug === "kaggle-hd") {
+  if (GPU_PROVIDERS.has(p.slug)) {
     await admin
       .from("providers")
       .update({ status: "active", enabled: true, last_error: null })
@@ -337,7 +338,7 @@ export async function validateProvider(
       test_error: null,
       final_status: "active",
       is_limited: false,
-      message: "on-demand (Kaggle liga quando chamado)",
+      message: "on-demand (GPU grátis liga quando chamada)",
     };
   }
 

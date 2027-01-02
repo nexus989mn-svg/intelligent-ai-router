@@ -2,6 +2,7 @@
 // Server-only. Não altera os adapters de chat existentes.
 import type { ProviderRow } from "../adapters";
 import type { MediaModel } from "./catalog";
+import { GPU_PROVIDERS } from "./catalog";
 
 export type MediaErrorCode =
   "auth" | "no_credit" | "rate_limit" | "timeout" | "unavailable" | "bad_request" | "unknown";
@@ -553,8 +554,9 @@ async function kaggleVideo(root: string, model: string, input: MediaInput): Prom
   return readBinaryOrJson(res, pickGeneric);
 }
 
-/** Clonagem de voz na GPU do Kaggle (CosyVoice2 ou XTTS): baixa a amostra, manda em base64. */
-async function kaggleVoice(root: string, input: MediaInput): Promise<MediaCallResult> {
+/** Clonagem de voz na GPU grátis (CosyVoice2 ou XTTS): baixa a amostra, manda em base64.
+ *  engine = "cosyvoice" (clone zero-shot) | "xtts" (voz PT). O notebook escolhe pelo campo. */
+async function kaggleVoice(root: string, engine: string, input: MediaInput): Promise<MediaCallResult> {
   if (!input.sampleUrl)
     return { ok: false, status: 400, errorCode: "bad_request", message: "Amostra de voz obrigatória" };
   const dl = await req(input.sampleUrl, { method: "GET" });
@@ -570,6 +572,8 @@ async function kaggleVoice(root: string, input: MediaInput): Promise<MediaCallRe
       text: input.text ?? "",
       reference_audio_b64: b64,
       reference_text: "",
+      engine: engine || "cosyvoice",
+      language: (input.language ?? "pt").slice(0, 2),
     }),
   });
   return readBinaryOrJson(res, pickGeneric);
@@ -628,16 +632,17 @@ export async function callMedia(
     if (m.kind === "tts") return await P.puterSpeech(String(input.text ?? ""), input.language, input.voice);
     return { ok: false, status: 400, errorCode: "bad_request", message: "O Puter não clona voz" };
   }
-  // KAGGLE (sua GPU, sem chave): kaggle = notebook 1 (imagem/voz); kaggle-hd = notebook 2 (voz XTTS + vídeo).
-  if (m.provider === "kaggle" || m.provider === "kaggle-hd") {
+  // GPU GRÁTIS (sua GPU, sem chave): kaggle/kaggle-hd + colab/lightning/saturn/paperspace.
+  // Todas rodam o mesmo notebook (endpoints iguais). Só precisam da URL do túnel no base_url.
+  if (GPU_PROVIDERS.has(m.provider)) {
     if (!base)
-      return { ok: false, status: 0, errorCode: "bad_request", message: "URL do Kaggle ausente (base_url na aba Provedores)" };
+      return { ok: false, status: 0, errorCode: "bad_request", message: `URL ausente para ${m.provider} (base_url na aba Provedores)` };
     const root = kaggleRoot(base);
     try {
       if (m.kind === "image") return await kaggleImage(root, m.model, input);
-      if (m.kind === "voice_clone" || m.kind === "tts") return await kaggleVoice(root, input);
+      if (m.kind === "voice_clone" || m.kind === "tts") return await kaggleVoice(root, m.model, input);
       if (m.kind === "video") return await kaggleVideo(root, m.model, input);
-      return { ok: false, status: 400, errorCode: "bad_request", message: `Kaggle sem ${m.kind}` };
+      return { ok: false, status: 400, errorCode: "bad_request", message: `${m.provider} sem ${m.kind}` };
     } catch (e: any) {
       const msg = String(e?.message ?? e);
       return {

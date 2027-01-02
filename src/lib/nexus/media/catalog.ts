@@ -27,6 +27,18 @@ export const KEYLESS_PROVIDERS: Record<string, string> = {
   gtts: "https://translate.google.com",
 };
 
+// Família de GPU grátis: notebooks em plataformas tipo Kaggle (Kaggle, Colab, Lightning,
+// Saturn, Paperspace...). Todas "sob demanda" e SEM chave — só precisam da URL do túnel
+// no base_url (avisada sozinha pelo notebook). A Nexus usa QUALQUER uma que estiver no ar
+// (fila com failover). kaggle/kaggle-hd são as 2 contas do Kaggle; as demais rodam o
+// notebook "tudo-em-um" (stack completa: imagem + voz CosyVoice + voz XTTS + vídeo).
+export const GPU_PLATFORMS_FULL = ["colab", "lightning", "saturn", "paperspace"] as const;
+export const GPU_PROVIDERS = new Set<string>([
+  "kaggle",
+  "kaggle-hd",
+  ...GPU_PLATFORMS_FULL,
+]);
+
 export const MEDIA_MODELS: MediaModel[] = [
   // ---------------- IMAGEM ----------------
   // Pollinations com a chave da aba Provedores: modelos não pagos (paid_only=false)
@@ -317,6 +329,22 @@ export const MEDIA_MODELS: MediaModel[] = [
     notes: "Usa a cota mensal do Puter.",
   },
 ];
+
+// Plataformas de GPU grátis (além das 2 contas Kaggle) rodam o notebook "tudo-em-um":
+// cada uma oferece a STACK COMPLETA (imagem + voz CosyVoice + voz XTTS + vídeo). Geramos
+// as mesmas entradas do Kaggle para cada plataforma, para entrarem na fila com failover.
+for (const slug of GPU_PLATFORMS_FULL) {
+  const P = slug.charAt(0).toUpperCase() + slug.slice(1);
+  MEDIA_MODELS.push(
+    { provider: slug, kind: "image", model: "flux", label: `FLUX.1-schnell (${P} — GPU grátis)`, quality: 0.95, speed: 0.4, free: true, keyless: true },
+    { provider: slug, kind: "image", model: "real", label: `RealVisXL (${P} — fotorrealista)`, quality: 0.9, speed: 0.6, free: true, keyless: true },
+    { provider: slug, kind: "image", model: "sdxl", label: `SDXL (${P} — rápido)`, quality: 0.86, speed: 0.7, free: true, keyless: true },
+    { provider: slug, kind: "voice_clone", model: "cosyvoice", label: `CosyVoice2 (${P} — clone zero-shot)`, quality: 0.9, speed: 0.6, free: true, keyless: true },
+    { provider: slug, kind: "voice_clone", model: "xtts", label: `XTTS-v2 (${P} — voz PT)`, quality: 0.92, speed: 0.6, free: true, keyless: true },
+    { provider: slug, kind: "video", model: "ltx", label: `LTX-Video (${P} — rápido)`, quality: 0.8, speed: 0.5, free: true, keyless: true },
+    { provider: slug, kind: "video", model: "cog", label: `CogVideoX-2B (${P})`, quality: 0.84, speed: 0.35, free: true, keyless: true },
+  );
+}
 
 export function modelsFor(kind: MediaKind): MediaModel[] {
   return MEDIA_MODELS.filter((m) => m.kind === kind);
