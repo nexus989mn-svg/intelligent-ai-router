@@ -1,0 +1,41 @@
+# Robô que liga os notebooks do Kaggle (clica Run All) com os cookies salvos do usuário.
+# A Nexus dispara com o id do pedido; os cookies vêm da Nexus pelo callback (token do job).
+name: Nexus Ligar Kaggle
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Pedido de ligar Kaggle
+        required: true
+      job_token:
+        description: Token do pedido (só vale para este)
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: nexus-kaggle-start
+  cancel-in-progress: false
+jobs:
+  ligar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Esconder o token nos logs
+        run: echo "::add-mask::${{ inputs.job_token }}"
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/nexus-kaggle-start
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar Playwright + Chromium
+        working-directory: tools/nexus-kaggle-start
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: Clicar Run All
+        working-directory: tools/nexus-kaggle-start
+        env:
+          JOB_TOKEN: ${{ inputs.job_token }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: node agent.mjs

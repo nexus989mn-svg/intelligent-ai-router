@@ -10,6 +10,7 @@ import {
   Clapperboard,
   Film,
   Images,
+  Power,
   Code2,
   Hammer,
   FileText,
@@ -53,6 +54,7 @@ export type SectionId =
   | "film_studio"
   | "video_agent"
   | "image_agent"
+  | "kaggle_robot"
   | "agents"
   | "ai_os"
   | "skills"
@@ -129,6 +131,7 @@ export const FUNCTIONS: FunctionItem[] = [
   { id: "knowledge", label: "Biblioteca", icon: BrainCircuit, group: "Inteligência", hint: "O que a Nexus estudou e aprendeu" },
   { id: "puter_team", label: "Time do Puter", icon: Users, group: "Inteligência", hint: "Claude, Codex, Gemini: quem faz o quê e a cota do mês" },
   { id: "api_hub", label: "API", icon: PlugZap, group: "Gateway IA", hint: "Todas as APIs, exemplos e chaves" },
+  { id: "kaggle_robot", label: "Ligar Kaggle", icon: Power, group: "Gateway IA", hint: "Robô clica Run All nas 2 contas (cookies)" },
   {
     id: "ai_center",
     label: "Modelos e especialidades",

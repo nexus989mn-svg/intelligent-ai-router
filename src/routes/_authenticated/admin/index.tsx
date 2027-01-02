@@ -119,6 +119,9 @@ const VideoAgentPanel = lazy(() =>
 const ImageAgentPanel = lazy(() =>
   import("@/components/nexus/ImageAgentPanel").then((m) => ({ default: m.ImageAgentPanel })),
 );
+const KaggleRobotPanel = lazy(() =>
+  import("@/components/nexus/KaggleRobotPanel").then((m) => ({ default: m.KaggleRobotPanel })),
+);
 const DesignStudioPanel = lazy(() =>
   import("@/components/nexus/DesignStudioPanel").then((m) => ({ default: m.DesignStudioPanel })),
 );
@@ -414,6 +417,7 @@ function AdminApp() {
             {current.id === section && section === "film_studio" && <FilmPanel />}
             {current.id === section && section === "video_agent" && <VideoAgentPanel />}
             {current.id === section && section === "image_agent" && <ImageAgentPanel />}
+            {current.id === section && section === "kaggle_robot" && <KaggleRobotPanel />}
             {current.id === section && section === "design_studio" && <DesignStudioPanel />}
             {current.id === section && section === "flows_guide" && <FlowsGuidePanel />}
             {current.id === section && section === "security" && <SecurityPanel />}

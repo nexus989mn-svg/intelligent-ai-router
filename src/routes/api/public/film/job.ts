@@ -40,7 +40,7 @@ async function load(request: Request) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: json({ error: "id inválido" }, 400) };
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as any;
-  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep", "sec_deep", "build", "app_android", "mesh3d", "video_agent", "image_agent"]).maybeSingle();
+  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep", "sec_deep", "build", "app_android", "mesh3d", "video_agent", "image_agent", "kaggle_start"]).maybeSingle();
   const header = request.headers.get("authorization");
   const ok = filmAuthorized(header, process.env.NEXUS_GATEWAY_TOKEN) || (job && (await jobTokenOk(header, job)));
   if (!ok) return { error: json({ error: "unauthorized" }, 401) };
@@ -271,6 +271,37 @@ export const Route = createFileRoute("/api/public/film/job")({
             imodel: r.job.meta?.imodel ?? "sdxl",
             has_ref: Boolean(r.job.meta?.ref),
           });
+        if (r.job.kind === "kaggle_start") {
+          // Robô que clica Run All: devolve as contas com seus cookies (do secret) e a URL do notebook.
+          const parse = (s?: string) => {
+            try {
+              const v = JSON.parse(s ?? "");
+              return Array.isArray(v) ? v : Array.isArray(v?.cookies) ? v.cookies : [];
+            } catch {
+              return [];
+            }
+          };
+          const accounts: any[] = [];
+          const u1 = (process.env.KAGGLE_USER || "").trim();
+          const c1 = parse(process.env.KAGGLE_COOKIES);
+          if (u1 && c1.length)
+            accounts.push({
+              slug: "kaggle",
+              user: u1,
+              editUrl: `https://www.kaggle.com/code/${u1}/nexus-gpu/edit`,
+              cookies: c1,
+            });
+          const u2 = (process.env.KAGGLE_HD_USER || "").trim();
+          const c2 = parse(process.env.KAGGLE_HD_COOKIES);
+          if (u2 && c2.length)
+            accounts.push({
+              slug: "kaggle-hd",
+              user: u2,
+              editUrl: `https://www.kaggle.com/code/${u2}/nexus-gpu-hd/edit`,
+              cookies: c2,
+            });
+          return json({ id: r.job.id, accounts });
+        }
         return json({ id: r.job.id, topic: r.job.prompt, style: r.job.meta?.style, seconds: r.job.meta?.seconds, vmodel: r.job.meta?.vmodel ?? "ltx" });
       },
       POST: async ({ request }) => {
@@ -426,6 +457,21 @@ export const Route = createFileRoute("/api/public/film/job")({
             })
             .eq("id", r.job.id);
           return json({ ok: true, count: imgs.length });
+        }
+        if (r.job.kind === "kaggle_start" && b.op === "kaggle_done") {
+          const results = Array.isArray((b as any).results) ? (b as any).results : [];
+          const okCount = Number((b as any).ok) || results.filter((x: any) => x?.ok).length;
+          const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
+          await r.db
+            .from("mq_jobs")
+            .update({
+              status: okCount ? "succeeded" : "failed",
+              error: okCount ? null : "nenhuma conta ligou (veja os motivos)",
+              finished_at: new Date().toISOString(),
+              meta: { ...(fresh?.meta ?? r.job.meta), results, stage: "pronto" },
+            })
+            .eq("id", r.job.id);
+          return json({ ok: true, started: okCount });
         }
         if (r.job.kind === "sec_deep" && b.op === "sec_ai") {
           const { secAiReviewCore, secAiReviewInput } = await import("@/lib/nexus/security-lab.functions");
