@@ -79,8 +79,10 @@ export function MediaQueuePanel() {
   const [aspectRatio, setAspectRatio] = useState<"16:9" | "9:16">("9:16");
   const [result, setResult] = useState<any>(null);
   // Motor: false = fila automática (como antes); true = força a GPU do Kaggle.
+  // Imagem usa o provedor "kaggle" (notebook 1); vídeo usa "kaggle-hd" (notebook 2).
   const [useKaggle, setUseKaggle] = useState(false);
   const [kaggleModel, setKaggleModel] = useState<"sdxl" | "real" | "flux">("sdxl");
+  const [kaggleVideoModel, setKaggleVideoModel] = useState<"ltx" | "cog">("ltx");
 
   const generate = useServerFn(mqGenerate);
   const listJobs = useServerFn(mqListJobs);
@@ -109,8 +111,12 @@ export function MediaQueuePanel() {
           seconds: kind === "video" ? seconds : undefined,
           resolution: kind === "video" ? resolution : undefined,
           aspectRatio: kind === "video" ? aspectRatio : undefined,
-          provider: useKaggle && kind === "image" ? "kaggle" : undefined,
-          forceKey: useKaggle && kind === "image" ? `kaggle|${kaggleModel}` : undefined,
+          provider: useKaggle ? (kind === "video" ? "kaggle-hd" : "kaggle") : undefined,
+          forceKey: useKaggle
+            ? kind === "video"
+              ? `kaggle-hd|${kaggleVideoModel}`
+              : `kaggle|${kaggleModel}`
+            : undefined,
         },
       }),
     onSuccess: (r: any) => {
@@ -174,46 +180,63 @@ export function MediaQueuePanel() {
                 </button>
               ))}
             </div>
-            {kind === "image" && (
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <span className="text-[11px] text-muted-foreground">Motor:</span>
-                {([
-                  ["auto", "Automático"],
-                  ["kaggle", "Kaggle (minha GPU)"],
-                ] as const).map(([id, label]) => (
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <span className="text-[11px] text-muted-foreground">Motor:</span>
+              {([
+                ["auto", "Automático"],
+                ["kaggle", kind === "video" ? "Kaggle HD (minha GPU)" : "Kaggle (minha GPU)"],
+              ] as const).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setUseKaggle(id === "kaggle")}
+                  className={`rounded-md border px-3 py-1.5 text-xs ${
+                    (id === "kaggle") === useKaggle
+                      ? "border-primary/50 bg-primary/15 text-primary"
+                      : "border-border text-muted-foreground"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              {useKaggle &&
+                kind === "image" &&
+                (["sdxl", "real", "flux"] as const).map((m) => (
                   <button
-                    key={id}
+                    key={m}
                     type="button"
-                    onClick={() => setUseKaggle(id === "kaggle")}
-                    className={`rounded-md border px-3 py-1.5 text-xs ${
-                      (id === "kaggle") === useKaggle
+                    onClick={() => setKaggleModel(m)}
+                    className={`rounded-md border px-2.5 py-1 text-[11px] ${
+                      kaggleModel === m
                         ? "border-primary/50 bg-primary/15 text-primary"
                         : "border-border text-muted-foreground"
                     }`}
                   >
-                    {label}
+                    {m}
                   </button>
                 ))}
-                {useKaggle &&
-                  (["sdxl", "real", "flux"] as const).map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setKaggleModel(m)}
-                      className={`rounded-md border px-2.5 py-1 text-[11px] ${
-                        kaggleModel === m
-                          ? "border-primary/50 bg-primary/15 text-primary"
-                          : "border-border text-muted-foreground"
-                      }`}
-                    >
-                      {m}
-                    </button>
-                  ))}
-              </div>
-            )}
-            {kind === "image" && useKaggle && (
+              {useKaggle &&
+                kind === "video" &&
+                (["ltx", "cog"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setKaggleVideoModel(m)}
+                    className={`rounded-md border px-2.5 py-1 text-[11px] ${
+                      kaggleVideoModel === m
+                        ? "border-primary/50 bg-primary/15 text-primary"
+                        : "border-border text-muted-foreground"
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+            </div>
+            {useKaggle && (
               <p className="mt-1 text-[10.5px] text-muted-foreground">
-                Gera na sua GPU do Kaggle. O notebook precisa estar ligado.
+                {kind === "video"
+                  ? "Vídeo na 2ª GPU do Kaggle (LTX/CogVideoX). Curto e lento; o notebook precisa estar ligado."
+                  : "Imagem na sua GPU do Kaggle. O notebook precisa estar ligado."}
               </p>
             )}
             <textarea

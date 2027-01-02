@@ -104,8 +104,8 @@ export function VoicePanel() {
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
   const [provider, setProvider] = useState<BridgeProviderOpt>("free");
-  // Motor: false = fila automática (como antes); true = força a GPU do Kaggle (CosyVoice).
-  const [useKaggle, setUseKaggle] = useState(false);
+  // Motor de voz: "auto" = fila normal; "kaggle" = CosyVoice (notebook 1); "kaggle-hd" = XTTS PT (notebook 2).
+  const [voiceEngine, setVoiceEngine] = useState<"auto" | "kaggle" | "kaggle-hd">("auto");
   const [importProvider, setImportProvider] = useState<"elevenlabs" | "cartesia">("elevenlabs");
   const [remoteList, setRemoteList] = useState<any[]>([]);
   const [recorded, setRecorded] = useState<Blob | null>(null);
@@ -152,7 +152,7 @@ export function VoicePanel() {
               language,
               exaggeration,
               cfg,
-              provider: useKaggle ? "kaggle" : undefined,
+              provider: voiceEngine === "auto" ? undefined : voiceEngine,
             },
           })
         : generate({
@@ -161,7 +161,7 @@ export function VoicePanel() {
               text,
               voice,
               language,
-              provider: useKaggle ? "kaggle" : undefined,
+              provider: voiceEngine === "auto" ? undefined : voiceEngine,
             },
           }),
     onSuccess: (r: any) => {
@@ -424,18 +424,19 @@ export function VoicePanel() {
                 Google TTS sem chave). Com voz clonada, fala com a sua voz.
               </p>
             )}
-            <div className="mt-3 flex items-center gap-2">
+            <div className="mt-3 flex flex-wrap items-center gap-2">
               <span className="text-[11px] text-muted-foreground">Motor:</span>
               {([
                 ["auto", "Automático"],
-                ["kaggle", "Kaggle (minha GPU)"],
+                ["kaggle", "Kaggle · CosyVoice"],
+                ["kaggle-hd", "Kaggle · XTTS PT"],
               ] as const).map(([id, label]) => (
                 <button
                   key={id}
                   type="button"
-                  onClick={() => setUseKaggle(id === "kaggle")}
+                  onClick={() => setVoiceEngine(id)}
                   className={`rounded-md border px-3 py-1.5 text-xs ${
-                    (id === "kaggle") === useKaggle
+                    voiceEngine === id
                       ? "border-primary/50 bg-primary/15 text-primary"
                       : "border-border text-muted-foreground"
                   }`}
@@ -444,9 +445,12 @@ export function VoicePanel() {
                 </button>
               ))}
             </div>
-            {useKaggle && (
+            {voiceEngine !== "auto" && (
               <p className="mt-1 text-[10.5px] text-muted-foreground">
-                Usa a voz na sua GPU do Kaggle (CosyVoice). O notebook precisa estar ligado.
+                {voiceEngine === "kaggle"
+                  ? "Voz na sua GPU do Kaggle (CosyVoice, notebook 1)."
+                  : "Voz na 2ª GPU do Kaggle (XTTS, melhor em português, notebook 2)."}{" "}
+                O notebook precisa estar ligado (ou a Nexus liga sozinha).
               </p>
             )}
             <button
