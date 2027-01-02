@@ -31,7 +31,15 @@ export function VoiceGhBox({ voiceId, text }: { voiceId: string; text: string })
     },
     onError: (e: any) => toast.error(e.message),
   });
-  const rows = ((q.data as any)?.rows ?? []) as any[];
+  const allRows = ((q.data as any)?.rows ?? []) as any[];
+  // Aqui mostra só os recentes (últimas 24h) + os que ainda estão rodando.
+  // O histórico completo fica na aba Jobs, então não fica acumulando pra sempre.
+  const DAY = 24 * 3600 * 1000;
+  const rows = allRows.filter((r) => {
+    const running = r.status !== "succeeded" && r.status !== "failed";
+    const t = new Date(r.created_at ?? 0).getTime();
+    return running || Date.now() - t < DAY;
+  });
   const prepAll = useServerFn(voicePrepAll);
   const prepM = useMutation({
     mutationFn: () => prepAll(),

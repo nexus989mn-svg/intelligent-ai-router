@@ -35,11 +35,10 @@ import {
   mqSpeakVoice,
 } from "@/lib/nexus/media/media.functions";
 
-type Tab = "tts" | "clone" | "voices" | "rotation" | "jobs" | "api" | "tutorial";
+type Tab = "falar" | "voices" | "rotation" | "jobs" | "api" | "tutorial";
 
 const TABS: { id: Tab; label: string; icon: any }[] = [
-  { id: "tts", label: "TTS", icon: Volume2 },
-  { id: "clone", label: "Clonar voz", icon: Mic },
+  { id: "falar", label: "Voz", icon: Mic },
   { id: "voices", label: "Vozes", icon: Users },
   { id: "rotation", label: "Fila de voz", icon: RefreshCw },
   { id: "jobs", label: "Jobs", icon: ListChecks },
@@ -92,7 +91,7 @@ async function blobToBase64(blob: Blob): Promise<string> {
 type BridgeProviderOpt = "free" | "elevenlabs" | "cartesia";
 
 export function VoicePanel() {
-  const [tab, setTab] = useState<Tab>("tts");
+  const [tab, setTab] = useState<Tab>("falar");
   const [text, setText] = useState("");
   const [voice, setVoice] = useState("Kore");
   const [language, setLanguage] = useState("pt");
@@ -306,11 +305,11 @@ export function VoicePanel() {
         ))}
       </div>
 
-      {(tab === "tts" || tab === "clone") && (
+      {tab === "falar" && (
         <>
           <Card
-            title={tab === "tts" ? "Texto → voz" : "Falar com voz clonada"}
-            icon={tab === "tts" ? Volume2 : Mic}
+            title={voiceId ? "Falar com voz clonada" : "Texto → voz"}
+            icon={voiceId ? Mic : Volume2}
           >
             <textarea
               value={text}
@@ -328,53 +327,33 @@ export function VoicePanel() {
                   className="w-16 rounded-md border border-border bg-background px-2 py-1"
                 />
               </label>
-              {tab === "tts" ? (
-                <>
-                  <label className="flex items-center gap-2">
-                    Voz clonada
-                    <select
-                      value={voiceId}
-                      onChange={(e) => setVoiceId(e.target.value)}
-                      className="rounded-md border border-border bg-background px-2 py-1"
-                    >
-                      <option value="">nenhuma (modelo base)</option>
-                      {(voices.data ?? []).map((v: any) => (
-                        <option key={v.id} value={v.id}>
-                          {v.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  {!voiceId && (
-                    <label className="flex items-center gap-2">
-                      Voz do modelo
-                      <input
-                        value={voice}
-                        onChange={(e) => setVoice(e.target.value)}
-                        className="w-32 rounded-md border border-border bg-background px-2 py-1"
-                      />
-                    </label>
-                  )}
-                </>
-              ) : (
+              <label className="flex items-center gap-2">
+                Voz clonada
+                <select
+                  value={voiceId}
+                  onChange={(e) => setVoiceId(e.target.value)}
+                  className="rounded-md border border-border bg-background px-2 py-1"
+                >
+                  <option value="">nenhuma (modelo base)</option>
+                  {(voices.data ?? []).map((v: any) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {!voiceId && (
                 <label className="flex items-center gap-2">
-                  Voz clonada
-                  <select
-                    value={voiceId}
-                    onChange={(e) => setVoiceId(e.target.value)}
-                    className="rounded-md border border-border bg-background px-2 py-1"
-                  >
-                    <option value="">selecione</option>
-                    {(voices.data ?? []).map((v: any) => (
-                      <option key={v.id} value={v.id}>
-                        {v.name}
-                      </option>
-                    ))}
-                  </select>
+                  Voz do modelo
+                  <input
+                    value={voice}
+                    onChange={(e) => setVoice(e.target.value)}
+                    className="w-32 rounded-md border border-border bg-background px-2 py-1"
+                  />
                 </label>
               )}
             </div>
-            {(tab === "clone" || Boolean(voiceId)) && (
+            {Boolean(voiceId) && (
               <div className="mt-3 grid gap-3 rounded-xl border border-white/[0.07] bg-black/20 p-3 sm:grid-cols-2">
                 <label className="text-xs">
                   <span className="flex justify-between text-muted-foreground">
@@ -418,10 +397,10 @@ export function VoicePanel() {
                 </p>
               </div>
             )}
-            {tab === "tts" && (
+            {!voiceId && (
               <p className="mt-2 text-[11px] text-muted-foreground">
                 Sem voz clonada a Nexus usa a fila circular de modelos (Gemini TTS, MeloTTS, Kokoro,
-                Google TTS sem chave). Com voz clonada, fala com a sua voz.
+                Google TTS sem chave). Escolha uma voz clonada pra falar com a sua voz.
               </p>
             )}
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -454,8 +433,8 @@ export function VoicePanel() {
               </p>
             )}
             <button
-              onClick={() => speak.mutate(tab === "clone" || (tab === "tts" && Boolean(voiceId)))}
-              disabled={speak.isPending || !text.trim() || (tab === "clone" && !voiceId)}
+              onClick={() => speak.mutate(Boolean(voiceId))}
+              disabled={speak.isPending || !text.trim()}
               className="mt-3 inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
             >
               {speak.isPending ? (
@@ -465,9 +444,7 @@ export function VoicePanel() {
               )}
               {speak.isPending ? "Gerando..." : "Gerar áudio"}
             </button>
-            {(tab === "clone" || (tab === "tts" && Boolean(voiceId))) && voiceId ? (
-              <VoiceGhBox voiceId={voiceId} text={text} />
-            ) : null}
+            {voiceId ? <VoiceGhBox voiceId={voiceId} text={text} /> : null}
           </Card>
 
           {result && (
@@ -503,7 +480,7 @@ export function VoicePanel() {
             </Card>
           )}
 
-          {tab === "clone" && (
+          {tab === "falar" && (
             <>
               <Card title="Clonar uma voz agora" icon={Mic}>
                 <div className="flex flex-col gap-3 text-xs">
