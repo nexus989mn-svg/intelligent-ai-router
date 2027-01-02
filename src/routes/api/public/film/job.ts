@@ -40,7 +40,7 @@ async function load(request: Request) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: json({ error: "id inválido" }, 400) };
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as any;
-  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep", "sec_deep", "build", "app_android", "mesh3d"]).maybeSingle();
+  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep", "sec_deep", "build", "app_android", "mesh3d", "video_agent"]).maybeSingle();
   const header = request.headers.get("authorization");
   const ok = filmAuthorized(header, process.env.NEXUS_GATEWAY_TOKEN) || (job && (await jobTokenOk(header, job)));
   if (!ok) return { error: json({ error: "unauthorized" }, 401) };
@@ -262,7 +262,7 @@ export const Route = createFileRoute("/api/public/film/job")({
             ref_text: r.job.meta?.ref_text ?? "",
             clean: r.job.meta?.clean ?? true,
           });
-        return json({ id: r.job.id, topic: r.job.prompt, style: r.job.meta?.style, seconds: r.job.meta?.seconds });
+        return json({ id: r.job.id, topic: r.job.prompt, style: r.job.meta?.style, seconds: r.job.meta?.seconds, vmodel: r.job.meta?.vmodel ?? "ltx" });
       },
       POST: async ({ request }) => {
         const r = await load(request);
@@ -346,6 +346,26 @@ export const Route = createFileRoute("/api/public/film/job")({
             : json({ error: res.error ?? "IA indisponível" }, 502);
         }
         // pedido pela API: a revisão por IA (com segunda conferência) roda aqui, com os arquivos que o runner escolheu
+        if (r.job.kind === "video_agent" && b.op === "scene") {
+          // O agente de vídeo pede um clipe por cena: gera no Kaggle HD (LTX/CogVideoX) e devolve a URL.
+          const prompt = String((b as any).prompt ?? "").slice(0, 900);
+          const model = (b as any).model === "cog" ? "cog" : "ltx";
+          const seconds = Math.max(2, Math.min(6, Number((b as any).seconds) || 4));
+          if (prompt.length < 3) return json({ error: "prompt da cena inválido" }, 400);
+          const { runMedia } = await import("@/lib/nexus/media/router");
+          const res: any = await runMedia(r.db, {
+            kind: "video",
+            prompt,
+            onlyProviders: ["kaggle-hd"],
+            forceKey: `kaggle-hd|${model}`,
+            seconds,
+            source: "video-agent",
+            styleRef: "none",
+            maxAttempts: 2,
+          });
+          if (!res?.ok || !res.url) return json({ error: res?.error ?? "sem vídeo da cena" }, 502);
+          return json({ ok: true, url: res.url, model: res.model });
+        }
         if (r.job.kind === "sec_deep" && b.op === "sec_ai") {
           const { secAiReviewCore, secAiReviewInput } = await import("@/lib/nexus/security-lab.functions");
           const parsed = secAiReviewInput.safeParse({ files: (b as any).files });

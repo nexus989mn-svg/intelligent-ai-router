@@ -220,26 +220,10 @@ async function fetchJson(
 async function discoverModels(
   p: ProviderRow,
 ): Promise<{ ok: boolean; status: number; models: DiscoveredModel[]; error?: string }> {
+  const key = getProviderSecret(p.secret_name);
+  if (key === undefined || (!key && p.secret_name !== "KEYLESS")) return { ok: false, status: 0, models: [], error: `Missing secret ${p.secret_name}` };
+
   try {
-    // DEV.AI autentica exclusivamente pelas chaves do gateway no ambiente
-    // do servidor. Não deve depender do secret_name salvo no cadastro.
-    if (p.slug === "devai") {
-      const { getDevAIConfig } = await import("./devai.server");
-      const config = await getDevAIConfig();
-      const out = config.models
-        .filter((m) => isChatModel(m.id))
-        .map((m) => {
-          const sc = scoreModel(m.id);
-          return { id: m.id, free: true, score: sc.score, reason: sc.reason };
-        });
-      return { ok: out.length > 0, status: 200, models: out, error: out.length ? undefined : "DEV.AI não retornou modelos de chat." };
-    }
-
-    const key = getProviderSecret(p.secret_name);
-    if (key === undefined || (!key && p.secret_name !== "KEYLESS")) {
-      return { ok: false, status: 0, models: [], error: `Missing secret ${p.secret_name}` };
-    }
-
     if (p.slug === "gemini") {
       const r = await fetchJson(`${p.base_url}/models?key=${key}`);
       if (r.status !== 200)
@@ -329,6 +313,32 @@ export async function validateProvider(
   if (p.slug === "novita" || p.slug === "github") {
     const { auditNovita, auditGithub } = await import("./audit");
     return p.slug === "novita" ? auditNovita(admin, p) : auditGithub(admin, p);
+  }
+
+  // Kaggle é ON-DEMAND: o notebook liga só quando é chamado (auto-start). Quando ninguém
+  // está usando, o túnel fica fora do ar DE PROPÓSITO — validar aqui só gerava erro 1016/530
+  // e DESLIGAVA o provedor à toa. Então não validamos: mantemos ligado e seguimos.
+  if (p.slug === "kaggle" || p.slug === "kaggle-hd") {
+    await admin
+      .from("providers")
+      .update({ status: "active", enabled: true, last_error: null })
+      .eq("id", p.id);
+    return {
+      provider_slug: p.slug,
+      api_valid: true,
+      models_total: 0,
+      models_free: 0,
+      models_paid: 0,
+      picked_model: p.default_model ?? null,
+      pick_reason: "on-demand",
+      test_ok: true,
+      test_latency_ms: null,
+      test_response: null,
+      test_error: null,
+      final_status: "active",
+      is_limited: false,
+      message: "on-demand (Kaggle liga quando chamado)",
+    };
   }
 
   const result: ValidationResult = {

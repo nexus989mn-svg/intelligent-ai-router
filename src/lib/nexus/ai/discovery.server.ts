@@ -41,6 +41,8 @@ export type DiscoverResult =
 
 /** Lista os modelos de um provedor cadastrado. */
 export async function discoverModels(p0: ProviderRow): Promise<DiscoverResult> {
+  // Kaggle é on-demand (liga só quando chamado): não proba aqui, senão dá 1016/530 à toa.
+  if (p0.slug === "kaggle" || p0.slug === "kaggle-hd") return { ok: true, models: [] };
   if (p0.slug === OMNIROUTE_SLUG) {
     const cfg = omniConfig();
     if (cfg.localhost)
@@ -57,44 +59,6 @@ export async function discoverModels(p0: ProviderRow): Promise<DiscoverResult> {
         error: `Falta configurar: ${cfg.missing.join(", ")}`,
       };
   }
-  if (p0.slug === "devai") {
-    try {
-      const { getDevAIConfig } = await import("../devai.server");
-      const config = await getDevAIConfig();
-      const models = parseModelList("devai", {
-        data: config.models.map((m) => ({
-          id: m.id,
-          name: m.name,
-        })),
-      });
-
-      if (!models.length) {
-        return {
-          ok: false,
-          reason: "erro",
-          error: "DEV.AI Gateway não retornou modelos válidos.",
-        };
-      }
-
-      return { ok: true, models };
-    } catch (e: any) {
-      const msg = String(e?.message ?? e);
-      const reason = /configure DEVAI_GATEWAY/i.test(msg)
-        ? "pendente"
-        : /HTTP (401|403)/i.test(msg)
-          ? "auth"
-          : /HTTP 402/i.test(msg)
-            ? "sem_credito"
-            : "erro";
-
-      return {
-        ok: false,
-        reason,
-        error: msg.slice(0, 200),
-      };
-    }
-  }
-
   const p = resolveOmniRow(p0);
   const key = getProviderSecret(p.secret_name);
   if (key === undefined || (!key && p.secret_name !== "KEYLESS"))

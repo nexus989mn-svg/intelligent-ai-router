@@ -1,0 +1,42 @@
+# Agente de vídeo da Nexus. A Nexus dispara este workflow com o id do pedido.
+# Não precisa de segredo no GitHub: a Nexus manda um token que só vale para aquele vídeo.
+# Aqui é só orquestração + juntar os clipes (ffmpeg). As cenas são geradas no Kaggle HD, pela Nexus.
+name: Nexus Agente de Vídeo
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Pedido de vídeo da Nexus
+        required: true
+      job_token:
+        description: Token do pedido (só vale para este vídeo)
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: nexus-videoagent
+  cancel-in-progress: false
+jobs:
+  video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Esconder o token nos logs
+        run: echo "::add-mask::${{ inputs.job_token }}"
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/nexus-videoagent
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: ffmpeg 7
+        run: |
+          curl -fsSL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz -o "$RUNNER_TEMP/ff.tar.xz"
+          tar -xf "$RUNNER_TEMP/ff.tar.xz" -C "$RUNNER_TEMP"
+          sudo cp "$RUNNER_TEMP"/ffmpeg-*-amd64-static/ffmpeg "$RUNNER_TEMP"/ffmpeg-*-amd64-static/ffprobe /usr/local/bin/
+          ffmpeg -version | head -1
+      - name: Fazer o vídeo
+        env:
+          JOB_TOKEN: ${{ inputs.job_token }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: node tools/nexus-videoagent/agent.mjs

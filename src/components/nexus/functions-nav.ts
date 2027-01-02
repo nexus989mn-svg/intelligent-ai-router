@@ -8,6 +8,7 @@ import {
   BrainCircuit,
   Bug,
   Clapperboard,
+  Film,
   Code2,
   Hammer,
   FileText,
@@ -49,6 +50,7 @@ export type SectionId =
   | "voice_queue"
   | "mesh3d"
   | "film_studio"
+  | "video_agent"
   | "agents"
   | "ai_os"
   | "skills"
@@ -213,6 +215,7 @@ export const FUNCTIONS: FunctionItem[] = [
   { id: "voice_queue", label: "Voz", icon: Mic, group: "Criação", hint: "Narração e clone de voz" },
   { id: "mesh3d", label: "Gerador 3D", icon: Package, group: "Criação", hint: "Foto → modelo 3D" },
   { id: "film_studio", label: "Filmes em código", icon: Clapperboard, group: "Criação", hint: "Estilo + tema → vídeo" },
+  { id: "video_agent", label: "Agente de vídeo", icon: Film, group: "Criação", hint: "Roteiro → cenas → vídeo (Kaggle)" },
   {
     id: "security",
     label: "Segurança",
