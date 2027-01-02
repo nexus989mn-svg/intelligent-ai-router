@@ -54,7 +54,11 @@ export async function startKaggle(slug: string): Promise<{ ok: boolean; message:
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: "Basic " + btoa(`${user}:${key}`),
+        // Token novo do Kaggle (começa com KGAT_) autentica como Bearer.
+        // Key antiga (hex de 32 caracteres) autentica como Basic usuário:senha.
+        Authorization: key.startsWith("KGAT_")
+          ? `Bearer ${key}`
+          : "Basic " + btoa(`${user}:${key}`),
       },
       body: JSON.stringify(body),
     });
