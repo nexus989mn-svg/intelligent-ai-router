@@ -476,7 +476,25 @@ function kaggleRoot(base: string): string {
   return base.replace(/\/+$/, "").replace(/\/v1$/, "");
 }
 
-/** Clonagem de voz na GPU do Kaggle (CosyVoice2): baixa a amostra, manda em base64. */
+/** Vídeo na GPU do Kaggle (notebook 2: LTX-Video / CogVideoX). Gera do texto. */
+async function kaggleVideo(root: string, model: string, input: MediaInput): Promise<MediaCallResult> {
+  // Vídeo é lento na T4: dá mais tempo que o padrão antes de desistir.
+  const res = await Promise.race([
+    fetch(`${root}/video`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: input.prompt ?? "",
+        model,
+        seconds: Math.max(2, Math.min(6, input.seconds ?? 4)),
+      }),
+    }),
+    new Promise<Response>((_, rej) => setTimeout(() => rej(new Error("timeout")), 290_000)),
+  ]);
+  return readBinaryOrJson(res, pickGeneric);
+}
+
+/** Clonagem de voz na GPU do Kaggle (CosyVoice2 ou XTTS): baixa a amostra, manda em base64. */
 async function kaggleVoice(root: string, input: MediaInput): Promise<MediaCallResult> {
   if (!input.sampleUrl)
     return { ok: false, status: 400, errorCode: "bad_request", message: "Amostra de voz obrigatória" };
@@ -551,14 +569,15 @@ export async function callMedia(
     if (m.kind === "tts") return await P.puterSpeech(String(input.text ?? ""), input.language, input.voice);
     return { ok: false, status: 400, errorCode: "bad_request", message: "O Puter não clona voz" };
   }
-  // KAGGLE (sua GPU, sem chave): imagem pelo /v1/images/generations (OpenAI), voz pelo /voice.
-  if (m.provider === "kaggle") {
+  // KAGGLE (sua GPU, sem chave): kaggle = notebook 1 (imagem/voz); kaggle-hd = notebook 2 (voz XTTS + vídeo).
+  if (m.provider === "kaggle" || m.provider === "kaggle-hd") {
     if (!base)
       return { ok: false, status: 0, errorCode: "bad_request", message: "URL do Kaggle ausente (base_url na aba Provedores)" };
     const root = kaggleRoot(base);
     try {
       if (m.kind === "image") return await openaiImages("kaggle", `${root}/v1`, m.model, input);
       if (m.kind === "voice_clone" || m.kind === "tts") return await kaggleVoice(root, input);
+      if (m.kind === "video") return await kaggleVideo(root, m.model, input);
       return { ok: false, status: 400, errorCode: "bad_request", message: `Kaggle sem ${m.kind}` };
     } catch (e: any) {
       const msg = String(e?.message ?? e);

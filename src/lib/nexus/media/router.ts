@@ -109,8 +109,9 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
         puterOk = Boolean(await T.ensurePuterToken(admin)) && (await T.puterSettings(admin)).enabled;
       }
       if (!puterOk || p.status === "no_credit") continue;
-    } else if (p.slug === "kaggle") {
-      // Sua GPU do Kaggle: sem chave. Só precisa da URL do túnel no base_url.
+    } else if (p.slug === "kaggle" || p.slug === "kaggle-hd") {
+      // Sua GPU do Kaggle (kaggle = notebook 1; kaggle-hd = notebook 2: XTTS + vídeo).
+      // Sem chave. Só precisa da URL do túnel no base_url.
       // Health-check: só entra na fila se o túnel estiver no ar (aparece ativo
       // sozinho quando você liga o notebook; some quando desliga, sem travar).
       if (!p.base_url) continue;

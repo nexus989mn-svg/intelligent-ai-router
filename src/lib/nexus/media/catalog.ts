@@ -250,6 +250,41 @@ export const MEDIA_MODELS: MediaModel[] = [
     notes: "Clonagem de voz na sua GPU do Kaggle. Precisa de 1 amostra de voz.",
   },
 
+  // ---------------- KAGGLE-HD (notebook 2: voz XTTS em PT + vídeo; outra conta/GPU) ----------------
+  {
+    provider: "kaggle-hd",
+    kind: "voice_clone",
+    model: "xtts",
+    label: "XTTS-v2 (Kaggle HD — voz PT idêntica)",
+    quality: 0.92,
+    speed: 0.6,
+    free: true,
+    keyless: true,
+    notes: "Clonagem de voz em português na sua 2ª GPU do Kaggle. Precisa de 1 amostra.",
+  },
+  {
+    provider: "kaggle-hd",
+    kind: "video",
+    model: "ltx",
+    label: "LTX-Video (Kaggle HD — rápido)",
+    quality: 0.8,
+    speed: 0.5,
+    free: true,
+    keyless: true,
+    notes: "Clipe curto na sua GPU do Kaggle. Lento; qualidade média.",
+  },
+  {
+    provider: "kaggle-hd",
+    kind: "video",
+    model: "cog",
+    label: "CogVideoX-2B (Kaggle HD — mais caprichado)",
+    quality: 0.84,
+    speed: 0.35,
+    free: true,
+    keyless: true,
+    notes: "Vídeo melhor, porém mais lento na T4.",
+  },
+
   // ---------------- PUTER (conta conectada na aba "Time do Puter"; gasta a cota mensal grátis) ----------------
   {
     provider: "puter",
