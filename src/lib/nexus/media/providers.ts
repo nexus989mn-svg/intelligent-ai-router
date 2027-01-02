@@ -505,18 +505,22 @@ async function firstRefB64(input: MediaInput): Promise<string | null> {
 /** Imagem na GPU do Kaggle (notebook 1: SDXL/RealVisXL/FLUX). Com referência usa IP-Adapter (copia o personagem). */
 async function kaggleImage(root: string, model: string, input: MediaInput): Promise<MediaCallResult> {
   const refB64 = await firstRefB64(input);
-  const res = await req(`${root}/v1/images/generations`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      prompt: input.prompt ?? "",
-      model,
-      size: `${input.width ?? 1024}x${input.height ?? 1024}`,
-      ...(refB64 ? { reference_image_b64: refB64, reference_scale: input.referenceScale ?? 0.65 } : {}),
-      ...(input.negativePrompt ? { negative_prompt: input.negativePrompt } : {}),
-      ...(input.seed != null ? { seed: input.seed } : {}),
+  // A 1ª geração (baixa IP-Adapter/modelo) é lenta na T4: dá mais tempo antes de desistir.
+  const res = await Promise.race([
+    fetch(`${root}/v1/images/generations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: input.prompt ?? "",
+        model,
+        size: `${input.width ?? 1024}x${input.height ?? 1024}`,
+        ...(refB64 ? { reference_image_b64: refB64, reference_scale: input.referenceScale ?? 0.65 } : {}),
+        ...(input.negativePrompt ? { negative_prompt: input.negativePrompt } : {}),
+        ...(input.seed != null ? { seed: input.seed } : {}),
+      }),
     }),
-  });
+    new Promise<Response>((_, rej) => setTimeout(() => rej(new Error("timeout")), 290_000)),
+  ]);
   return readBinaryOrJson(res, (json) => {
     const d = json?.data?.[0];
     if (d?.b64_json) return { data: d.b64_json, mime: "image/png" };

@@ -684,6 +684,9 @@ export const Route = createFileRoute("/api/public/film/job")({
               ...r.job.meta,
               stage,
               attempt: Number(b.attempt) || r.job.meta?.attempt || null,
+              total: Number((b as any).total) || r.job.meta?.total || null,
+              stage_at: new Date().toISOString(), // batida ao vivo: dá pra ver se travou
+              ...((b as any).conta ? { conta: String((b as any).conta).slice(0, 60) } : {}),
               // V55: linhas ao vivo da varredura (o Security Lab mostra o que a máquina está fazendo)
               ...(typeof (b as any).log === "string" && (b as any).log.trim()
                 ? { log: [...((r.job.meta?.log as any[]) ?? []), { at: new Date().toISOString(), text: String((b as any).log).slice(0, 300) }].slice(-60) }

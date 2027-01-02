@@ -18,10 +18,17 @@ const STYLES: { slug: string; name: string; line: string }[] = [
 const STAGE: Record<string, string> = {
   "na fila": "na fila do GitHub",
   roteirizando: "a IA está dividindo o roteiro em cenas",
-  "gerando cena": "gerando as imagens no Kaggle",
+  "gerando cena": "gerando no Kaggle",
   pronto: "pronto",
   falhou: "falhou",
 };
+
+function ago(iso?: string) {
+  if (!iso) return "";
+  const s = Math.round((Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 0) return "agora";
+  return s < 60 ? `há ${s}s` : `há ${Math.round(s / 60)}min`;
+}
 
 export function ImageAgentPanel() {
   const list = useServerFn(imageAgentList);
@@ -209,14 +216,20 @@ export function ImageAgentPanel() {
             <article key={r.id} className="nx-glass space-y-2 p-3">
               <p className="line-clamp-2 text-sm">{r.prompt}</p>
               <p className="text-xs text-muted-foreground">
-                {STYLES.find((s) => s.slug === r.meta?.style)?.name ?? r.meta?.style} ·{" "}
-                {r.status === "failed"
-                  ? `falhou: ${r.error ?? ""}`
-                  : r.status === "succeeded"
-                    ? `pronto (${imgs.length})`
-                    : (STAGE[r.meta?.stage] ?? r.meta?.stage ?? "na fila") +
-                      (r.meta?.total ? ` (${r.meta?.attempt ?? 0}/${r.meta.total})` : "")}
+                {STYLES.find((s) => s.slug === r.meta?.style)?.name ?? r.meta?.style}
               </p>
+              {r.status === "failed" ? (
+                <p className="text-xs text-red-400">falhou: {r.error ?? ""}</p>
+              ) : r.status === "succeeded" ? (
+                <p className="text-xs text-emerald-400">pronto · {imgs.length} imagem(ns)</p>
+              ) : (
+                <p className="text-xs text-amber-300">
+                  ⏳ {STAGE[r.meta?.stage] ?? r.meta?.stage ?? "na fila"}
+                  {r.meta?.total ? ` · cena ${r.meta?.attempt ?? 0} de ${r.meta.total}` : ""}
+                  {imgs.length ? ` · ${imgs.length} prontas` : ""}
+                  {r.meta?.stage_at ? ` · atualizado ${ago(r.meta.stage_at)}` : ""}
+                </p>
+              )}
               {imgs.length ? (
                 <div className="grid grid-cols-2 gap-2 md:grid-cols-3">
                   {imgs.map((u: string, i: number) => (
