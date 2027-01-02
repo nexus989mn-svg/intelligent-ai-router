@@ -204,6 +204,52 @@ export const MEDIA_MODELS: MediaModel[] = [
     speed: 0.75,
     free: true,
   },
+  // ---------------- KAGGLE (sua GPU grátis; URL cadastrada na aba Provedores) ----------------
+  // Provedor "kaggle": roda na sua GPU do Kaggle via túnel. Sem chave — só precisa do
+  // base_url (a URL do túnel) na aba Provedores. Modelos escolhidos pelo campo "model".
+  {
+    provider: "kaggle",
+    kind: "image",
+    model: "flux",
+    label: "FLUX.1-schnell (Kaggle — sua GPU)",
+    quality: 0.95,
+    speed: 0.4,
+    free: true,
+    keyless: true,
+    notes: "Qualidade alta na sua GPU do Kaggle. Mais lento (offload na T4).",
+  },
+  {
+    provider: "kaggle",
+    kind: "image",
+    model: "real",
+    label: "RealVisXL (Kaggle — sua GPU, fotorrealista)",
+    quality: 0.9,
+    speed: 0.6,
+    free: true,
+    keyless: true,
+  },
+  {
+    provider: "kaggle",
+    kind: "image",
+    model: "sdxl",
+    label: "SDXL (Kaggle — sua GPU, rápido)",
+    quality: 0.86,
+    speed: 0.7,
+    free: true,
+    keyless: true,
+  },
+  {
+    provider: "kaggle",
+    kind: "voice_clone",
+    model: "cosyvoice",
+    label: "CosyVoice2 (Kaggle — clone idêntico zero-shot)",
+    quality: 0.9,
+    speed: 0.6,
+    free: true,
+    keyless: true,
+    notes: "Clonagem de voz na sua GPU do Kaggle. Precisa de 1 amostra de voz.",
+  },
+
   // ---------------- PUTER (conta conectada na aba "Time do Puter"; gasta a cota mensal grátis) ----------------
   {
     provider: "puter",

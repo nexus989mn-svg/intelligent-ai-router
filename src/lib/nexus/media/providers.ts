@@ -470,6 +470,34 @@ async function openaiSpeech(
   return readBinaryOrJson(res, pickGeneric);
 }
 
+// ------------------------------ KAGGLE (sua GPU) ------------------------------
+/** Raiz da URL do Kaggle (remove /v1 e barra final), pra montar /v1/... e /voice. */
+function kaggleRoot(base: string): string {
+  return base.replace(/\/+$/, "").replace(/\/v1$/, "");
+}
+
+/** Clonagem de voz na GPU do Kaggle (CosyVoice2): baixa a amostra, manda em base64. */
+async function kaggleVoice(root: string, input: MediaInput): Promise<MediaCallResult> {
+  if (!input.sampleUrl)
+    return { ok: false, status: 400, errorCode: "bad_request", message: "Amostra de voz obrigatória" };
+  const dl = await req(input.sampleUrl, { method: "GET" });
+  if (!dl.ok) return classify(dl.status, await dl.text().catch(() => ""));
+  const bytes = new Uint8Array(await dl.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  const b64 = btoa(bin);
+  const res = await req(`${root}/voice`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text: input.text ?? "",
+      reference_audio_b64: b64,
+      reference_text: "",
+    }),
+  });
+  return readBinaryOrJson(res, pickGeneric);
+}
+
 /** Executa a chamada de mídia no provedor correspondente. */
 /** Modelos não pagos do Pollinations servidos pelo endpoint OpenAI-compatível (aceitam referências). */
 const POLLINATIONS_EDIT_MODELS = new Set(["gpt-image-2", "kontext"]);
@@ -523,6 +551,26 @@ export async function callMedia(
     if (m.kind === "tts") return await P.puterSpeech(String(input.text ?? ""), input.language, input.voice);
     return { ok: false, status: 400, errorCode: "bad_request", message: "O Puter não clona voz" };
   }
+  // KAGGLE (sua GPU, sem chave): imagem pelo /v1/images/generations (OpenAI), voz pelo /voice.
+  if (m.provider === "kaggle") {
+    if (!base)
+      return { ok: false, status: 0, errorCode: "bad_request", message: "URL do Kaggle ausente (base_url na aba Provedores)" };
+    const root = kaggleRoot(base);
+    try {
+      if (m.kind === "image") return await openaiImages("kaggle", `${root}/v1`, m.model, input);
+      if (m.kind === "voice_clone" || m.kind === "tts") return await kaggleVoice(root, input);
+      return { ok: false, status: 400, errorCode: "bad_request", message: `Kaggle sem ${m.kind}` };
+    } catch (e: any) {
+      const msg = String(e?.message ?? e);
+      return {
+        ok: false,
+        status: msg === "timeout" ? 408 : 0,
+        errorCode: msg === "timeout" ? "timeout" : "unavailable",
+        message: msg,
+      };
+    }
+  }
+
   const key = (row as ProviderRow & { apiKey?: string }).apiKey || process.env[row.secret_name];
   if (!key)
     return {

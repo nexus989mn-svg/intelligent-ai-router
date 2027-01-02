@@ -109,6 +109,21 @@ async function activeProviders(admin: any): Promise<Map<string, ProviderRow>> {
         puterOk = Boolean(await T.ensurePuterToken(admin)) && (await T.puterSettings(admin)).enabled;
       }
       if (!puterOk || p.status === "no_credit") continue;
+    } else if (p.slug === "kaggle") {
+      // Sua GPU do Kaggle: sem chave. Só precisa da URL do túnel no base_url.
+      // Health-check: só entra na fila se o túnel estiver no ar (aparece ativo
+      // sozinho quando você liga o notebook; some quando desliga, sem travar).
+      if (!p.base_url) continue;
+      const root = String(p.base_url).replace(/\/+$/, "").replace(/\/v1$/, "");
+      try {
+        const h = await Promise.race([
+          fetch(`${root}/health`, { method: "GET" }),
+          new Promise<Response>((_, rej) => setTimeout(() => rej(new Error("t")), 2500)),
+        ]);
+        if (!h.ok) continue;
+      } catch {
+        continue;
+      }
     } else {
       apiKey = resolveKey(p.secret_name);
       if (!apiKey) continue;
