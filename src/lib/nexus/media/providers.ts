@@ -30,6 +30,16 @@ export interface MediaInput {
   minQuality?: number;
   /** prioriza qualidade em vez da posição circular dentro dos candidatos aptos */
   preferQuality?: boolean;
+  /** força do IP-Adapter/referência de personagem (0–1). */
+  referenceScale?: number;
+  /** prompt negativo (o que NÃO queremos na imagem/vídeo). */
+  negativePrompt?: string;
+  /** semente fixa (cenas combinam entre si). */
+  seed?: number;
+  /** vídeo: suavizar movimento (interpolar p/ 24fps). */
+  smooth?: boolean;
+  /** vídeo: dobrar a resolução. */
+  upscale?: boolean;
 }
 
 const TIMEOUT_MS = 180_000;
@@ -476,8 +486,48 @@ function kaggleRoot(base: string): string {
   return base.replace(/\/+$/, "").replace(/\/v1$/, "");
 }
 
-/** Vídeo na GPU do Kaggle (notebook 2: LTX-Video / CogVideoX). Gera do texto. */
+/** Pega a 1ª referência visual (data URL ou URL HTTPS) e devolve em base64 puro (sem prefixo). */
+async function firstRefB64(input: MediaInput): Promise<string | null> {
+  const ref = (input.referenceImages ?? []).find(
+    (v) => v.startsWith("data:image/") || v.startsWith("https://"),
+  );
+  if (!ref) return null;
+  const m = /^data:[^;]+;base64,(.+)$/s.exec(ref);
+  if (m) return m[1];
+  const dl = await req(ref, { headers: { Accept: "image/*" } });
+  if (!dl.ok) return null;
+  const bytes = new Uint8Array(await dl.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+/** Imagem na GPU do Kaggle (notebook 1: SDXL/RealVisXL/FLUX). Com referência usa IP-Adapter (copia o personagem). */
+async function kaggleImage(root: string, model: string, input: MediaInput): Promise<MediaCallResult> {
+  const refB64 = await firstRefB64(input);
+  const res = await req(`${root}/v1/images/generations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      prompt: input.prompt ?? "",
+      model,
+      size: `${input.width ?? 1024}x${input.height ?? 1024}`,
+      ...(refB64 ? { reference_image_b64: refB64, reference_scale: input.referenceScale ?? 0.65 } : {}),
+      ...(input.negativePrompt ? { negative_prompt: input.negativePrompt } : {}),
+      ...(input.seed != null ? { seed: input.seed } : {}),
+    }),
+  });
+  return readBinaryOrJson(res, (json) => {
+    const d = json?.data?.[0];
+    if (d?.b64_json) return { data: d.b64_json, mime: "image/png" };
+    if (d?.url) return { url: d.url, mime: "image/png" };
+    return pickGeneric(json);
+  });
+}
+
+/** Vídeo na GPU do Kaggle (notebook 2: LTX-Video / CogVideoX). Com referência usa image-to-video. */
 async function kaggleVideo(root: string, model: string, input: MediaInput): Promise<MediaCallResult> {
+  const refB64 = await firstRefB64(input);
   // Vídeo é lento na T4: dá mais tempo que o padrão antes de desistir.
   const res = await Promise.race([
     fetch(`${root}/video`, {
@@ -487,6 +537,11 @@ async function kaggleVideo(root: string, model: string, input: MediaInput): Prom
         prompt: input.prompt ?? "",
         model,
         seconds: Math.max(2, Math.min(6, input.seconds ?? 4)),
+        ...(refB64 ? { reference_image_b64: refB64 } : {}),
+        ...(input.negativePrompt ? { negative_prompt: input.negativePrompt } : {}),
+        ...(input.seed != null ? { seed: input.seed } : {}),
+        ...(input.smooth != null ? { smooth: input.smooth } : {}),
+        ...(input.upscale != null ? { upscale: input.upscale } : {}),
       }),
     }),
     new Promise<Response>((_, rej) => setTimeout(() => rej(new Error("timeout")), 290_000)),
@@ -575,7 +630,7 @@ export async function callMedia(
       return { ok: false, status: 0, errorCode: "bad_request", message: "URL do Kaggle ausente (base_url na aba Provedores)" };
     const root = kaggleRoot(base);
     try {
-      if (m.kind === "image") return await openaiImages("kaggle", `${root}/v1`, m.model, input);
+      if (m.kind === "image") return await kaggleImage(root, m.model, input);
       if (m.kind === "voice_clone" || m.kind === "tts") return await kaggleVoice(root, input);
       if (m.kind === "video") return await kaggleVideo(root, m.model, input);
       return { ok: false, status: 400, errorCode: "bad_request", message: `Kaggle sem ${m.kind}` };

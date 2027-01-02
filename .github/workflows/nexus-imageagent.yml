@@ -1,0 +1,36 @@
+# Agente de imagem da Nexus. A Nexus dispara com o id do pedido.
+# Não precisa de segredo no GitHub: a Nexus manda um token que só vale para aquele pedido.
+# Aqui é só orquestração (dividir o roteiro e pedir cada cena). As imagens são geradas no Kaggle, pela Nexus.
+name: Nexus Agente de Imagem
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Pedido de imagem da Nexus
+        required: true
+      job_token:
+        description: Token do pedido (só vale para este pedido)
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: nexus-imageagent
+  cancel-in-progress: false
+jobs:
+  imagens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Esconder o token nos logs
+        run: echo "::add-mask::${{ inputs.job_token }}"
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/nexus-imageagent
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Gerar as imagens
+        env:
+          JOB_TOKEN: ${{ inputs.job_token }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: node tools/nexus-imageagent/agent.mjs

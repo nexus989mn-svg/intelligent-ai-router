@@ -9,6 +9,7 @@ import {
   Bug,
   Clapperboard,
   Film,
+  Images,
   Code2,
   Hammer,
   FileText,
@@ -51,6 +52,7 @@ export type SectionId =
   | "mesh3d"
   | "film_studio"
   | "video_agent"
+  | "image_agent"
   | "agents"
   | "ai_os"
   | "skills"
@@ -216,6 +218,7 @@ export const FUNCTIONS: FunctionItem[] = [
   { id: "mesh3d", label: "Gerador 3D", icon: Package, group: "Criação", hint: "Foto → modelo 3D" },
   { id: "film_studio", label: "Filmes em código", icon: Clapperboard, group: "Criação", hint: "Estilo + tema → vídeo" },
   { id: "video_agent", label: "Agente de vídeo", icon: Film, group: "Criação", hint: "Roteiro → cenas → vídeo (Kaggle)" },
+  { id: "image_agent", label: "Agente de imagem", icon: Images, group: "Criação", hint: "Roteiro → cenas → imagens (Kaggle)" },
   {
     id: "security",
     label: "Segurança",

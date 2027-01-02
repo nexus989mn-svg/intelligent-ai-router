@@ -18,6 +18,10 @@ export const videoAgentInput = z.object({
   roteiro: z.string().trim().min(5).max(4000),
   seconds: z.number().int().min(8).max(60).default(24),
   model: z.enum(["ltx", "cog"]).default("ltx"),
+  // referência de personagem (data URL ou URL https): vira o 1º frame de cada cena (I2V).
+  referenceUrl: z.string().max(8_000_000).optional(),
+  smooth: z.boolean().default(true), // suavizar movimento (interpolar p/ 24fps)
+  upscale: z.boolean().default(false), // dobrar resolução
 });
 
 export async function videoAgentCreateCore(
@@ -44,6 +48,10 @@ export async function videoAgentCreateCore(
         style: data.style,
         seconds: data.seconds,
         vmodel: data.model,
+        ref: data.referenceUrl ?? null,
+        smooth: data.smooth,
+        upscale: data.upscale,
+        seed: Math.floor(Math.random() * 2_000_000_000), // seed fixa: cenas combinam entre si
         stage: "na fila",
         token_hash: await sha256Hex(jobToken),
       },

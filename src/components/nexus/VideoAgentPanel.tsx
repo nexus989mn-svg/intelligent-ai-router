@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
-import { Clapperboard, Loader2, RefreshCw } from "lucide-react";
+import { Clapperboard, Loader2, RefreshCw, Upload, X } from "lucide-react";
 import { videoAgentCreate, videoAgentList } from "@/lib/nexus/video-agent.functions";
 
 const STYLES: { slug: string; name: string; line: string }[] = [
@@ -33,9 +33,27 @@ export function VideoAgentPanel() {
   const [roteiro, setRoteiro] = useState("");
   const [seconds, setSeconds] = useState(24);
   const [model, setModel] = useState<"ltx" | "cog">("ltx");
+  const [refUrl, setRefUrl] = useState<string | null>(null);
+  const [smooth, setSmooth] = useState(true);
+  const [upscale, setUpscale] = useState(false);
   const chosen = STYLES.find((s) => s.slug === style);
+
+  function onFile(file?: File) {
+    if (!file) return;
+    if (file.size > 6_000_000) {
+      toast.error("Imagem muito grande (máx ~6MB). Usa uma foto menor.");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setRefUrl(String(reader.result || ""));
+    reader.readAsDataURL(file);
+  }
+
   const createM = useMutation({
-    mutationFn: () => create({ data: { style: style as any, roteiro, seconds, model } }),
+    mutationFn: () =>
+      create({
+        data: { style: style as any, roteiro, seconds, model, referenceUrl: refUrl ?? undefined, smooth, upscale },
+      }),
     onSuccess: () => {
       toast.success("Vídeo pedido. O Kaggle HD precisa estar ligado — leva uns minutos.");
       setRoteiro("");
@@ -87,6 +105,50 @@ export function VideoAgentPanel() {
             className="mt-1 w-full rounded-md bg-input/70 px-3 py-2 text-sm outline-none"
           />
         </label>
+        {/* Referência de personagem (opcional) → vira o 1º frame de cada cena */}
+        <div className="rounded-md border border-border/60 p-3">
+          <span className="text-xs text-muted-foreground">
+            Referência do personagem (opcional) — vira o 1º frame e mantém o personagem
+          </span>
+          {refUrl ? (
+            <div className="mt-2 flex items-center gap-3">
+              <img src={refUrl} alt="referência" className="size-16 rounded-md object-cover" />
+              <button
+                onClick={() => setRefUrl(null)}
+                className="inline-flex items-center gap-1 text-xs text-muted-foreground"
+              >
+                <X className="size-3" /> remover
+              </button>
+            </div>
+          ) : (
+            <label className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-input/70 px-3 py-2 text-xs">
+              <Upload className="size-4" /> Enviar imagem
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => onFile(e.target.files?.[0])}
+              />
+            </label>
+          )}
+        </div>
+
+        {/* Truques de qualidade */}
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => setSmooth((v) => !v)}
+            className={`rounded-md px-3 py-1 text-xs font-medium ${smooth ? "bg-primary text-primary-foreground" : "bg-input/70 text-muted-foreground"}`}
+          >
+            {smooth ? "✓ " : ""}Suavizar movimento (24fps)
+          </button>
+          <button
+            onClick={() => setUpscale((v) => !v)}
+            className={`rounded-md px-3 py-1 text-xs font-medium ${upscale ? "bg-primary text-primary-foreground" : "bg-input/70 text-muted-foreground"}`}
+          >
+            {upscale ? "✓ " : ""}Dobrar resolução (mais lento)
+          </button>
+        </div>
+
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">Motor de vídeo:</span>
           {(["ltx", "cog"] as const).map((mm) => (

@@ -116,6 +116,9 @@ const FilmPanel = lazy(() =>
 const VideoAgentPanel = lazy(() =>
   import("@/components/nexus/VideoAgentPanel").then((m) => ({ default: m.VideoAgentPanel })),
 );
+const ImageAgentPanel = lazy(() =>
+  import("@/components/nexus/ImageAgentPanel").then((m) => ({ default: m.ImageAgentPanel })),
+);
 const DesignStudioPanel = lazy(() =>
   import("@/components/nexus/DesignStudioPanel").then((m) => ({ default: m.DesignStudioPanel })),
 );
@@ -410,6 +413,7 @@ function AdminApp() {
             {current.id === section && section === "mesh3d" && <Mesh3DPanel />}
             {current.id === section && section === "film_studio" && <FilmPanel />}
             {current.id === section && section === "video_agent" && <VideoAgentPanel />}
+            {current.id === section && section === "image_agent" && <ImageAgentPanel />}
             {current.id === section && section === "design_studio" && <DesignStudioPanel />}
             {current.id === section && section === "flows_guide" && <FlowsGuidePanel />}
             {current.id === section && section === "security" && <SecurityPanel />}

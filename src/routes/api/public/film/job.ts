@@ -40,7 +40,7 @@ async function load(request: Request) {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return { error: json({ error: "id inválido" }, 400) };
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as any;
-  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep", "sec_deep", "build", "app_android", "mesh3d", "video_agent"]).maybeSingle();
+  const { data: job } = await db.from("mq_jobs").select("*").eq("id", id).in("kind", ["film", "voice_gh", "voice_prep", "sec_deep", "build", "app_android", "mesh3d", "video_agent", "image_agent"]).maybeSingle();
   const header = request.headers.get("authorization");
   const ok = filmAuthorized(header, process.env.NEXUS_GATEWAY_TOKEN) || (job && (await jobTokenOk(header, job)));
   if (!ok) return { error: json({ error: "unauthorized" }, 401) };
@@ -262,6 +262,15 @@ export const Route = createFileRoute("/api/public/film/job")({
             ref_text: r.job.meta?.ref_text ?? "",
             clean: r.job.meta?.clean ?? true,
           });
+        if (r.job.kind === "image_agent")
+          return json({
+            id: r.job.id,
+            topic: r.job.prompt,
+            style: r.job.meta?.style,
+            count: r.job.meta?.count ?? 4,
+            imodel: r.job.meta?.imodel ?? "sdxl",
+            has_ref: Boolean(r.job.meta?.ref),
+          });
         return json({ id: r.job.id, topic: r.job.prompt, style: r.job.meta?.style, seconds: r.job.meta?.seconds, vmodel: r.job.meta?.vmodel ?? "ltx" });
       },
       POST: async ({ request }) => {
@@ -352,6 +361,7 @@ export const Route = createFileRoute("/api/public/film/job")({
           const model = (b as any).model === "cog" ? "cog" : "ltx";
           const seconds = Math.max(2, Math.min(6, Number((b as any).seconds) || 4));
           if (prompt.length < 3) return json({ error: "prompt da cena inválido" }, 400);
+          const meta = r.job.meta ?? {};
           const { runMedia } = await import("@/lib/nexus/media/router");
           const res: any = await runMedia(r.db, {
             kind: "video",
@@ -362,9 +372,60 @@ export const Route = createFileRoute("/api/public/film/job")({
             source: "video-agent",
             styleRef: "none",
             maxAttempts: 2,
+            // referência de personagem (vira 1º frame) + truques de qualidade
+            referenceImages: meta.ref ? [meta.ref] : undefined,
+            smooth: meta.smooth ?? true,
+            upscale: meta.upscale ?? false,
+            seed: meta.seed,
+            negativePrompt: meta.negative,
           });
           if (!res?.ok || !res.url) return json({ error: res?.error ?? "sem vídeo da cena" }, 502);
           return json({ ok: true, url: res.url, model: res.model });
+        }
+        if (r.job.kind === "image_agent" && b.op === "scene_img") {
+          // O agente de imagem pede uma imagem por cena: gera no Kaggle (notebook 1) e salva a URL em meta.images.
+          const prompt = String((b as any).prompt ?? "").slice(0, 900);
+          const meta = r.job.meta ?? {};
+          const model = ["sdxl", "real", "flux"].includes((b as any).model)
+            ? (b as any).model
+            : (meta.imodel ?? "sdxl");
+          if (prompt.length < 3) return json({ error: "prompt da cena inválido" }, 400);
+          const { runMedia } = await import("@/lib/nexus/media/router");
+          const res: any = await runMedia(r.db, {
+            kind: "image",
+            prompt,
+            onlyProviders: ["kaggle"],
+            forceKey: `kaggle|${model}`,
+            source: "image-agent",
+            styleRef: "none",
+            maxAttempts: 2,
+            referenceImages: meta.ref ? [meta.ref] : undefined,
+            referenceScale: meta.scale ?? 0.65,
+            seed: meta.seed,
+            negativePrompt: meta.negative,
+          });
+          if (!res?.ok || !res.url) return json({ error: res?.error ?? "sem imagem da cena" }, 502);
+          const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
+          const imgs = Array.isArray(fresh?.meta?.images) ? fresh.meta.images : [];
+          imgs.push(res.url);
+          await r.db
+            .from("mq_jobs")
+            .update({ meta: { ...(fresh?.meta ?? meta), images: imgs } })
+            .eq("id", r.job.id);
+          return json({ ok: true, url: res.url, model: res.model });
+        }
+        if (r.job.kind === "image_agent" && b.op === "imgdone") {
+          const { data: fresh } = await r.db.from("mq_jobs").select("meta").eq("id", r.job.id).single();
+          const imgs = Array.isArray(fresh?.meta?.images) ? fresh.meta.images : [];
+          await r.db
+            .from("mq_jobs")
+            .update({
+              status: imgs.length ? "succeeded" : "failed",
+              error: imgs.length ? null : "nenhuma imagem gerada",
+              finished_at: new Date().toISOString(),
+            })
+            .eq("id", r.job.id);
+          return json({ ok: true, count: imgs.length });
         }
         if (r.job.kind === "sec_deep" && b.op === "sec_ai") {
           const { secAiReviewCore, secAiReviewInput } = await import("@/lib/nexus/security-lab.functions");
