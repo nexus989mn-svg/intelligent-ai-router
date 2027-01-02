@@ -35,13 +35,17 @@ export async function startKaggle(slug: string): Promise<{ ok: boolean; message:
 
   const text = atob(src); // fonte é ASCII
   const kernelSlug = slug === "kaggle-hd" ? "nexus-gpu-hd" : "nexus-gpu";
+  // API nova do Kaggle (token KGAT_): o corpo usa "slug" (usuário/slug), não "id" (que virou número).
+  // newTitle = o slug, pra o título resolver no mesmo slug (senão o Kaggle cria um kernel com outro nome).
   const body = {
-    id: `${user}/${kernelSlug}`,
+    slug: `${user}/${kernelSlug}`,
+    newTitle: kernelSlug,
     text,
     language: "python",
     kernelType: "script",
     isPrivate: true,
     enableGpu: true,
+    enableTpu: false,
     enableInternet: true,
     categoryIds: [],
     datasetDataSources: [],
