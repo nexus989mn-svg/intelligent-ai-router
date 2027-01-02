@@ -17,7 +17,15 @@ export const Route = createFileRoute("/api/public/kaggle/notebook")({
   server: {
     handlers: {
       GET: async ({ request }) => {
-        const slug = new URL(request.url).searchParams.get("slug") || "kaggle";
+        const u = new URL(request.url);
+        // Protegido: só entrega o notebook com o token certo (evita expor o conteúdo publicamente).
+        const tok = process.env.KAGGLE_URL_TOKEN || "nxkg_k29fJ4aQ7pR1vX8s";
+        if (u.searchParams.get("token") !== tok)
+          return new Response("# unauthorized\n", {
+            status: 401,
+            headers: { "Content-Type": "text/plain; charset=utf-8" },
+          });
+        const slug = u.searchParams.get("slug") || "kaggle";
         if (!GPU_PROVIDERS.has(slug))
           return new Response(`# slug inválido: ${slug}\n`, {
             status: 400,

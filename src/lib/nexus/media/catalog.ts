@@ -32,7 +32,7 @@ export const KEYLESS_PROVIDERS: Record<string, string> = {
 // no base_url (avisada sozinha pelo notebook). A Nexus usa QUALQUER uma que estiver no ar
 // (fila com failover). kaggle/kaggle-hd são as 2 contas do Kaggle; as demais rodam o
 // notebook "tudo-em-um" (stack completa: imagem + voz CosyVoice + voz XTTS + vídeo).
-export const GPU_PLATFORMS_FULL = ["colab", "lightning", "saturn", "paperspace"] as const;
+export const GPU_PLATFORMS_FULL = ["colab"] as const;
 export const GPU_PROVIDERS = new Set<string>([
   "kaggle",
   "kaggle-hd",
