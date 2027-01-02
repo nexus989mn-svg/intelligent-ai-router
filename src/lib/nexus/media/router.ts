@@ -282,6 +282,19 @@ export async function runMedia(admin: any, input: MediaRunInput): Promise<MediaR
       .filter(([, row]) => Boolean((row as ProviderRow & { apiKey?: string }).apiKey))
       .map(([slug]) => slug),
   );
+  // Auto-start: se o pedido é SÓ pro Kaggle e o notebook está fora do ar, a Nexus liga
+  // ele sozinha pela API do Kaggle. O usuário não precisa rodar nada na mão.
+  if (input.onlyProviders?.length) {
+    for (const slug of input.onlyProviders) {
+      if ((slug === "kaggle" || slug === "kaggle-hd") && !providers.has(slug)) {
+        const { startKaggle } = await import("./kaggle-start.server");
+        const r = await startKaggle(slug);
+        return await fail(
+          r.ok ? "Kaggle ligando — tente de novo em 1-3 min." : `Kaggle: ${r.message}`,
+        );
+      }
+    }
+  }
   if (providers.size === 0) return await fail("Nenhum provedor ativo com segredo configurado");
 
   // Clonagem gratuita pelos Spaces do Hugging Face (Chatterbox/F5) — usada quando os
