@@ -78,6 +78,9 @@ export function MediaQueuePanel() {
   const [resolution, setResolution] = useState<"360p" | "720p" | "1080p" | "4k">("720p");
   const [aspectRatio, setAspectRatio] = useState<"16:9" | "9:16">("9:16");
   const [result, setResult] = useState<any>(null);
+  // Motor: false = fila automática (como antes); true = força a GPU do Kaggle.
+  const [useKaggle, setUseKaggle] = useState(false);
+  const [kaggleModel, setKaggleModel] = useState<"sdxl" | "real" | "flux">("sdxl");
 
   const generate = useServerFn(mqGenerate);
   const listJobs = useServerFn(mqListJobs);
@@ -106,6 +109,8 @@ export function MediaQueuePanel() {
           seconds: kind === "video" ? seconds : undefined,
           resolution: kind === "video" ? resolution : undefined,
           aspectRatio: kind === "video" ? aspectRatio : undefined,
+          provider: useKaggle && kind === "image" ? "kaggle" : undefined,
+          forceKey: useKaggle && kind === "image" ? `kaggle|${kaggleModel}` : undefined,
         },
       }),
     onSuccess: (r: any) => {
@@ -169,6 +174,48 @@ export function MediaQueuePanel() {
                 </button>
               ))}
             </div>
+            {kind === "image" && (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="text-[11px] text-muted-foreground">Motor:</span>
+                {([
+                  ["auto", "Automático"],
+                  ["kaggle", "Kaggle (minha GPU)"],
+                ] as const).map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setUseKaggle(id === "kaggle")}
+                    className={`rounded-md border px-3 py-1.5 text-xs ${
+                      (id === "kaggle") === useKaggle
+                        ? "border-primary/50 bg-primary/15 text-primary"
+                        : "border-border text-muted-foreground"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+                {useKaggle &&
+                  (["sdxl", "real", "flux"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setKaggleModel(m)}
+                      className={`rounded-md border px-2.5 py-1 text-[11px] ${
+                        kaggleModel === m
+                          ? "border-primary/50 bg-primary/15 text-primary"
+                          : "border-border text-muted-foreground"
+                      }`}
+                    >
+                      {m}
+                    </button>
+                  ))}
+              </div>
+            )}
+            {kind === "image" && useKaggle && (
+              <p className="mt-1 text-[10.5px] text-muted-foreground">
+                Gera na sua GPU do Kaggle. O notebook precisa estar ligado.
+              </p>
+            )}
             <textarea
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
