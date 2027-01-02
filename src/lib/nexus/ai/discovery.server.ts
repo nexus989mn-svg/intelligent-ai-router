@@ -41,8 +41,32 @@ export type DiscoverResult =
 
 /** Lista os modelos de um provedor cadastrado. */
 export async function discoverModels(p0: ProviderRow): Promise<DiscoverResult> {
-  // Kaggle é on-demand (liga só quando chamado): não proba aqui, senão dá 1016/530 à toa.
-  if (p0.slug === "kaggle" || p0.slug === "kaggle-hd") return { ok: true, models: [] };
+  // Kaggle é on-demand (liga só quando chamado): não proba ao vivo (dá 1016/530 com o notebook desligado).
+  // O notebook 2 (kaggle-hd) é só mídia (voz/vídeo), não tem LLM → catálogo de texto vazio.
+  if (p0.slug === "kaggle-hd") return { ok: true, models: [] };
+  // O notebook 1 (kaggle) serve 4 LLMs de texto. Registramos FIXO pra aparecerem no gateway
+  // mesmo com o notebook desligado (a chamada em si liga via auto-start).
+  if (p0.slug === "kaggle") {
+    const chat: Partial<Record<Capability, CapSource>> = { chat: "metadados" };
+    const mk = (model_id: string, name: string, context: number): CatalogModel => ({
+      provider_slug: "kaggle",
+      model_id,
+      name,
+      context,
+      caps: chat,
+      free: true,
+      pricing: null,
+    });
+    return {
+      ok: true,
+      models: [
+        mk("qwen", "Qwen2.5-14B Instruct (geral PT+código)", 32768),
+        mk("big", "Qwen2.5-32B Instruct (mais forte)", 32768),
+        mk("coder", "Qwen2.5-Coder-32B (código/sites)", 32768),
+        mk("r1", "DeepSeek-R1-Distill-14B (raciocínio)", 32768),
+      ],
+    };
+  }
   if (p0.slug === OMNIROUTE_SLUG) {
     const cfg = omniConfig();
     if (cfg.localhost)

@@ -7,9 +7,12 @@ import { KAGGLE_SOURCE_B64 } from "./kaggle-sources";
 const lastStart: Record<string, number> = {};
 
 function creds(slug: string): { user?: string; key?: string } {
-  if (slug === "kaggle") return { user: process.env.KAGGLE_USER, key: process.env.KAGGLE_KEY };
+  // .trim() tira espaço/enter invisível colado na hora de salvar o secret (causa nº 1 de 401).
+  const clean = (v?: string) => (v ?? "").trim() || undefined;
+  if (slug === "kaggle")
+    return { user: clean(process.env.KAGGLE_USER), key: clean(process.env.KAGGLE_KEY) };
   if (slug === "kaggle-hd")
-    return { user: process.env.KAGGLE_HD_USER, key: process.env.KAGGLE_HD_KEY };
+    return { user: clean(process.env.KAGGLE_HD_USER), key: clean(process.env.KAGGLE_HD_KEY) };
   return {};
 }
 
@@ -56,7 +59,12 @@ export async function startKaggle(slug: string): Promise<{ ok: boolean; message:
       body: JSON.stringify(body),
     });
     const t = await res.text().catch(() => "");
-    if (!res.ok) return { ok: false, message: `Kaggle API ${res.status}: ${t.slice(0, 200)}` };
+    if (!res.ok) {
+      // No 401 (credencial recusada) mostra uma dica segura: o user e o TAMANHO da key (nunca o valor).
+      const hint =
+        res.status === 401 ? ` [conferir: user="${user}", key tem ${key.length} caracteres]` : "";
+      return { ok: false, message: `Kaggle API ${res.status}: ${t.slice(0, 160)}${hint}` };
+    }
     lastStart[slug] = now;
     return { ok: true, message: "Kaggle ligando — sobe em ~1-3 min e se registra sozinho" };
   } catch (e: any) {
